@@ -1,0 +1,1491 @@
+/*
+ * Tuurio ID: the look of the plugin's pages in the administration (ANF-KERN-612, Tuurio-ID-Gestaltung;
+ * ANF-WP-413, ANF-WP-410 (2)).
+ *
+ * The components of the WordPress administration stay: cards, notices, buttons, tabs, Dashicons. This
+ * file tints them in the colours of Tuurio ID and adds the three components the administration does
+ * not offer: the band at the head of a page, the box of the state and the tile of a figure. Every rule
+ * holds only on the plugin's own pages (`.wrap` with a class `tuurio-id-…`); nothing is loaded: no
+ * image, no font, no script. A state is always a sign and a word; the colour only repeats it. Without
+ * this file every page is a plain page of the administration.
+ *
+ * License: GPL-2.0-or-later
+ */
+
+/*
+ * The colours of Tuurio ID. Every colour of text has at least 4.5 : 1 on its background, every
+ * border that means something at least 3 : 1 (WCAG 2.2, 1.4.3 and 1.4.11). Buttons and focus keep
+ * the colour scheme of the administration.
+ */
+.wrap[class*="tuurio-id-"] {
+	--tid-blue: #3451d1;
+	--tid-violet: #5b3fd6;
+	--tid-blue-tint: #eef1ff;
+	--tid-violet-tint: #f2eeff;
+	--tid-ink: #1b2340;
+	--tid-muted: #55607a;
+	--tid-edge: #7c8296;
+	--tid-line: #e3e6ef;
+	--tid-green: #1d7a4c;
+	--tid-green-tint: #e7f6ee;
+	--tid-amber: #8a5300;
+	--tid-amber-edge: #c47a00;
+	--tid-amber-tint: #fff3d6;
+	--tid-red: #b3261e;
+	--tid-red-edge: #d93a3a;
+	--tid-red-tint: #fdecec;
+	--tid-radius: 12px;
+	--tid-shadow: 0 1px 2px rgba(27, 35, 64, 0.06), 0 4px 12px rgba(27, 35, 64, 0.05);
+	color: var(--tid-ink);
+}
+
+/* A number field wide enough for seven digits next to its arrows; the colour field for "#rrggbb". */
+.tuurio-id-number {
+	width: 9em;
+}
+
+.tuurio-id-color {
+	width: 8em;
+}
+
+.tuurio-id-setup .card,
+.tuurio-id-settings .card,
+.tuurio-id-diagnosis .card,
+.tuurio-id-waiting-room .card,
+.tuurio-id-linked-accounts .card,
+.tuurio-id-approvals .card,
+.tuurio-id-limits .card,
+.tuurio-id-switch-off .card,
+.tuurio-id-start .card,
+.tuurio-id-other-plugins .card {
+	max-width: 900px;
+}
+
+/*
+ * The page of one other plugin: its headings and sentences between the cards share the width of the
+ * cards, so that the decision reads as one column.
+ */
+.tuurio-id-other-plugins > h2,
+.tuurio-id-other-plugins > p {
+	max-width: 900px;
+}
+
+/*
+ * The band at the head of every page: the sign of the product, the title and, where the page knows
+ * it, the tenant the website is connected with. The circles are gradients, not images. White text has
+ * at least 5.5 : 1 on every point of the band; the label of the connection has a dark ground, so that
+ * it stays readable over the circles.
+ */
+.tuurio-id-band {
+	align-items: center;
+	background:
+		radial-gradient(circle at 92% -20%, rgba(255, 255, 255, 0.16) 0 90px, transparent 91px),
+		radial-gradient(circle at 78% 130%, rgba(255, 255, 255, 0.1) 0 70px, transparent 71px),
+		linear-gradient(115deg, var(--tid-blue) 0%, var(--tid-violet) 100%);
+	border-radius: var(--tid-radius);
+	box-shadow: var(--tid-shadow);
+	box-sizing: border-box;
+	color: #fff;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 20px;
+	justify-content: space-between;
+	margin: 16px 0 20px;
+	max-width: 900px;
+	padding: 18px 24px;
+}
+
+.tuurio-id-brand {
+	align-items: center;
+	display: flex;
+	gap: 14px;
+	min-width: 0;
+}
+
+.tuurio-id-emblem {
+	align-items: center;
+	background: #fff;
+	border-radius: 10px;
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+	display: inline-flex;
+	flex: 0 0 auto;
+	height: 44px;
+	justify-content: center;
+	width: 44px;
+}
+
+.tuurio-id-emblem .dashicons {
+	color: var(--tid-blue);
+	font-size: 28px;
+	height: 28px;
+	width: 28px;
+}
+
+.tuurio-id-band .tuurio-id-kicker {
+	color: #fff;
+	font-size: 12px;
+	letter-spacing: 0.06em;
+	margin: 0;
+	text-transform: uppercase;
+}
+
+.wrap[class*="tuurio-id-"] .tuurio-id-band h1 {
+	color: #fff;
+	font-size: 22px;
+	font-weight: 600;
+	line-height: 1.25;
+	margin: 0;
+	padding: 0;
+}
+
+.tuurio-id-chip-connected {
+	align-items: center;
+	background: rgba(11, 16, 48, 0.25);
+	border: 1px solid rgba(255, 255, 255, 0.45);
+	border-radius: 999px;
+	display: inline-flex;
+	font-size: 13px;
+	gap: 8px;
+	margin: 0;
+	max-width: 100%;
+	padding: 6px 14px 6px 10px;
+}
+
+.tuurio-id-chip-connected > span:last-child {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.tuurio-id-chip-connected .dashicons {
+	flex: 0 0 auto;
+	font-size: 18px;
+	height: 18px;
+	width: 18px;
+}
+
+/* The bar of the setup's steps: a finished step has a tick, the current one a filled circle, the open ones their number. */
+.tuurio-id-steps {
+	counter-reset: tid-step;
+	display: flex;
+	list-style: none;
+	margin: 8px 0 16px;
+	max-width: 940px;
+	padding: 0;
+}
+
+.tuurio-id-steps li {
+	align-items: center;
+	color: var(--tid-muted);
+	counter-increment: tid-step;
+	display: flex;
+	flex: 1 1 0;
+	flex-direction: column;
+	font-size: 13px;
+	gap: 8px;
+	margin: 0;
+	position: relative;
+	text-align: center;
+}
+
+.tuurio-id-steps li::before {
+	align-items: center;
+	background: #fff;
+	border: 2px solid var(--tid-edge);
+	border-radius: 50%;
+	box-sizing: border-box;
+	color: var(--tid-muted);
+	content: counter(tid-step);
+	display: flex;
+	flex: 0 0 auto;
+	font-weight: 600;
+	height: 32px;
+	justify-content: center;
+	position: relative;
+	width: 32px;
+	z-index: 1;
+}
+
+.tuurio-id-steps li + li::after {
+	background: var(--tid-edge);
+	content: "";
+	height: 2px;
+	left: -50%;
+	position: absolute;
+	right: 50%;
+	top: 15px;
+}
+
+.tuurio-id-steps li.is-done {
+	color: var(--tid-ink);
+}
+
+/* The tick is decoration: the word "Completed" stands hidden in the step. */
+.tuurio-id-steps li.is-done::before {
+	background: var(--tid-green);
+	border-color: var(--tid-green);
+	color: #fff;
+	content: "\f147";
+	content: "\f147" / "";
+	font-family: dashicons;
+	font-size: 20px;
+	font-weight: 400;
+}
+
+.tuurio-id-steps li.is-done + li::after {
+	background: var(--tid-green);
+}
+
+.tuurio-id-steps li[aria-current="step"] {
+	color: var(--tid-ink);
+	font-weight: 600;
+}
+
+.tuurio-id-steps li[aria-current="step"]::before {
+	background: var(--tid-blue);
+	border-color: var(--tid-blue);
+	box-shadow: 0 0 0 4px var(--tid-blue-tint);
+	color: #fff;
+}
+
+/* Narrow: the steps below each other, the line between them upright. */
+@media screen and (max-width: 600px) {
+
+	.tuurio-id-steps {
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.tuurio-id-steps li {
+		flex-direction: row;
+		text-align: left;
+	}
+
+	.tuurio-id-steps li + li::after {
+		height: 12px;
+		left: 15px;
+		right: auto;
+		top: -12px;
+		width: 2px;
+	}
+}
+
+.tuurio-id-check-lines {
+	list-style: none;
+	margin-left: 0;
+}
+
+.tuurio-id-field-error {
+	color: var(--tid-red, #d63638);
+}
+
+.tuurio-id-field-error[hidden] {
+	display: none;
+}
+
+.tuurio-id-prefixed {
+	align-items: center;
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.tuurio-id-prefix {
+	color: var(--tid-muted, #50575e);
+	font-family: Consolas, Monaco, monospace;
+}
+
+.tuurio-id-actions .button {
+	margin-right: 8px;
+}
+
+.tuurio-id-copy[hidden] {
+	display: none;
+}
+
+.tuurio-id-buttons form,
+.tuurio-id-notice form {
+	display: inline-block;
+	margin: 0 8px 8px 0;
+}
+
+.tuurio-id-accounts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+}
+
+.tuurio-id-accounts .card {
+	flex: 1 1 280px;
+	margin-top: 0;
+}
+
+/* The lead below a heading: one sentence that says what the page is for. */
+.tuurio-id-lead {
+	font-size: 14px;
+	max-width: 900px;
+}
+
+/* The checklist "Protect your access": a bar for the progress, a tile per task (ANF-KERN-426). */
+.tuurio-id-protect {
+	max-width: 900px;
+}
+
+.tuurio-id-checklist-progress {
+	align-items: center;
+	display: flex;
+	gap: 12px;
+}
+
+.tuurio-id-checklist-progress progress {
+	accent-color: var(--tid-green, #00a32a);
+	flex: 1 1 auto;
+	height: 10px;
+}
+
+.tuurio-id-hardening {
+	display: grid;
+	gap: 12px;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	list-style: none;
+	margin: 12px 0;
+}
+
+.tuurio-id-hardening li {
+	background: #fff;
+	border: 1px solid var(--tid-line, #c3c4c7);
+	border-radius: var(--tid-radius, 4px);
+	box-shadow: var(--tid-shadow, none);
+	margin: 0;
+	padding: 12px 16px;
+}
+
+.tuurio-id-hardening li.is-next {
+	border-color: var(--tid-blue, #2271b1);
+	box-shadow: 0 0 0 1px var(--tid-blue, #2271b1);
+}
+
+.tuurio-id-hardening li.is-done {
+	background: var(--tid-green-tint, #f6f7f7);
+}
+
+.tuurio-id-case {
+	color: var(--tid-muted, #50575e);
+	margin: 0;
+}
+
+.tuurio-id-hardening h3 {
+	margin: 2px 0 8px;
+}
+
+.tuurio-id-state {
+	color: var(--tid-green, #007017);
+	margin: 0;
+}
+
+.tuurio-id-hardening .tuurio-id-actions {
+	align-items: center;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.tuurio-id-hardening .tuurio-id-actions .button {
+	margin-right: 0;
+}
+
+.tuurio-id-hardening form {
+	margin: 0;
+}
+
+.tuurio-id-hardening .dashicons-external,
+.tuurio-id-limits-list .dashicons-external {
+	font-size: 16px;
+	height: 16px;
+	vertical-align: text-bottom;
+	width: 16px;
+}
+
+/* The end of the setup: what is reached, the next step, what is set up. */
+.tuurio-id-done {
+	max-width: 900px;
+}
+
+.tuurio-id-done > h2 {
+	font-size: 14px;
+	margin: 24px 0 8px;
+}
+
+/* What is reached, as a light green box with its sign: a positive end, without a further task in it. */
+.tuurio-id-done-head {
+	align-items: center;
+	background: linear-gradient(115deg, var(--tid-green-tint), #f4fbf7);
+	border: 1px solid #c6e8d5;
+	border-radius: var(--tid-radius);
+	box-sizing: border-box;
+	display: flex;
+	gap: 16px;
+	margin: 16px 0 4px;
+	padding: 18px 22px;
+}
+
+.tuurio-id-done-head .dashicons {
+	background: #fff;
+	border-radius: 50%;
+	color: var(--tid-green);
+	flex: 0 0 auto;
+	font-size: 36px;
+	height: 64px;
+	line-height: 64px;
+	width: 64px;
+}
+
+.tuurio-id-done-head h2 {
+	font-size: 20px;
+	margin: 0;
+}
+
+.tuurio-id-done .card {
+	box-sizing: border-box;
+	margin: 0;
+	max-width: 900px;
+}
+
+.tuurio-id-done .tuurio-id-next {
+	border: 1px solid var(--tid-blue);
+	margin: 16px 0;
+	padding: 16px 20px;
+}
+
+.tuurio-id-next h3 {
+	font-size: 15px;
+	margin: 0 0 4px;
+}
+
+.tuurio-id-next p {
+	margin: 0 0 12px;
+}
+
+.tuurio-id-next p:last-child {
+	margin-bottom: 0;
+}
+
+.tuurio-id-next progress {
+	max-width: 320px;
+}
+
+.tuurio-id-done .tuurio-id-facts {
+	padding: 0 20px;
+}
+
+.tuurio-id-facts li {
+	align-items: center;
+	border-top: 1px solid var(--tid-line, #dcdcde);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	margin: 0;
+	padding: 12px 0;
+}
+
+.tuurio-id-facts li:first-child {
+	border-top: 0;
+}
+
+/* The sign of a row stands in a round plaque in the light blue of Tuurio ID. */
+.tuurio-id-facts li > .dashicons,
+.tuurio-id-limits-list li > .dashicons {
+	background: var(--tid-blue-tint, transparent);
+	border-radius: 50%;
+	color: var(--tid-blue, #50575e);
+	flex: 0 0 auto;
+	font-size: 22px;
+	height: 40px;
+	line-height: 40px;
+	width: 40px;
+}
+
+.tuurio-id-fact {
+	flex: 1 1 380px;
+}
+
+.tuurio-id-fact h3 {
+	font-size: 14px;
+	margin: 0 0 2px;
+}
+
+.tuurio-id-fact p {
+	color: var(--tid-muted, #50575e);
+	margin: 0;
+	overflow-wrap: anywhere;
+}
+
+.tuurio-id-foot {
+	color: var(--tid-muted, #646970);
+	margin-top: 12px;
+}
+
+.tuurio-id-foot .dashicons {
+	font-size: 16px;
+	height: 16px;
+	text-decoration: none;
+	width: 16px;
+}
+
+/* The limits: first the state of this website, a row per limit; then what to keep in mind (ANF-KERN-634). */
+.tuurio-id-limits h2 {
+	font-size: 14px;
+	margin: 20px 0 8px;
+}
+
+.tuurio-id-limits-list,
+.tuurio-id-limits-later {
+	margin: 0;
+	max-width: 900px;
+	padding: 0 16px;
+}
+
+.tuurio-id-limits-list li {
+	align-items: center;
+	border-top: 1px solid var(--tid-line, #dcdcde);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	margin: 0;
+	padding: 12px 0;
+}
+
+.tuurio-id-limits-list li:first-child,
+.tuurio-id-limits-later dt:first-child,
+.tuurio-id-limits-later dt:first-child + dd {
+	border-top: 0;
+}
+
+.tuurio-id-limits-list li.is-attention > .dashicons {
+	background: var(--tid-amber-tint);
+	color: var(--tid-amber);
+}
+
+.tuurio-id-limits-list li.is-ok > .dashicons {
+	background: var(--tid-green-tint);
+	color: var(--tid-green);
+}
+
+.tuurio-id-limits-list li.is-error > .dashicons {
+	background: var(--tid-red-tint);
+	color: var(--tid-red);
+}
+
+.tuurio-id-limit {
+	flex: 1 1 380px;
+}
+
+.tuurio-id-limit h3 {
+	font-size: 14px;
+	margin: 0 0 2px;
+}
+
+.tuurio-id-limit p {
+	color: var(--tid-muted, #50575e);
+	margin: 0;
+}
+
+.tuurio-id-limits-later {
+	display: grid;
+	grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr);
+}
+
+.tuurio-id-limits-later dt,
+.tuurio-id-limits-later dd {
+	border-top: 1px solid var(--tid-line, #dcdcde);
+	margin: 0;
+	padding: 10px 0;
+}
+
+.tuurio-id-limits-later dt {
+	font-weight: 600;
+	padding-right: 16px;
+}
+
+.tuurio-id-limits-later dd {
+	color: var(--tid-muted, #50575e);
+}
+
+/* A label that needs attention: dark amber text on light amber, with a border. */
+.tuurio-id-badge {
+	background: var(--tid-amber-tint, #fcf9e8);
+	border: 1px solid var(--tid-amber-edge, #dba617);
+	border-radius: 999px;
+	color: var(--tid-amber, #1d2327);
+	font-size: 12px;
+	font-weight: 600;
+	margin-left: 6px;
+	padding: 1px 8px;
+}
+
+.tuurio-id-results details,
+.tuurio-id-limit details {
+	margin-top: 4px;
+}
+
+.tuurio-id-limits-list li details li {
+	border-top: 0;
+	display: list-item;
+	padding: 0;
+}
+
+.tuurio-id-plugin-list {
+	padding: 0;
+}
+
+.tuurio-id-plugin-list .tuurio-id-limit p + p {
+	margin-top: 6px;
+}
+
+.tuurio-id-plugin summary {
+	cursor: pointer;
+	font-size: 14px;
+}
+
+.tuurio-id-plugin-title {
+	color: var(--tid-ink, #1d2327);
+	font-weight: 600;
+}
+
+.tuurio-id-plugin-state {
+	color: var(--tid-muted, #50575e);
+	font-size: 12px;
+	margin-left: 6px;
+}
+
+.tuurio-id-plugin-state.is-open {
+	background: var(--tid-amber-tint, #fcf9e8);
+	border: 1px solid var(--tid-amber-edge, #dba617);
+	border-radius: 999px;
+	color: var(--tid-amber, #1d2327);
+	font-weight: 600;
+	padding: 1px 8px;
+}
+
+.tuurio-id-plugin > p,
+.tuurio-id-plugin > .tuurio-id-actions {
+	margin-top: 8px;
+}
+
+.tuurio-id-plugin-name {
+	color: var(--tid-ink, #1d2327);
+	font-weight: 600;
+}
+
+.tuurio-id-plugin-list li {
+	align-items: flex-start;
+}
+
+/*
+ * The cards, tabs, tables and switches of the plugin's pages: rounder cards with a soft shadow, rows
+ * with hairlines, tabs with a line below the shown one, readable addresses and switches for the
+ * on/off settings.
+ */
+.wrap[class*="tuurio-id-"] .card {
+	border-color: var(--tid-line);
+	border-radius: var(--tid-radius);
+	box-shadow: var(--tid-shadow);
+	padding: 8px 24px 12px;
+}
+
+.wrap[class*="tuurio-id-"] .card + .card {
+	margin-top: 20px;
+}
+
+.wrap[class*="tuurio-id-"] .card > h2 {
+	font-size: 15px;
+	margin: 12px 0 8px;
+}
+
+.wrap[class*="tuurio-id-"] .nav-tab-wrapper {
+	border-bottom: 1px solid #c3c4c7;
+	margin-bottom: 16px;
+	padding-top: 4px;
+}
+
+.wrap[class*="tuurio-id-"] .nav-tab {
+	background: transparent;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	color: var(--tid-muted);
+	font-weight: 400;
+	margin: 0 4px -1px 0;
+	padding: 8px 12px;
+}
+
+.wrap[class*="tuurio-id-"] .nav-tab:hover {
+	border-bottom-color: #c3c4c7;
+	color: var(--tid-ink);
+}
+
+.wrap[class*="tuurio-id-"] .nav-tab-active,
+.wrap[class*="tuurio-id-"] .nav-tab-active:hover {
+	border-bottom-color: var(--wp-admin-theme-color, #2271b1);
+	color: var(--tid-ink);
+	font-weight: 600;
+}
+
+.wrap[class*="tuurio-id-"] .widefat {
+	border-color: var(--tid-line);
+	border-radius: var(--tid-radius);
+	box-shadow: none;
+}
+
+.wrap[class*="tuurio-id-"] .card .form-table {
+	margin-top: 0;
+}
+
+/* The heading of a group of settings: a line above it separates it from the group before. */
+.wrap[class*="tuurio-id-"] .card .tuurio-id-settings-group {
+	border-top: 1px solid var(--tid-line);
+	font-size: 15px;
+	margin: 24px 0 4px;
+	padding-top: 20px;
+}
+
+.wrap[class*="tuurio-id-"] .card form > .tuurio-id-settings-group:first-of-type {
+	border-top: 0;
+	margin-top: 8px;
+	padding-top: 0;
+}
+
+.wrap[class*="tuurio-id-"] .form-table code {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	display: inline-block;
+	font-size: 12px;
+	overflow-wrap: anywhere;
+	padding: 4px 8px;
+}
+
+/* The buttons stay those of the administration and follow its colour scheme; only their corners are rounder. */
+.wrap[class*="tuurio-id-"] .button {
+	border-radius: 6px;
+}
+
+.tuurio-id-addresses .tuurio-id-copy {
+	margin-left: 8px;
+	vertical-align: middle;
+}
+
+/* Wide enough for label and value side by side: a hairline between the rows of a form in a card. */
+@media screen and (min-width: 783px) {
+
+	.wrap[class*="tuurio-id-"] .card .form-table tr + tr > th,
+	.wrap[class*="tuurio-id-"] .card .form-table tr + tr > td {
+		border-top: 1px solid #f0f0f1;
+	}
+
+	.wrap[class*="tuurio-id-"] .card .form-table th {
+		padding: 16px 16px 16px 0;
+	}
+
+	.wrap[class*="tuurio-id-"] .card .form-table td {
+		padding: 12px 0;
+	}
+}
+
+/* The sentence that the website is connected, with a dot that says so at a glance. */
+.tuurio-id-connected::before {
+	background: var(--tid-green, #00a32a);
+	border-radius: 50%;
+	content: "";
+	display: inline-block;
+	height: 8px;
+	margin-right: 8px;
+	width: 8px;
+}
+
+/* The lines of what can still be changed about the connection stand in their own card. */
+.tuurio-id-connection-changes {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.tuurio-id-connection-changes .tuurio-id-fact p + p {
+	margin-top: 4px;
+}
+
+/*
+ * The notices inside the plugin's pages: the notices of the administration, tinted in the light
+ * colour of their kind, with a thin border all round in that colour instead of the stripe on the left,
+ * rounder corners and the sign of the kind. The sign is decoration (its
+ * alternative text is empty); the text of the notice says what it is. Notices of other plugins keep
+ * their look.
+ */
+.wrap[class*="tuurio-id-"] .notice.inline,
+.wrap[class*="tuurio-id-"] .notice.tuurio-id-notice {
+	background: var(--tid-blue-tint);
+	border: 1px solid var(--tid-blue);
+	border-radius: 10px;
+	box-shadow: none;
+	box-sizing: border-box;
+	max-width: 900px;
+	padding-left: 48px;
+	position: relative;
+}
+
+.wrap[class*="tuurio-id-"] .notice.inline::before,
+.wrap[class*="tuurio-id-"] .notice.tuurio-id-notice::before {
+	color: var(--tid-blue);
+	content: "\f348";
+	content: "\f348" / "";
+	font: normal 22px/1 dashicons;
+	left: 14px;
+	position: absolute;
+	top: 12px;
+}
+
+.wrap[class*="tuurio-id-"] .notice-success.inline,
+.wrap[class*="tuurio-id-"] .notice-success.tuurio-id-notice {
+	background: var(--tid-green-tint);
+	border-color: var(--tid-green);
+}
+
+.wrap[class*="tuurio-id-"] .notice-success.inline::before,
+.wrap[class*="tuurio-id-"] .notice-success.tuurio-id-notice::before {
+	color: var(--tid-green);
+	content: "\f12a";
+	content: "\f12a" / "";
+}
+
+.wrap[class*="tuurio-id-"] .notice-warning.inline,
+.wrap[class*="tuurio-id-"] .notice-warning.tuurio-id-notice {
+	background: var(--tid-amber-tint);
+	border-color: var(--tid-amber-edge);
+}
+
+.wrap[class*="tuurio-id-"] .notice-warning.inline::before,
+.wrap[class*="tuurio-id-"] .notice-warning.tuurio-id-notice::before {
+	color: var(--tid-amber);
+	content: "\f534";
+	content: "\f534" / "";
+}
+
+.wrap[class*="tuurio-id-"] .notice-error.inline,
+.wrap[class*="tuurio-id-"] .notice-error.tuurio-id-notice {
+	background: var(--tid-red-tint);
+	border-color: var(--tid-red-edge);
+}
+
+.wrap[class*="tuurio-id-"] .notice-error.inline::before,
+.wrap[class*="tuurio-id-"] .notice-error.tuurio-id-notice::before {
+	color: var(--tid-red);
+	content: "\f153";
+	content: "\f153" / "";
+}
+
+/* Several notices of the plugin in one box: a heading with their number, one line per notice. */
+.wrap[class*="tuurio-id-"] .notice.tuurio-id-attention h2 {
+	display: inline;
+	font-size: 14px;
+	margin: 0;
+}
+
+/* The heading folds the lines away and back, with the triangle of the browser before it. */
+.tuurio-id-attention summary {
+	cursor: pointer;
+	margin: 10px 0 4px;
+}
+
+.tuurio-id-attention details:not([open]) summary {
+	margin-bottom: 10px;
+}
+
+.tuurio-id-attention ul {
+	list-style: none;
+	margin: 0 0 8px;
+	padding: 0;
+}
+
+.tuurio-id-attention li {
+	margin: 0;
+	overflow-wrap: anywhere;
+	padding: 4px 0;
+}
+
+.tuurio-id-attention .tuurio-id-attention-error strong {
+	color: var(--tid-red);
+}
+
+.tuurio-id-attention .tuurio-id-attention-warning strong {
+	color: var(--tid-amber);
+}
+
+.tuurio-id-attention .tuurio-id-attention-info strong {
+	color: var(--tid-blue);
+}
+
+.wrap[class*="tuurio-id-"] .notice.inline[hidden] {
+	display: none;
+}
+
+/*
+ * An on/off setting: a check box drawn as a switch. It stays a check box for the keyboard, for
+ * assistive technology and for the form; the values below replace the box and the tick the
+ * administration draws, at every width.
+ */
+.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch {
+	-webkit-appearance: none;
+	appearance: none;
+	background: #8c8f94;
+	border: 0;
+	border-radius: 10px;
+	box-shadow: none;
+	cursor: pointer;
+	height: 20px;
+	margin: 0;
+	min-width: 36px;
+	position: relative;
+	transition: background-color 0.15s ease;
+	vertical-align: middle;
+	width: 36px;
+}
+
+.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch::before {
+	background: #fff;
+	border-radius: 50%;
+	content: "";
+	display: block;
+	float: none;
+	height: 16px;
+	inset-inline-start: 2px;
+	margin: 0;
+	position: absolute;
+	top: 2px;
+	transition: transform 0.15s ease;
+	width: 16px;
+}
+
+.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch:checked {
+	background: var(--wp-admin-theme-color, #2271b1);
+}
+
+.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch:checked::before {
+	content: "";
+	height: 16px;
+	margin: 0;
+	transform: translateX(16px);
+	width: 16px;
+}
+
+.rtl .wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch:checked::before {
+	transform: translateX(-16px);
+}
+
+.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch:focus {
+	box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--wp-admin-theme-color, #2271b1);
+	outline: 2px solid transparent;
+}
+
+.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+	.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch,
+	.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch::before {
+		transition: none;
+	}
+}
+
+/* The form that narrows the log: its fields side by side, each with its label. */
+.tuurio-id-log-filter {
+	align-items: flex-end;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin: 12px 0;
+}
+
+.tuurio-id-log-filter p {
+	margin: 0;
+}
+
+.tuurio-id-log-filter label {
+	display: block;
+	font-weight: 600;
+	margin-bottom: 4px;
+}
+
+.tuurio-id-log-filter .description {
+	flex: 1 1 100%;
+}
+
+/*
+ * The start page (ANF-KERN-638): a box with the state of the sign-in, the list of what is open, the
+ * last events. The state is a sign in its plaque and a sentence with the word of the state; the colour
+ * of the plaque and of the stripe only repeats it (green runs, amber limited, red stopped).
+ */
+.tuurio-id-status {
+	align-items: center;
+	background: #fff;
+	border: 1px solid var(--tid-line);
+	border-radius: var(--tid-radius);
+	box-shadow: var(--tid-shadow);
+	box-sizing: border-box;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px 20px;
+	margin: 0 0 8px;
+	max-width: 900px;
+	overflow: hidden;
+	padding: 20px 24px;
+	position: relative;
+}
+
+.tuurio-id-status > .dashicons {
+	background: var(--tid-blue-tint);
+	border-radius: 50%;
+	color: var(--tid-blue);
+	flex: 0 0 auto;
+	font-size: 36px;
+	height: 64px;
+	line-height: 64px;
+	width: 64px;
+}
+
+.tuurio-id-status.is-runs > .dashicons {
+	background: var(--tid-green-tint);
+	color: var(--tid-green);
+}
+
+.tuurio-id-status.is-limited > .dashicons {
+	background: var(--tid-amber-tint);
+	color: var(--tid-amber);
+}
+
+.tuurio-id-status.is-stopped > .dashicons {
+	background: var(--tid-red-tint);
+	color: var(--tid-red);
+}
+
+.tuurio-id-status-text {
+	flex: 1 1 360px;
+	min-width: 0;
+}
+
+/* The state as a word on a label in the tint of the state: the card itself stays white. */
+.tuurio-id-status .tuurio-id-state-word {
+	background: var(--tid-blue-tint);
+	border-radius: 999px;
+	color: var(--tid-blue);
+	display: inline-block;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 20px;
+	margin: 0;
+	padding: 0 10px;
+}
+
+.tuurio-id-status.is-runs .tuurio-id-state-word {
+	background: var(--tid-green-tint);
+	color: var(--tid-green);
+}
+
+.tuurio-id-status.is-limited .tuurio-id-state-word {
+	background: var(--tid-amber-tint);
+	color: var(--tid-amber);
+}
+
+.tuurio-id-status.is-stopped .tuurio-id-state-word {
+	background: var(--tid-red-tint);
+	color: var(--tid-red);
+}
+
+.tuurio-id-status h2 {
+	font-size: 18px;
+	line-height: 1.3;
+	margin: 4px 0 6px;
+}
+
+.tuurio-id-status p {
+	color: var(--tid-muted);
+	margin: 0 0 2px;
+}
+
+.tuurio-id-status p strong {
+	color: var(--tid-ink);
+}
+
+.tuurio-id-status .tuurio-id-actions {
+	align-self: center;
+	margin: 0;
+}
+
+.tuurio-id-status .tuurio-id-actions .button {
+	margin-right: 0;
+}
+
+.tuurio-id-start > h2 {
+	font-size: 15px;
+	margin: 28px 0 12px;
+}
+
+.tuurio-id-start .tuurio-id-start-events {
+	box-sizing: border-box;
+	list-style: none;
+	margin: 0;
+	padding: 4px 24px;
+}
+
+/* What is open: one tile per entry, the number first. */
+.tuurio-id-start .tuurio-id-todo {
+	list-style: none;
+	padding: 0;
+}
+
+.tuurio-id-todo .tuurio-id-tile {
+	margin: 0;
+}
+
+.tuurio-id-todo .tuurio-id-tile-label {
+	color: var(--tid-ink);
+	font-size: 14px;
+	line-height: 1.4;
+}
+
+.tuurio-id-todo .tuurio-id-tile p {
+	color: var(--tid-muted);
+	margin: 0;
+}
+
+.tuurio-id-todo .tuurio-id-tile .tuurio-id-actions {
+	margin-top: auto;
+	padding-top: 6px;
+}
+
+/* The latest events and the box "Help" side by side on a wide screen, one below the other otherwise. */
+.tuurio-id-start-columns {
+	align-items: start;
+	display: grid;
+	gap: 20px;
+	grid-template-columns: minmax(0, 1fr);
+	max-width: 900px;
+}
+
+@media (min-width: 960px) {
+
+	.tuurio-id-start-columns {
+		grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+	}
+}
+
+.tuurio-id-start-main > h2,
+.tuurio-id-help h2 {
+	font-size: 15px;
+	margin: 28px 0 12px;
+}
+
+.tuurio-id-start .tuurio-id-help {
+	box-sizing: border-box;
+	margin: 0;
+	padding: 4px 20px 12px;
+}
+
+.tuurio-id-help h2 {
+	margin: 12px 0 8px;
+}
+
+.tuurio-id-help ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+
+.tuurio-id-help li {
+	border-top: 1px solid var(--tid-line);
+	display: flex;
+	gap: 10px;
+	margin: 0;
+	padding: 10px 0;
+}
+
+.tuurio-id-help li:first-child {
+	border-top: 0;
+}
+
+.tuurio-id-help li > .dashicons {
+	color: var(--tid-blue);
+	flex: 0 0 auto;
+}
+
+.tuurio-id-help li > div {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.tuurio-id-help p {
+	color: var(--tid-muted);
+	margin: 2px 0 4px;
+}
+
+.tuurio-id-help .dashicons-external {
+	font-size: 16px;
+	height: 16px;
+	vertical-align: text-bottom;
+	width: 16px;
+}
+
+/* The number of an open entry, as a small pill after its heading. */
+.tuurio-id-count {
+	background: #f0f1f5;
+	border-radius: 999px;
+	color: var(--tid-ink, #1d2327);
+	display: inline-block;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 20px;
+	margin-left: 6px;
+	min-width: 20px;
+	padding: 0 7px;
+	text-align: center;
+}
+
+.tuurio-id-start-events li {
+	padding: 10px 0;
+}
+
+.tuurio-id-start-events time {
+	color: var(--tid-muted, #646970);
+	flex: 0 0 150px;
+	font-size: 12px;
+}
+
+.tuurio-id-start-events span {
+	flex: 1 1 320px;
+	overflow-wrap: anywhere;
+}
+
+/* The other pages: plain links, so that the task of the page stays the one that stands out. */
+.tuurio-id-start-links a {
+	display: inline-block;
+	margin: 0 20px 8px 0;
+}
+
+.tuurio-id-start .tuurio-id-nothing-open {
+	align-items: center;
+	background: linear-gradient(115deg, var(--tid-green-tint), #f4fbf7);
+	border-color: #c6e8d5;
+	box-sizing: border-box;
+	display: flex;
+	gap: 12px;
+	margin: 0;
+	max-width: 900px;
+	padding: 14px 24px;
+}
+
+.tuurio-id-nothing-open .dashicons {
+	background: #fff;
+	border-radius: 50%;
+	color: var(--tid-green, #00a32a);
+	flex: 0 0 auto;
+	font-size: 22px;
+	height: 40px;
+	line-height: 40px;
+	width: 40px;
+}
+
+/*
+ * The tile of a figure (component of the Tuurio-ID-Gestaltung): a large number, its label and a link
+ * with a telling target. The ring is decoration; the number always stands beside it as text.
+ */
+.tuurio-id-tiles {
+	display: grid;
+	gap: 16px;
+	grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+	margin: 0 0 20px;
+	max-width: 900px;
+}
+
+.tuurio-id-tile {
+	background: #fff;
+	border: 1px solid var(--tid-line);
+	border-radius: var(--tid-radius);
+	box-shadow: var(--tid-shadow);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 16px 18px;
+}
+
+.tuurio-id-tile-value {
+	font-size: 30px;
+	font-weight: 600;
+	line-height: 1.1;
+}
+
+.tuurio-id-tile-label {
+	color: var(--tid-muted);
+	margin: 0;
+}
+
+.tuurio-id-tile a {
+	font-weight: 600;
+	margin-top: auto;
+	text-decoration: none;
+}
+
+/* The tiles of the end of the setup: a short list under the figure, and the sentence on the switch. */
+.tuurio-id-tile ul {
+	margin: 0;
+}
+
+.tuurio-id-tile li {
+	margin: 0 0 4px;
+}
+
+.tuurio-id-tile li a {
+	font-weight: 400;
+	text-decoration: underline;
+}
+
+.tuurio-id-done-switch {
+	background: var(--tid-blue-tint);
+	border-radius: 8px;
+	margin: 0;
+	padding: 8px 10px;
+}
+
+.tuurio-id-done-facts > summary {
+	cursor: pointer;
+	font-size: 14px;
+	font-weight: 600;
+	margin: 24px 0 8px;
+}
+
+/* What happens in the new tab of the guided way: numbered steps in a tinted box. */
+.tuurio-id-explain {
+	background: var(--tid-blue-tint);
+	border: 1px solid var(--tid-blue);
+	border-radius: 8px;
+	margin: 0 0 16px;
+	max-width: 900px;
+	padding: 12px 20px;
+}
+
+.tuurio-id-explain h3 {
+	font-size: 15px;
+	margin: 4px 0 8px;
+}
+
+.tuurio-id-explain ol {
+	margin: 0 0 8px 20px;
+}
+
+.tuurio-id-explain li {
+	margin: 0 0 8px;
+}
+
+.tuurio-id-guided-stuck > summary {
+	cursor: pointer;
+	font-weight: 600;
+	margin: 12px 0;
+}
+
+/* The check step: one line of counts, then the plugins in groups by state. */
+.tuurio-id-review-glance {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+}
+
+.tuurio-id-review-count .dashicons,
+.tuurio-id-setup-review h3.tuurio-id-review-group {
+	color: var(--tid-muted);
+}
+
+.tuurio-id-review-count.is-prevents .dashicons,
+.tuurio-id-setup-review h3.tuurio-id-review-group.is-prevents {
+	color: var(--tid-red);
+}
+
+.tuurio-id-review-count.is-needs-decision .dashicons,
+.tuurio-id-setup-review h3.tuurio-id-review-group.is-needs-decision {
+	color: var(--tid-amber);
+}
+
+.tuurio-id-review-count.is-compatible .dashicons {
+	color: var(--tid-green);
+}
+
+.tuurio-id-setup-review details.tuurio-id-review-group > summary {
+	cursor: pointer;
+	font-weight: 600;
+	margin: 16px 0 8px;
+}
+
+.tuurio-id-secure-plugins {
+	max-width: 900px;
+}
+
+.tuurio-id-ring {
+	--p: 0;
+	background: conic-gradient(var(--tid-blue) calc(var(--p) * 1%), var(--tid-blue-tint) 0);
+	border-radius: 50%;
+	height: 56px;
+	position: relative;
+	width: 56px;
+}
+
+.tuurio-id-ring::after {
+	background: #fff;
+	border-radius: 50%;
+	content: "";
+	inset: 8px;
+	position: absolute;
+}
+
+/* Focus: the colour of the administration's scheme; white inside the band. */
+.wrap[class*="tuurio-id-"] a:focus,
+.wrap[class*="tuurio-id-"] .button:focus {
+	box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--wp-admin-theme-color, #2271b1);
+	outline: 2px solid transparent;
+}
+
+.tuurio-id-band a:focus {
+	box-shadow: 0 0 0 2px var(--tid-ink), 0 0 0 4px #fff;
+}
+
+/*
+ * With forced colours the tints and the switch would lose their meaning: the boxes get a plain border,
+ * the switch is the plain check box again, the signs keep the text colour.
+ */
+@media (forced-colors: active) {
+
+	.tuurio-id-band,
+	.tuurio-id-status,
+	.tuurio-id-state-word,
+	.tuurio-id-help,
+	.tuurio-id-tile,
+	.tuurio-id-done-head,
+	.wrap[class*="tuurio-id-"] .notice.inline,
+	.wrap[class*="tuurio-id-"] .notice.tuurio-id-notice {
+		border: 1px solid CanvasText;
+	}
+
+	.tuurio-id-ring {
+		background: none;
+		border: 2px solid CanvasText;
+	}
+
+	.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch {
+		-webkit-appearance: auto;
+		appearance: auto;
+		height: auto;
+		min-width: 0;
+		width: auto;
+	}
+
+	.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch::before {
+		display: none;
+	}
+}

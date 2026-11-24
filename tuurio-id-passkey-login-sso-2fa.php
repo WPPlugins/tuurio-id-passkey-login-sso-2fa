@@ -1,0 +1,45 @@
+<?php
+
+namespace TuurioIdVendor;
+
+/**
+ * Plugin Name:          Tuurio ID – Passkey Login, SSO & 2FA
+ * Description:          Sign-in through Tuurio ID for WordPress and WooCommerce.
+ * Version:              1.0.0
+ * Requires at least:    7.0
+ * Requires PHP:         8.2
+ * Author:               Tuurio
+ * License:              GPL-2.0-or-later
+ * License URI:          https://www.gnu.org/licenses/gpl-2.0.html
+ * Text Domain:          tuurio-id-passkey-login-sso-2fa
+ * Network:              true
+ * WC requires at least: 10.0
+ * WC tested up to:      11.2
+ *
+ * Main file of the plugin. Use cases UC-40 and UC-04; requirements ANF-WP-409 (header: minimum
+ * versions of WordPress and PHP, licence, text domain), ANF-WP-112 (1) (`Network: true`: in a network
+ * the plugin is activated for the whole network only), ANF-WP-510 (`WC tested up to` with the newest
+ * tested version of WooCommerce; `WC requires at least` with the oldest major version the plugin
+ * supports, the previous one after ANF-WP-415) and ANF-KERN-606 (below PHP 8.2 the plugin loads
+ * nothing and says which version it needs). It loads the class map of the package, which holds the
+ * core, the binding and the bundled libraries, and hands over to the binding.
+ *
+ * This file must stay readable for old PHP versions, so that the check of the version can speak:
+ * it uses no syntax newer than PHP 5.6 and loads no other file of the plugin before the check.
+ *
+ * @package TuurioId\WordPress
+ * @license GPL-2.0-or-later
+ */
+\defined('ABSPATH') || exit;
+if (\version_compare((string) \phpversion(), '8.2', '<')) {
+    add_action('admin_notices', function () {
+        if (current_user_can('activate_plugins')) {
+            echo '<div class="notice notice-error"><p>' . esc_html__('Tuurio ID needs PHP 8.2 or newer and is not running. Please ask your host to update PHP.', 'tuurio-id-passkey-login-sso-2fa') . '</p></div>';
+        }
+    });
+    return;
+}
+if (\is_readable(__DIR__ . '/vendor/autoload.php')) {
+    require_once __DIR__ . '/vendor/autoload.php';
+}
+\TuurioId\WordPress\Plugin::boot(__FILE__);

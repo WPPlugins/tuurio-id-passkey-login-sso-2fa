@@ -1,0 +1,165 @@
+<?php
+
+/**
+ * The administrator's overview of links, and the removal of links to accounts that are gone.
+ *
+ * Use cases UC-21 step 1, UC-23 steps 3 and 4, UC-26 F2, UC-03 D8. Requirements ANF-KERN-129 (per
+ * linked account: last address, last sign-in and the two address states; nothing here removes a link
+ * because of a logout, lock or deletion at Tuurio), ANF-KERN-131 (links to accounts that are gone are
+ * shown without changing anything; only an administrator's explicit action removes them) and
+ * ANF-KERN-140 (only administrators of the installation).
+ *
+ * @license GPL-2.0-or-later
+ */
+declare (strict_types=1);
+namespace TuurioId\Core\AccountLink\Api;
+
+use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
+use TuurioId\Core\AccountLink\Internal\AuditTrail;
+use TuurioId\Core\AccountLink\Internal\LinkDetails;
+use TuurioId\Core\AccountLink\Internal\Pages;
+use TuurioId\Core\Binding\Api\AccountDirectory;
+use TuurioId\Core\Binding\Api\HostSessions;
+use TuurioId\Core\Binding\Api\LinkRecord;
+use TuurioId\Core\Binding\Api\LinkStore;
+use TuurioId\Core\Protection\Api\FormToken;
+use TuurioId\Core\Protection\Api\FormTokens;
+use TuurioId\Core\Shared\Api\AccountRef;
+use TuurioId\Core\Shared\Api\FormFields;
+use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\UserMessage;
+/**
+ * Reads the links page by page; {@see self::orphans()} only reads and serves the diagnosis.
+ *
+ * Example:
+ *
+ * ```php
+ * foreach ($overview->rows(null, 50) as $row) { ... }
+ * ```
+ */
+final class LinkOverview
+{
+    /**
+     * Purpose of the form that removes a link to an account that is gone.
+     */
+    public const PURPOSE = 'remove_orphaned_link';
+    /**
+     * Field with the account's identifier.
+     */
+    public const ACCOUNT_FIELD = 'tuurio-id-account';
+    /**
+     * Field with the account's pool.
+     */
+    public const POOL_FIELD = 'tuurio-id-pool';
+    /**
+     * Creates the overview; the system binding gets it from {@see AccountServices}.
+     *
+     * @param LinkStore           $store      The binding's link store.
+     * @param AccountDirectory    $accounts   The website's accounts.
+     * @param AddressStates       $states     The address states.
+     * @param EmailReconciliation $email      Pending addresses.
+     * @param HostSessions        $sessions   The host's sessions.
+     * @param FormTokens          $formTokens Protection values of the form.
+     * @param AuditTrail          $audit      The log of events.
+     */
+    public function __construct(private readonly LinkStore $store, private readonly AccountDirectory $accounts, private readonly \TuurioId\Core\AccountLink\Api\AddressStates $states, private readonly \TuurioId\Core\AccountLink\Api\EmailReconciliation $email, private readonly HostSessions $sessions, private readonly FormTokens $formTokens, private readonly AuditTrail $audit)
+    {
+    }
+    /**
+     * Returns one page of the overview.
+     *
+     * The page shows people a part of the links and continues with the next call after its last row; a
+     * page with fewer rows than asked for does not end the overview, only an empty page does (rule 8).
+     *
+     * @param AccountRef|null $after The account of the last row of the previous page, or null.
+     * @param positive-int    $limit The largest number of rows.
+     *
+     * @return list<LinkOverviewRow> The rows; empty after the last.
+     *
+     * @phpstan-impure
+     */
+    public function rows(?AccountRef $after, int $limit): array
+    {
+        return array_map(fn(LinkRecord $link): \TuurioId\Core\AccountLink\Api\LinkOverviewRow => $this->row($link), $this->store->listLinks($after, $limit));
+    }
+    /**
+     * Lists the links to accounts the website no longer has, without changing anything.
+     *
+     * @return list<LinkOverviewRow> The orphaned links.
+     *
+     * @phpstan-impure
+     */
+    public function orphans(): array
+    {
+        $found = [];
+        foreach (Pages::links($this->store) as $link) {
+            if (!$this->accounts->status($link->account)->exists) {
+                $found[] = $this->row($link);
+            }
+        }
+        return $found;
+    }
+    /**
+     * Issues the protection value for removing orphaned links.
+     *
+     * @param ServerRequestInterface $request The administrator's request.
+     *
+     * @return FormToken|null The value, or null if the viewer is no administrator of the installation.
+     *
+     * @phpstan-impure
+     */
+    public function removalForm(ServerRequestInterface $request): ?FormToken
+    {
+        $current = $this->sessions->current();
+        if ($current === null || !$this->accounts->status($current->account)->administersInstallation()) {
+            return null;
+        }
+        return $this->formTokens->issue($request, self::PURPOSE, $current->id, 1800);
+    }
+    /**
+     * Removes the link of an account that is gone, on an administrator's explicit action.
+     *
+     * @param ServerRequestInterface $request The form submission with the account.
+     *
+     * @return UserMessage The message to show.
+     *
+     * @throws \RuntimeException If the store fails.
+     */
+    public function removeOrphan(ServerRequestInterface $request): UserMessage
+    {
+        try {
+            $fields = FormFields::fromPost($request, [FormTokens::FIELD, self::ACCOUNT_FIELD, self::POOL_FIELD], 4096);
+            $account = new AccountRef($fields[self::ACCOUNT_FIELD] ?? '', $fields[self::POOL_FIELD] ?? '');
+        } catch (InvalidInput) {
+            return UserMessage::UnlinkExpired;
+        }
+        $issuedFor = $this->formTokens->redeem($request, self::PURPOSE, $fields[FormTokens::FIELD] ?? '');
+        $current = $this->sessions->current();
+        if ($issuedFor === null || $current === null || !hash_equals($issuedFor, $current->id)) {
+            return UserMessage::UnlinkExpired;
+        }
+        if (!$this->accounts->status($current->account)->administersInstallation()) {
+            return UserMessage::WaitingNotAllowed;
+        }
+        $tuurioAccount = $this->store->findByAccount($account);
+        if ($tuurioAccount === null || $this->accounts->status($account)->exists) {
+            return UserMessage::UnlinkStateChanged;
+        }
+        $this->store->removeLink($account, $tuurioAccount);
+        $this->states->forget($account);
+        $this->audit->record('tuurio-id.link.orphan-removed', $current->account, $account, $tuurioAccount);
+        return UserMessage::Unlinked;
+    }
+    /**
+     * Builds a row.
+     *
+     * @param LinkRecord $link The link.
+     *
+     * @return LinkOverviewRow The row.
+     */
+    private function row(LinkRecord $link): \TuurioId\Core\AccountLink\Api\LinkOverviewRow
+    {
+        $details = LinkDetails::decode($link->details);
+        return new \TuurioId\Core\AccountLink\Api\LinkOverviewRow($link->account, $link->tuurioAccount, $details->email, $details->lastSignIn, $this->states->isUnverified($link->account), $this->states->isConflict($link->account), $this->email->pendingEmail($link->account), !$this->accounts->status($link->account)->exists);
+    }
+}

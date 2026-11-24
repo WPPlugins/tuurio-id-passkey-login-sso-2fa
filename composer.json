@@ -1,0 +1,44 @@
+{
+    "name": "tuurio\/id-plugin-wordpress-package",
+    "type": "project",
+    "license": "GPL-2.0-or-later",
+    "require": {
+        "php": ">=8.2 <8.7",
+        "ext-openssl": "*",
+        "firebase\/php-jwt": "^7.2",
+        "nyholm\/psr7": "^1.8",
+        "psr\/http-client": "^1.0.3",
+        "psr\/http-factory": "^1.1",
+        "psr\/http-message": "^2.0",
+        "psr\/log": "^3.0.2"
+    },
+    "autoload": {
+        "psr-4": {
+            "TuurioId\\Core\\": "vendor\/tuurio\/id-plugin-core\/src\/",
+            "TuurioId\\WordPress\\": "src\/"
+        }
+    },
+    "config": {
+        "allow-plugins": false,
+        "platform": {
+            "php": "8.2.0"
+        },
+        "policy": {
+            "abandoned": {
+                "audit": "fail",
+                "block": true
+            },
+            "advisories": {
+                "audit": "fail",
+                "block": true
+            },
+            "malware": {
+                "audit": "fail",
+                "block": true,
+                "block-scope": "all"
+            }
+        },
+        "secure-http": true,
+        "sort-packages": true
+    }
+}
