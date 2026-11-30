@@ -16,6 +16,8 @@ namespace TuurioId\WordPress\Admin;
 
 defined('ABSPATH') || exit;
 use TuurioId\Core\Diagnostics\Api\CheckTitles;
+use TuurioId\WordPress\OtherPlugins\Additions;
+use TuurioId\WordPress\OtherPlugins\EntryTexts;
 /**
  * Holds one method per text, each a whole sentence written out in its translation call, so that the
  * tools of WordPress find it; texts every system shares come from the core ({@see \TuurioId\WordPress\Texts}).
@@ -28,7 +30,7 @@ final class AdminTexts
      * The operations of the log, and the two names of a person, that have a sentence of their own
      * on the start page ({@see self::start_event()}).
      */
-    private const EVENTS = array('nobody', 'gone', 'sign_in.completed', 'sign_in.refused', 'sign_in.failed', 'sign_in.not_linked', 'link.created', 'link.removed', 'link.refused', 'account.created', 'account.locked', 'account.deleted', 'emergency_access.used', 'emergency_access.failed', 'settings.changed', 'extension_notices.reported', 'extension_notices.decided', 'extension_version.changed', 'second_administrator.chosen', 'second_administrator.accepted', 'second_administrator.ended', 'second_administrator.returned', 'four_eyes.lapsed', 'incident.found', 'incident.resolved', 'sign_in_block.reported', 'sign_in_block.ended', 'administrator_mail.failed', 'setup.consent_given', 'setup.access_data_stored', 'setup.check_passed', 'lifecycle.activated', 'lifecycle.updated');
+    private const EVENTS = array('nobody', 'gone', 'sign_in.completed', 'sign_in.refused', 'sign_in.failed', 'sign_in.not_linked', 'link.created', 'link.removed', 'link.refused', 'account.created', 'account.locked', 'account.deleted', 'emergency_access.used', 'emergency_access.failed', 'settings.changed', 'extension_notices.reported', 'extension_notices.decided', 'extension_version.changed', 'further_administrators.joined', 'further_administrators.left', 'further_administrators.long_unseen', 'further_administrators.alone_confirmed', 'four_eyes.switched_off', 'four_eyes.lapsed', 'incident.found', 'incident.resolved', 'sign_in_block.reported', 'sign_in_block.ended', 'administrator_mail.failed', 'setup.consent_given', 'setup.access_data_stored', 'setup.check_passed', 'lifecycle.activated', 'lifecycle.updated');
     /**
      * Prevents instances; the class offers static lookups only.
      */
@@ -88,7 +90,7 @@ final class AdminTexts
      */
     public static function waiting_intro(): string
     {
-        return __('People who signed in but were not let in automatically wait here for your decision. Decide each entry, or reject several at once.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('People who signed in but were not let in automatically wait here for your decision. Decide on each entry, or reject several at once.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the line of an empty waiting room.
@@ -106,7 +108,7 @@ final class AdminTexts
      */
     public static function waiting_not_responsible(): string
     {
-        return __('You are not responsible for the waiting room of any part of this website.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('You do not manage the waiting room of any site in this network.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the heading of the form that rejects several entries (UC-20 F5).
@@ -142,7 +144,7 @@ final class AdminTexts
      */
     public static function refused_at(): string
     {
-        return __('Rejected at', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Rejected on', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the button that takes a refusal back.
@@ -151,7 +153,7 @@ final class AdminTexts
      */
     public static function revoke_refusal(): string
     {
-        return __('Take the rejection back', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Undo the rejection', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the hidden heading of a column of buttons.
@@ -182,7 +184,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: A date and time in UTC. */
-            __('Signed in at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Signed in on %1$s', 'tuurio-id-passkey-login-sso-2fa'),
             $time
         );
     }
@@ -243,7 +245,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: A date and time in UTC. */
-            __('A decision about this sign-in waits for the approval of a second administrator or for the confirmation link sent by e-mail, until %1$s. Nothing has been changed yet.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('A decision about this sign-in is waiting for another administrator’s approval. This is possible until %1$s. Nothing has been changed yet.', 'tuurio-id-passkey-login-sso-2fa'),
             $time
         );
     }
@@ -327,7 +329,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('Every account on this website that is connected with an account at %1$s, with its last address, its last sign-in and the state of its address.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Every account on this website that is connected with an account at %1$s, with its latest e-mail address, its last sign-in and the state of that e-mail address.', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -351,7 +353,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('Address at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
+            __('E-mail address at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -362,7 +364,7 @@ final class AdminTexts
      */
     public static function address_state(): string
     {
-        return __('State of the address', 'tuurio-id-passkey-login-sso-2fa');
+        return __('State of the e-mail address', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the state of an address without a finding.
@@ -371,7 +373,7 @@ final class AdminTexts
      */
     public static function address_ok(): string
     {
-        return __('In order', 'tuurio-id-passkey-login-sso-2fa');
+        return __('OK', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the state of a new address that waits for its owner (ANF-KERN-126).
@@ -441,7 +443,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('Before the change is made, you sign in again at %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Before the change is made, you will be asked to sign in again at %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -452,7 +454,7 @@ final class AdminTexts
      */
     public static function confirm_address(): string
     {
-        return __('Confirm the stored address', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Confirm the stored e-mail address', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the link to the next page of a list.
@@ -497,7 +499,7 @@ final class AdminTexts
      */
     public static function approvals_title(): string
     {
-        return __('Four-eyes approvals', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Two-person approvals', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the menu entry of the four-eyes requests.
@@ -506,7 +508,7 @@ final class AdminTexts
      */
     public static function approvals_menu(): string
     {
-        return __('Four-eyes approvals', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Two-person approvals', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the line without open requests.
@@ -533,7 +535,7 @@ final class AdminTexts
      */
     public static function requested_at(): string
     {
-        return __('Requested at', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Requested on', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the label of the end of a request.
@@ -584,7 +586,7 @@ final class AdminTexts
     {
         return match ($part) {
             'search' => __('Search', 'tuurio-id-passkey-login-sso-2fa'),
-            'hint' => __('The search looks in the event and in the details of an entry, for example for an account, an address or a part of the event such as “refused”.', 'tuurio-id-passkey-login-sso-2fa'),
+            'hint' => __('The search looks in the event and in the details of an entry, for example for an account, an address or a part of the event such as "refused".', 'tuurio-id-passkey-login-sso-2fa'),
             'period' => __('Period', 'tuurio-id-passkey-login-sso-2fa'),
             'all' => __('Whole log', 'tuurio-id-passkey-login-sso-2fa'),
             'day' => __('Last 24 hours', 'tuurio-id-passkey-login-sso-2fa'),
@@ -680,7 +682,7 @@ final class AdminTexts
      */
     public static function limits_menu(): string
     {
-        return __('Hints', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Notes and limitations', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the sentence below the heading of the limits, which says
@@ -697,7 +699,7 @@ final class AdminTexts
         }
         return sprintf(
             /* translators: %s: A number. */
-            _n('The plugin protects the sign-in, but not everything is in its hands. On this website %s point needs your attention.', 'The plugin protects the sign-in, but not everything is in its hands. On this website %s points need your attention.', $attention, 'tuurio-id-passkey-login-sso-2fa'),
+            _n('The plugin protects the sign-in, but not everything is in its hands. On this website %s item needs your attention.', 'The plugin protects the sign-in, but not everything is in its hands. On this website %s points need your attention.', $attention, 'tuurio-id-passkey-login-sso-2fa'),
             number_format_i18n($attention)
         );
     }
@@ -725,7 +727,7 @@ final class AdminTexts
     {
         return match ($state) {
             'attention' => __('Needs your attention', 'tuurio-id-passkey-login-sso-2fa'),
-            'ok' => __('In order', 'tuurio-id-passkey-login-sso-2fa'),
+            'ok' => __('OK', 'tuurio-id-passkey-login-sso-2fa'),
             default => __('For you to check', 'tuurio-id-passkey-login-sso-2fa'),
         };
     }
@@ -758,15 +760,15 @@ final class AdminTexts
                 'text' => __('If you add a plugin with a sign-in of its own later, the diagnosis reports it.', 'tuurio-id-passkey-login-sso-2fa'),
             ),
             'GR-04:running' => array('title' => __('The regular checks are running', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('They need visits to the website or a scheduled task on the server. Both are fine here.', 'tuurio-id-passkey-login-sso-2fa')),
-            'GR-04:stopped' => array('title' => __('The regular checks are not running', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('Problems would only be noticed at the next visit. Ask your hosting provider to set up a regular task on the server, also called cron.', 'tuurio-id-passkey-login-sso-2fa')),
-            'GR-07:on' => array('title' => __('New accounts are created automatically', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('This reveals whether an e-mail address already had an account here. Switch it off if that should stay private.', 'tuurio-id-passkey-login-sso-2fa')),
+            'GR-04:stopped' => array('title' => __('The regular checks are not running', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('Problems would only be noticed at the next visit. Ask your hosting provider to set up a scheduled task on the server (cron job).', 'tuurio-id-passkey-login-sso-2fa')),
+            'GR-07:on' => array('title' => __('New accounts are created automatically', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('This reveals whether an e-mail address already has an account here. Switch it off if that should stay private.', 'tuurio-id-passkey-login-sso-2fa')),
             'GR-07:off' => array('title' => __('New accounts are not created automatically', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('The sign-in does not reveal which e-mail addresses already have an account here.', 'tuurio-id-passkey-login-sso-2fa')),
-            'GR-07:each_site' => array('title' => __('New accounts: each site decides', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('Where accounts are created automatically, this reveals whether an e-mail address already had one. Switch it off on a site where that should stay private.', 'tuurio-id-passkey-login-sso-2fa')),
+            'GR-07:each_site' => array('title' => __('New accounts: each site decides', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('Where accounts are created automatically, this reveals whether an e-mail address already has one. Switch it off on a site where that should stay private.', 'tuurio-id-passkey-login-sso-2fa')),
             'GR-10:unseen' => array(
                 // translators: 1: The name of the sign-in service, for example Tuurio.
                 'title' => __('Administrators at %1$s: this website cannot see them', 'tuurio-id-passkey-login-sso-2fa'),
                 // translators: 1: The name of the sign-in service, for example Tuurio.
-                'text' => __('They can reach connected accounts through password recovery. Protect administrator accounts at %1$s with several factors or “passkey only”.', 'tuurio-id-passkey-login-sso-2fa'),
+                'text' => __('They can get into connected accounts through password recovery. Protect administrator accounts at %1$s with more than one factor or "passkey only".', 'tuurio-id-passkey-login-sso-2fa'),
             ),
             default => array(),
         };
@@ -786,14 +788,14 @@ final class AdminTexts
     public static function limits_later(string $id, string $part, string $service): string
     {
         $texts = match ($id) {
-            'GR-01' => array('when' => __('Switching the plugin off', 'tuurio-id-passkey-login-sso-2fa'), 'then' => __('Website passwords and “forgot password” work again. Read the warning shown before you switch it off, then check the e-mail addresses of the accounts.', 'tuurio-id-passkey-login-sso-2fa')),
+            'GR-01' => array('when' => __('Deactivating the plugin', 'tuurio-id-passkey-login-sso-2fa'), 'then' => __('Website passwords and "forgot password" work again. Read the warning shown before you switch it off, then check the e-mail addresses of the accounts.', 'tuurio-id-passkey-login-sso-2fa')),
             'GR-03' => array(
                 'when' => __('Deleting the plugin’s files or data directly', 'tuurio-id-passkey-login-sso-2fa'),
                 // translators: 1: The name of the sign-in service, for example Tuurio.
                 'then' => __('Avoid it: sessions begun through %1$s can stay active. If it happened, follow the handbook and replace the security keys of the website.', 'tuurio-id-passkey-login-sso-2fa'),
             ),
-            'GR-09' => array('when' => __('Changing to another tenant', 'tuurio-id-passkey-login-sso-2fa'), 'then' => __('Every account has to be connected again. Plan it and tell the people who sign in beforehand.', 'tuurio-id-passkey-login-sso-2fa')),
-            'GR-08' => array('when' => __('After signing out', 'tuurio-id-passkey-login-sso-2fa'), 'then' => __('A tab that was already open keeps showing its content until it is reloaded. Nothing can be done in it; there is nothing you need to do.', 'tuurio-id-passkey-login-sso-2fa')),
+            'GR-09' => array('when' => __('Changing to another tenant', 'tuurio-id-passkey-login-sso-2fa'), 'then' => __('Every account has to be connected again. Plan it, and tell the people who sign in before you make the change.', 'tuurio-id-passkey-login-sso-2fa')),
+            'GR-08' => array('when' => __('After signing out', 'tuurio-id-passkey-login-sso-2fa'), 'then' => __('A tab that was already open keeps showing its content until it is reloaded. It can no longer be used to change anything; you do not need to do anything.', 'tuurio-id-passkey-login-sso-2fa')),
             default => array(),
         };
         $text = $texts[$part] ?? '';
@@ -821,7 +823,7 @@ final class AdminTexts
     public static function limits_action(string $target, string $service): string
     {
         return match ($target) {
-            'diagnosis' => __('Open the diagnosis', 'tuurio-id-passkey-login-sso-2fa'),
+            'diagnosis' => __('Open the diagnostics', 'tuurio-id-passkey-login-sso-2fa'),
             'plugins' => __('Show the other plugins', 'tuurio-id-passkey-login-sso-2fa'),
             'sign_in' => __('Open the sign-in settings', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
@@ -859,7 +861,7 @@ final class AdminTexts
      */
     public static function limits_intro(): string
     {
-        return __('One last look before you finish. You find this page again under Tuurio ID → Hints.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('One last look before you finish. You can find this page again under Tuurio ID → Notes and limitations.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the setup: the button that confirms the limits as read and ends the setup
@@ -869,7 +871,7 @@ final class AdminTexts
      */
     public static function limits_finish(): string
     {
-        return __('I have read these limits — finish setup', 'tuurio-id-passkey-login-sso-2fa');
+        return __('I have read these limitations — finish setup', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the notice while the limits wait for a confirmation (ANF-KERN-634 (1)).
@@ -878,7 +880,7 @@ final class AdminTexts
      */
     public static function limits_pending(): string
     {
-        return __('Please read what you should know about the limits of the sign-in and confirm it.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Please read what you should know about the limitations of the sign-in and confirm it.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the title of the page before switching off.
@@ -905,7 +907,7 @@ final class AdminTexts
      */
     public static function own_password_offer(): string
     {
-        return __('After deactivating, you sign in with the password of your account on this website. If you do not know it, set one now.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('After deactivating, you will sign in with the password of your account on this website. If you do not know it, set one now.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the link to the own profile.
@@ -938,7 +940,7 @@ final class AdminTexts
      */
     public static function affected_none(): string
     {
-        return __('No account is connected or has an unchecked address.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('No account is connected, and none has an unchecked e-mail address.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the line for accounts not named one by one.
@@ -1057,19 +1059,19 @@ final class AdminTexts
      */
     public static function connection_change(string $id, string $part, string $service, string $client = ''): string
     {
-        $texts = array('heading' => array('title' => __('Change the connection', 'tuurio-id-passkey-login-sso-2fa')), 'lead' => array('title' => __('The tenant of this website is fixed, because every connected account belongs to exactly this tenant. This is what you can change, and how:', 'tuurio-id-passkey-login-sso-2fa')), 'secret' => array(
+        $texts = array('heading' => array('title' => __('Change the connection', 'tuurio-id-passkey-login-sso-2fa')), 'lead' => array('title' => __('The tenant of this website cannot be changed, because every connected account belongs to this tenant. This is what you can change, and how:', 'tuurio-id-passkey-login-sso-2fa')), 'secret' => array(
             'title' => __('A new client secret for this client', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: 1: The name of the sign-in service, for example Tuurio. 2: The client ID. */
-            'text' => __('Create a new secret for the client %2$s in the clients of your tenant’s administration at %1$s and enter it here. Every connected account and every setting stays.', 'tuurio-id-passkey-login-sso-2fa'),
+            'text' => __('Create a new secret for the client %2$s under "Clients" in the administration of your tenant at %1$s and enter it here. Every connected account and every setting stays.', 'tuurio-id-passkey-login-sso-2fa'),
         ), 'client' => array(
             'title' => __('Another client of the same tenant', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: 1: The name of the sign-in service, for example Tuurio. */
-            'text' => __('Create a client for this website at %1$s and enter its client ID and client secret here. Use a client for one website only. Every connected account and every setting stays.', 'tuurio-id-passkey-login-sso-2fa'),
+            'text' => __('Create a client (the entry for this website) at %1$s and enter its client ID and client secret here. Use a client for one website only. Every connected account and every setting stays.', 'tuurio-id-passkey-login-sso-2fa'),
         ), 'automatic' => array(
             'title' => __('Creating a new client automatically is not offered for a connected website', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: 1: The name of the sign-in service, for example Tuurio. */
-            'text' => __('In the guided setup the sign-in at %1$s decides the tenant. You could end up in another tenant by mistake, and the connected accounts would no longer fit. Use one of the two ways above.', 'tuurio-id-passkey-login-sso-2fa'),
-        ), 'address' => array('title' => __('The same tenant under a new address, for example your own domain', 'tuurio-id-passkey-login-sso-2fa')), 'tenant' => array('title' => __('Another tenant', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('Another tenant has other accounts. Remove the plugin with all its data, as the handbook describes under “Deactivating and removing the plugin”, and set it up again. Afterwards every account on this website that was connected must be connected again; plan it and tell the people who sign in beforehand.', 'tuurio-id-passkey-login-sso-2fa')));
+            'text' => __('In the guided setup the sign-in at %1$s determines the tenant. You could end up in another tenant by mistake, and the connected accounts would no longer match. Use one of the two ways above.', 'tuurio-id-passkey-login-sso-2fa'),
+        ), 'address' => array('title' => __('The same tenant under a new address, for example your own domain', 'tuurio-id-passkey-login-sso-2fa')), 'tenant' => array('title' => __('Another tenant', 'tuurio-id-passkey-login-sso-2fa'), 'text' => __('Another tenant has other accounts. Remove the plugin with all its data, as the handbook describes under "Deactivating and removing the plugin", and set it up again. Afterwards every account on this website that was connected must be connected again; plan it, and tell the people who sign in before you make the change.', 'tuurio-id-passkey-login-sso-2fa')));
         return sprintf($texts[$id][in_array($id, array('heading', 'lead'), \true) ? 'title' : $part] ?? '', $service, $client);
     }
     /**
@@ -1115,7 +1117,7 @@ final class AdminTexts
      */
     public static function tab_tenant_change(): string
     {
-        return __('Change the address of the tenant', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Change the tenant domain', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the heading of the settings file.
@@ -1133,7 +1135,7 @@ final class AdminTexts
      */
     public static function file_intro(): string
     {
-        return __('Save the settings in a file, or take them over from a file. The file holds no access data and no secret; taking it over counts as a change of the settings.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Save the settings in a file, or import them from a file. The file holds no access data and no secret; importing counts as a change of the settings.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the button that downloads the settings.
@@ -1160,7 +1162,7 @@ final class AdminTexts
      */
     public static function import_settings(): string
     {
-        return __('Take over the settings from the file', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Import the settings from the file', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the label of the choice of a site in a network.
@@ -1187,7 +1189,7 @@ final class AdminTexts
      */
     public static function sign_in_intro(): string
     {
-        return __('These settings apply to this part of the website.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('These settings apply to this site.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the label of the new tenant domain.
@@ -1196,7 +1198,7 @@ final class AdminTexts
      */
     public static function new_tenant_domain(): string
     {
-        return __('New address of the tenant', 'tuurio-id-passkey-login-sso-2fa');
+        return __('New tenant domain', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the sentence the field of the tenant domain shows while a character is typed that
@@ -1210,7 +1212,7 @@ final class AdminTexts
     public static function tenant_domain_character(): string
     {
         /* translators: %s: The character that was typed, for example "!". Keep %s as it is. */
-        return __('The character “%s” cannot be part of a tenant domain. Letters, digits, dots and hyphens are allowed.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('The character "%s" cannot be part of a tenant domain. Letters, digits, dots and hyphens are allowed.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the sentence the field of the tenant domain shows for an underscore: the name of a
@@ -1238,7 +1240,7 @@ final class AdminTexts
      */
     public static function fixed_role_where(): string
     {
-        return __('New accounts get the role WordPress gives new users. You set it in WordPress under Settings, General.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('New accounts get the role WordPress gives new users. You set it in WordPress under Settings → General.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the settings: the link to WordPress's general settings (ANF-WP-102).
@@ -1256,7 +1258,8 @@ final class AdminTexts
      */
     public static function fixed_role_rules(): string
     {
-        return __('You give more rights under Users. Plugins with a registration of their own, such as WooCommerce or Dokan, keep giving their own roles; this plugin does not change them. This plugin never creates an account with access to the backend.', 'tuurio-id-passkey-login-sso-2fa');
+        /* translators: 1: Names of plugins with a registration of their own, taken from their entries. */
+        return sprintf(__('You can grant further rights under Users. Plugins with a registration of their own, such as %1$s, keep assigning their own roles; this plugin does not change them. This plugin never creates an account with access to the administration.', 'tuurio-id-passkey-login-sso-2fa'), Additions::registration_examples());
     }
     /**
      * Returns a text of the settings: the warning while the role of new accounts gives backend access
@@ -1269,7 +1272,7 @@ final class AdminTexts
     public static function fixed_role_backend(string $role): string
     {
         /* translators: 1: The name of a role, for example Editor. */
-        return sprintf(__('The role %1$s has access to the backend. So no accounts are created: new people wait in the waiting room, and the administrators get an email. Choose a role without access to the backend in the general settings, usually Subscriber.', 'tuurio-id-passkey-login-sso-2fa'), $role);
+        return sprintf(__('The role %1$s has access to the administration. So no accounts are created: new people wait in the waiting room, and the administrators get an e-mail. Choose a role without access to the backend in the general settings, usually Subscriber.', 'tuurio-id-passkey-login-sso-2fa'), $role);
     }
     /**
      * Returns a text of the settings: the warning while WordPress names no role for new users
@@ -1279,7 +1282,7 @@ final class AdminTexts
      */
     public static function fixed_role_missing(): string
     {
-        return __('WordPress names no role for new users. So no accounts are created: new people wait in the waiting room. Choose a role in the general settings, usually Subscriber.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('No role for new users is set in WordPress. So no accounts are created: new people wait in the waiting room. Choose a role in the general settings, usually Subscriber.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the settings: the role of accounts the plugin creates from an entry point
@@ -1292,7 +1295,7 @@ final class AdminTexts
     public static function fixed_entry_role(string $role): string
     {
         /* translators: 1: The name of a role, for example Customer. */
-        return sprintf(__('Accounts this plugin creates from here get the role %1$s.', 'tuurio-id-passkey-login-sso-2fa'), $role);
+        return sprintf(__('Accounts this plugin creates through this form get the role %1$s.', 'tuurio-id-passkey-login-sso-2fa'), $role);
     }
     /**
      * Returns a text of the plugin's pages: the button that saves the settings.
@@ -1332,7 +1335,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('The password sign-in of this website is now off: accounts sign in only with %1$s. You can change this in the settings.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('The password sign-in of this website is now off: accounts sign in only through %1$s. You can change this in the settings.', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -1374,7 +1377,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('Your website is connected to %1$s', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Your website is connected with %1$s', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -1391,7 +1394,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            $open > 0 ? __('People can now sign in here with %1$s. One step is left for you.', 'tuurio-id-passkey-login-sso-2fa') : __('People can now sign in here with %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            $open > 0 ? __('People can now sign in here through %1$s. One step is left for you.', 'tuurio-id-passkey-login-sso-2fa') : __('People can now sign in here with %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -1475,7 +1478,7 @@ final class AdminTexts
      */
     public static function done_dashboard(): string
     {
-        return __('Go to WordPress Dashboard', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Go to the WordPress dashboard', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the end of the setup: the way back to the open tasks of the checklist.
@@ -1484,7 +1487,7 @@ final class AdminTexts
      */
     public static function done_continue_protection(): string
     {
-        return __('Continue access protection', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Continue protecting your access', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the own password sign-in switched off.
@@ -1497,7 +1500,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('Everyone signs in with %1$s. Signing in with the password of this website is switched off.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Everyone signs in through %1$s. Signing in with the password of this website is switched off.', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -1512,7 +1515,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('Connected accounts sign in with %1$s. Accounts not yet connected may still use the password of this website.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Connected accounts sign in through %1$s. Accounts not yet connected may still use the password of this website.', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -1542,7 +1545,7 @@ final class AdminTexts
      */
     public static function secret_renew(): string
     {
-        return __('If you need a new one, create it at Tuurio in the clients of your tenant\'s administration and enter it under Tuurio ID → Settings → Connection.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('If you need a new one, create it at Tuurio under "Clients" in the administration of your tenant and enter it under Tuurio ID → Settings → Connection.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the plugin's pages: the link to the clients of the tenant's administration at
@@ -1562,7 +1565,7 @@ final class AdminTexts
      */
     public static function secret_done(): string
     {
-        return __('The client secret stays hidden for security; to replace it later, create a new one at Tuurio under “Clients” and enter it under Tuurio ID → Settings → Connection.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('The client secret stays hidden for security; to replace it later, create a new one at Tuurio under "Clients" and enter it under Tuurio ID → Settings → Connection.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the end of the setup: the link to the tenant's administration at Tuurio.
@@ -1571,7 +1574,7 @@ final class AdminTexts
      */
     public static function open_tuurio_administration(): string
     {
-        return __('Open Tuurio administration', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Open the Tuurio administration', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the guided setup: until when the current step of the open run holds.
@@ -1604,7 +1607,7 @@ final class AdminTexts
     public static function own_account_which(string $service): string
     {
         /* translators: 1: The name of the sign-in service, for example Tuurio. */
-        return sprintf(__('Sign in at %1$s with the account you want to connect with your WordPress account, also if another account is signed in there right now: %1$s asks you to sign in again.', 'tuurio-id-passkey-login-sso-2fa'), $service);
+        return sprintf(__('Sign in at %1$s with the account you want to connect with your WordPress account. This works even if another account is signed in there right now: %1$s will ask you to sign in again.', 'tuurio-id-passkey-login-sso-2fa'), $service);
     }
     /**
      * Returns the state of an open attempt of linking the own account.
@@ -1618,7 +1621,7 @@ final class AdminTexts
     public static function own_attempt_open(string $service, string $started, string $until): string
     {
         /* translators: 1: The name of the sign-in service. 2: A time with the time zone, for example "10:15 pm (Europe/Berlin)". 3: Another such time. */
-        return sprintf(__('Sign-in at %1$s started at %2$s; it can come back until %3$s. Not back? Start again.', 'tuurio-id-passkey-login-sso-2fa'), $service, $started, $until);
+        return sprintf(__('Sign-in at %1$s started at %2$s. You can finish it until %3$s. If you are not returned to this page, start again.', 'tuurio-id-passkey-login-sso-2fa'), $service, $started, $until);
     }
     /**
      * Returns the state of an attempt of linking the own account whose time ran out.
@@ -1631,7 +1634,7 @@ final class AdminTexts
     public static function own_attempt_expired(string $service, string $until): string
     {
         /* translators: 1: The name of the sign-in service. 2: A time with the time zone, for example "10:15 pm (Europe/Berlin)". */
-        return sprintf(__('The last sign-in at %1$s did not come back by %2$s. Nothing was connected. Start again.', 'tuurio-id-passkey-login-sso-2fa'), $service, $until);
+        return sprintf(__('The last sign-in at %1$s was not finished by %2$s. Nothing was connected. Start again.', 'tuurio-id-passkey-login-sso-2fa'), $service, $until);
     }
     /**
      * Returns the label of the button that starts linking the own account again.
@@ -1683,7 +1686,7 @@ final class AdminTexts
      */
     public static function guided_stalled(): string
     {
-        return __('This page could not check by itself several times. Choose "Check approval now" to continue.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('The automatic check failed several times. Choose "Check approval now" to continue.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns a text of the guided setup: what to do once the open step expired.
@@ -1730,7 +1733,7 @@ final class AdminTexts
     public static function guided_sign(string $time, string $code): string
     {
         /* translators: 1: A time, for example 4:05 pm. 2: A code of four capital letters and digits, for example K7QM. */
-        return sprintf(__('Sign of this setup: started %1$s, code %2$s', 'tuurio-id-passkey-login-sso-2fa'), $time, $code);
+        return sprintf(__('Setup code: started %1$s, code %2$s', 'tuurio-id-passkey-login-sso-2fa'), $time, $code);
     }
     /**
      * Returns a text of the guided setup: what the sign of the open run is for (ANF-KERN-602 (d)).
@@ -1742,7 +1745,7 @@ final class AdminTexts
     public static function guided_sign_hint(string $service): string
     {
         /* translators: 1: The name of the sign-in service, for example Tuurio. */
-        return sprintf(__('This page shows the same sign at every step until the setup is finished. If this tab shows a page without it, for example one that asks for your WordPress password, enter nothing there: close the window of %1$s and open the setup again from the menu.', 'tuurio-id-passkey-login-sso-2fa'), $service);
+        return sprintf(__('This page shows the same code at every step of the setup. If this tab ever shows a page without the code, for example one asking for your WordPress password, enter nothing. Close the %1$s tab and open the setup again from the menu.', 'tuurio-id-passkey-login-sso-2fa'), $service);
     }
     /**
      * Returns a text of the guided setup: the page asks Tuurio by itself, shown only where the script
@@ -1779,7 +1782,7 @@ final class AdminTexts
             'checks' => __('Checks', 'tuurio-id-passkey-login-sso-2fa'),
             'plugins' => __('Other plugins', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            default => sprintf(__('What other plugins on this website do to signing in: a sign-in form or a way to sign in of their own, another sign-in through a service, or a change to what this plugin sets. A plugin that lets people sign in past %1$s is named here.', 'tuurio-id-passkey-login-sso-2fa'), $service),
+            default => sprintf(__('How other plugins on this website affect signing in: their own sign-in form or way to sign in, a sign-in through another service, or a change to what this plugin sets. A plugin that lets people sign in past %1$s is named here.', 'tuurio-id-passkey-login-sso-2fa'), $service),
         };
     }
     /**
@@ -1808,7 +1811,7 @@ final class AdminTexts
     {
         $text = match ($part) {
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'lead' => __('These plugins are active on this website and take hold of the sign-in. Decide for each one that needs it how to go on. %1$s never switches another plugin off.', 'tuurio-id-passkey-login-sso-2fa'),
+            'lead' => __('These plugins are active on this website and affect the sign-in. Decide what to do about each one that needs it. %1$s never switches another plugin off.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'none' => __('No active plugin is known to affect the sign-in through %1$s. If you add one later, it appears here and the administrators get an e-mail.', 'tuurio-id-passkey-login-sso-2fa'),
             'found' => __('Plugins found on this website', 'tuurio-id-passkey-login-sso-2fa'),
@@ -1826,45 +1829,45 @@ final class AdminTexts
             'group_not-approved' => __('Known, this version is not tested', 'tuurio-id-passkey-login-sso-2fa'),
             'group_unknown' => __('Unknown, recognised by what it does', 'tuurio-id-passkey-login-sso-2fa'),
             'state_none_needed' => __('No decision needed', 'tuurio-id-passkey-login-sso-2fa'),
-            'state_extension-off' => __('Decided: switch this plugin off', 'tuurio-id-passkey-login-sso-2fa'),
+            'state_extension-off' => __('Decided: switch the other plugin off', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'state_service-off' => __('Decided: switch %1$s off', 'tuurio-id-passkey-login-sso-2fa'),
             'state_continue' => __('Decided: keep both running', 'tuurio-id-passkey-login-sso-2fa'),
-            'state_suspend' => __('Decided: not in the forms of this plugin', 'tuurio-id-passkey-login-sso-2fa'),
+            'state_suspend' => __('Decided: not in the forms of the other plugin', 'tuurio-id-passkey-login-sso-2fa'),
             'decide' => __('Decide', 'tuurio-id-passkey-login-sso-2fa'),
             'details' => __('Details', 'tuurio-id-passkey-login-sso-2fa'),
             'back' => __('All other plugins', 'tuurio-id-passkey-login-sso-2fa'),
-            'gone' => __('This plugin is not active any more, or it no longer takes hold of the sign-in. There is nothing to decide.', 'tuurio-id-passkey-login-sso-2fa'),
+            'gone' => __('The other plugin is not active any more, or it no longer affects the sign-in. There is nothing to decide.', 'tuurio-id-passkey-login-sso-2fa'),
             'effect' => __('What it probably does', 'tuurio-id-passkey-login-sso-2fa'),
             'findings' => __('Findings of the diagnosis', 'tuurio-id-passkey-login-sso-2fa'),
             'installed' => __('Installed version', 'tuurio-id-passkey-login-sso-2fa'),
             'approved' => __('Tested up to version', 'tuurio-id-passkey-login-sso-2fa'),
             'approved_none' => __('No version is tested yet', 'tuurio-id-passkey-login-sso-2fa'),
-            'third_part' => __('The installed version is higher only in its third part and counts as tested.', 'tuurio-id-passkey-login-sso-2fa'),
+            'third_part' => __('The installed version differs only in its last number (a small update) and counts as tested.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'no_decision' => __('This version is tested with %1$s. No decision is needed.', 'tuurio-id-passkey-login-sso-2fa'),
             'decision' => __('Your decision', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'locks_stay' => __('Whatever you decide, the protection stays: an account that is connected to %1$s cannot sign in past it, and a second step of another plugin still locks the sign-in through %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            'locks_stay' => __('Whatever you decide, the protection stays: an account that is connected with %1$s cannot sign in past it, and a second step of another plugin still blocks the sign-in through %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of a person, 2: A time, 3: A version, 4: What was decided.
-            'decided' => __('%1$s decided on %2$s for version %3$s: %4$s. You can change it below.', 'tuurio-id-passkey-login-sso-2fa'),
+            'decided' => __('On %2$s, %1$s decided for version %3$s: %4$s. You can change it below.', 'tuurio-id-passkey-login-sso-2fa'),
             'decided_nobody' => __('an account that no longer exists', 'tuurio-id-passkey-login-sso-2fa'),
-            'way_extension-off' => __('Switch the other plugin off', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_extension-off' => __('Deactivate the other plugin', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of a plugin.
-            'way_extension-off_text' => __('You switch %1$s off yourself in the plugins of WordPress. Nothing is switched off for you.', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_extension-off_text' => __('You have to deactivate %1$s yourself on the Plugins page of WordPress. Nothing is deactivated for you.', 'tuurio-id-passkey-login-sso-2fa'),
             'way_extension-off_button' => __('I switch the other plugin off', 'tuurio-id-passkey-login-sso-2fa'),
-            'show' => __('Show in the plugins of WordPress', 'tuurio-id-passkey-login-sso-2fa'),
+            'show' => __('Show on the Plugins page of WordPress', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'way_service-off' => __('Switch %1$s off', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_service-off' => __('Deactivate %1$s', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'way_service-off_text' => __('You take the sign-in through %1$s off this website. The page before switching off shows what happens to the accounts.', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_service-off_text' => __('You will take the sign-in through %1$s off this website. The page "Before you deactivate the plugin" shows what happens to the accounts.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'way_service-off_button' => __('I switch %1$s off', 'tuurio-id-passkey-login-sso-2fa'),
-            'switch_off' => __('To the page before switching off', 'tuurio-id-passkey-login-sso-2fa'),
+            'switch_off' => __('Go to "Before you deactivate the plugin"', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'way_suspend' => __('Do not offer %1$s in the forms of this plugin', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_suspend' => __('Do not offer %1$s in the forms of the other plugin', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio, 2: The name of a plugin.
-            'way_suspend_text' => __('The forms of %2$s stay as %2$s writes them: %1$s is not offered there, and a registration there creates an account that is not connected to %1$s. The sign-in through %1$s on the login page of WordPress keeps working. This ends by itself as soon as the own password sign-in is switched off; then this plugin needs your decision again.', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_suspend_text' => __('The forms of %2$s stay as %2$s provides them: %1$s is not offered there, and a registration there creates an account that is not connected with %1$s. The sign-in through %1$s on the login page of WordPress keeps working. This ends automatically as soon as the website\'s own password sign-in is switched off; then %2$s needs your decision again.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'way_suspend_button' => __('Do not offer %1$s in these forms', 'tuurio-id-passkey-login-sso-2fa'),
             'way_continue' => __('Keep both running', 'tuurio-id-passkey-login-sso-2fa'),
@@ -1878,7 +1881,7 @@ final class AdminTexts
             'confirm' => __('I have read the warning and keep both running with version %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
             'confirm_unreadable' => __('I have read the warning and keep both running.', 'tuurio-id-passkey-login-sso-2fa'),
             'way_continue_button' => __('Keep both running', 'tuurio-id-passkey-login-sso-2fa'),
-            'refused' => __('The decision was not kept. Please tick the confirmation or load the page again, then decide once more.', 'tuurio-id-passkey-login-sso-2fa'),
+            'refused' => __('The decision was not saved. Please tick the confirmation or load the page again, then decide once more.', 'tuurio-id-passkey-login-sso-2fa'),
             default => __('All checks about other plugins in the diagnosis', 'tuurio-id-passkey-login-sso-2fa'),
         };
         return array() === $values ? $text : vsprintf($text, $values);
@@ -1897,18 +1900,18 @@ final class AdminTexts
         $text = match ($part) {
             'heading' => __('Before you start: other plugins on this website', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'lead' => __('These active plugins take hold of the sign-in. Please read what each one means before you connect this website to %1$s. Nothing has been connected or sent yet.', 'tuurio-id-passkey-login-sso-2fa'),
+            'lead' => __('These active plugins affect the sign-in. Please read what each one means before you connect this website to %1$s. Nothing has been connected or sent yet.', 'tuurio-id-passkey-login-sso-2fa'),
             'column_plugin' => __('Plugin', 'tuurio-id-passkey-login-sso-2fa'),
             'column_state' => __('State', 'tuurio-id-passkey-login-sso-2fa'),
             'column_meaning' => __('What it means and what to do', 'tuurio-id-passkey-login-sso-2fa'),
             'state_prevents' => __('Must be switched off first', 'tuurio-id-passkey-login-sso-2fa'),
             'state_needs-decision' => __('Not tested – your decision', 'tuurio-id-passkey-login-sso-2fa'),
             'state_compatible' => __('Tested, nothing to do', 'tuurio-id-passkey-login-sso-2fa'),
-            'prevented' => __('The setup cannot start yet. Switch off every plugin marked “Must be switched off first”, or its second step, then check again. Nothing you entered is lost.', 'tuurio-id-passkey-login-sso-2fa'),
-            'plugins' => __('To the plugins of WordPress', 'tuurio-id-passkey-login-sso-2fa'),
+            'prevented' => __('The setup cannot start yet. Deactivate every plugin marked "Must be switched off first", or switch its second step off, then check again. Nothing you entered is lost.', 'tuurio-id-passkey-login-sso-2fa'),
+            'plugins' => __('Go to the Plugins page of WordPress', 'tuurio-id-passkey-login-sso-2fa'),
             'again' => __('Check again', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'warning' => __('The plugins marked “Not tested – your decision” are not tested together with %1$s. The sign-in can stop working or be bypassed without anybody noticing. Safest is to switch them off first. If you go on, decide about each of them after the setup on the page “Other plugins”.', 'tuurio-id-passkey-login-sso-2fa'),
+            'warning' => __('The plugins marked "Not tested – your decision" are not tested together with %1$s. The sign-in can stop working or be bypassed without anybody noticing. It is safest to switch them off first. If you go on, decide about each of them after the setup on the page "Other plugins".', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'confirm' => __('I have read the warning and want to set up %1$s while these plugins are active.', 'tuurio-id-passkey-login-sso-2fa'),
             'continue' => __('Start the setup anyway', 'tuurio-id-passkey-login-sso-2fa'),
@@ -1939,57 +1942,53 @@ final class AdminTexts
             'bar_done' => __('Finished', 'tuurio-id-passkey-login-sso-2fa'),
             'review_glance' => __('At a glance', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: A number of plugins.
-            'review_compatible_more' => __('Show the plugins that work together (%1$s)', 'tuurio-id-passkey-login-sso-2fa'),
-            'explain_heading' => __('How it goes on', 'tuurio-id-passkey-login-sso-2fa'),
+            'review_compatible_more' => __('Show the plugins tested with this plugin (%1$s)', 'tuurio-id-passkey-login-sso-2fa'),
+            'explain_heading' => __('What happens next', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'explain_lead' => __('The button opens the page of %1$s in a new tab. This page stays open and goes on by itself.', 'tuurio-id-passkey-login-sso-2fa'),
+            'explain_lead' => __('The button opens the page of %1$s in a new tab. This page stays open and continues by itself.', 'tuurio-id-passkey-login-sso-2fa'),
             'explain_1_title' => __('Sign in or register.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'explain_1' => __('If you already have an account at %1$s, sign in. Otherwise create one there and agree to the terms of use.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'explain_2_title' => __('First time only: create your own area at %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'explain_2' => __('%1$s asks for your organisation – your company or your club – and creates a tenant for it: your own area with an address of its own. It holds the accounts of your users and the websites that sign in through %1$s. Other customers of %1$s see nothing of it.', 'tuurio-id-passkey-login-sso-2fa'),
+            'explain_2' => __('There you name your organisation – your company or your club – and %1$s creates a tenant for it: your own area with an address of its own. It holds the accounts of your users and the websites that use %1$s for signing in. Other customers of %1$s see nothing of it.', 'tuurio-id-passkey-login-sso-2fa'),
             'explain_3_title' => __('Approve this website.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the sign-in service, for example Tuurio.
-            'explain_3' => __('%1$s shows this website and a sign; this page then shows the same sign. If both match, approve the website. If your account may not add websites, a person with that right has to do it.', 'tuurio-id-passkey-login-sso-2fa'),
+            'explain_3' => __('The page there names your organisation, this website and WordPress. Check that the website is this one, then approve it. If your account is not allowed to add websites, a person with that right has to do it.', 'tuurio-id-passkey-login-sso-2fa'),
             'explain_4_title' => __('Come back to this tab.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'explain_4' => __('As soon as the approval is there, the setup goes on here. You can then close the tab of %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            'explain_note' => __('Until the approval nothing is stored here. If something does not work, you can start again or connect by hand.', 'tuurio-id-passkey-login-sso-2fa'),
-            'stuck' => __('Not getting on?', 'tuurio-id-passkey-login-sso-2fa'),
+            'explain_4' => __('As soon as the approval has arrived, the setup continues here. You can then close the tab of %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            'explain_note' => __('Nothing is stored here until you approve. If something does not work, you can start again or connect manually.', 'tuurio-id-passkey-login-sso-2fa'),
+            'stuck' => __('Stuck?', 'tuurio-id-passkey-login-sso-2fa'),
             'own_linked' => __('Your account is connected. Next, secure your access so that you never lock yourself out.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'to_secure_tuurio' => __('Next: secure at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
+            'to_secure_tuurio' => __('Next: secure your access at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'secure_tuurio_heading' => __('Secure at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
+            'secure_tuurio_heading' => __('Secure your access at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'secure_tuurio_lead' => __('Two precautions at %1$s make sure you can always get back in. Each button opens %1$s in a new tab; then confirm here that you have done it.', 'tuurio-id-passkey-login-sso-2fa'),
-            'to_secure_here' => __('Next: secure here on the website', 'tuurio-id-passkey-login-sso-2fa'),
-            'secure_here_heading' => __('Secure here on the website', 'tuurio-id-passkey-login-sso-2fa'),
-            'secure_here_lead' => __('What you can do on this website itself: know the emergency access, set up a second administrator, decide about other plugins and read the limits where you can act.', 'tuurio-id-passkey-login-sso-2fa'),
-            'plugins_heading' => __('Other plugins that wait for your decision', 'tuurio-id-passkey-login-sso-2fa'),
-            'plugins_none_open' => __('No other plugin waits for your decision.', 'tuurio-id-passkey-login-sso-2fa'),
+            'to_secure_here' => __('Next: secure your access here on the website', 'tuurio-id-passkey-login-sso-2fa'),
+            'secure_here_heading' => __('Secure your access here on the website', 'tuurio-id-passkey-login-sso-2fa'),
+            'secure_here_lead' => __('What you can do on this website itself: learn how the emergency access works, have a further administrator connected, decide about other plugins and read the limitations.', 'tuurio-id-passkey-login-sso-2fa'),
+            'plugins_heading' => __('Other plugins that are waiting for your decision', 'tuurio-id-passkey-login-sso-2fa'),
+            'plugins_none_open' => __('No other plugin is waiting for your decision.', 'tuurio-id-passkey-login-sso-2fa'),
             'decide' => __('Decide', 'tuurio-id-passkey-login-sso-2fa'),
             'finish' => __('Finish the setup', 'tuurio-id-passkey-login-sso-2fa'),
             'done_heading' => __('Setup complete', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'done_lead' => __('This website now signs in through %1$s. Below you see what still waits for you and where to do it. You find all of it again on the start page.', 'tuurio-id-passkey-login-sso-2fa'),
-            'tile_plugins' => __('Other plugins wait for your decision', 'tuurio-id-passkey-login-sso-2fa'),
-            'tile_plugins_link' => __('To the other plugins', 'tuurio-id-passkey-login-sso-2fa'),
-            'tile_accounts' => __('Accounts on this website besides yours', 'tuurio-id-passkey-login-sso-2fa'),
+            'done_lead' => __('People now sign in to this website through %1$s. Below you see what is still left to do, and where. You can find all of it again on the Tuurio ID dashboard.', 'tuurio-id-passkey-login-sso-2fa'),
+            'tile_plugins' => __('Other plugins are waiting for your decision', 'tuurio-id-passkey-login-sso-2fa'),
+            'tile_plugins_link' => __('Go to the other plugins', 'tuurio-id-passkey-login-sso-2fa'),
+            'tile_accounts' => __('Other accounts on this website', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'tile_accounts_switch' => __('Your users keep signing in as before and switch to %1$s step by step.', 'tuurio-id-passkey-login-sso-2fa'),
-            'tile_accounts_link' => __('To the connected accounts', 'tuurio-id-passkey-login-sso-2fa'),
-            'tile_protection' => __('Precautions for your access done', 'tuurio-id-passkey-login-sso-2fa'),
-            'tile_protection_link' => __('Continue securing', 'tuurio-id-passkey-login-sso-2fa'),
+            'tile_accounts_link' => __('Go to the connected accounts', 'tuurio-id-passkey-login-sso-2fa'),
+            'tile_protection' => __('Precautions completed', 'tuurio-id-passkey-login-sso-2fa'),
+            'tile_protection_link' => __('Continue protecting your access', 'tuurio-id-passkey-login-sso-2fa'),
             'tile_protection_done' => __('Review the precautions', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: A number done, 2: The number of all.
             'tile_of' => __('%1$s of %2$s', 'tuurio-id-passkey-login-sso-2fa'),
-            'to_start' => __('To the start page', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the sign-in service, for example Tuurio.
-            'second_admin_back' => __('This website now has another administrator account. Choose the second administrator for %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            'second_admin_back_link' => __('Choose the second administrator', 'tuurio-id-passkey-login-sso-2fa'),
+            'to_start' => __('Go to the dashboard', 'tuurio-id-passkey-login-sso-2fa'),
             default => $part,
         };
         return array() === $values ? $text : vsprintf($text, $values);
@@ -2004,7 +2003,7 @@ final class AdminTexts
     public static function other_plugins_open(int $count): string
     {
         // translators: 1: A number of plugins.
-        return sprintf(_n('%1$d other plugin takes hold of the sign-in and needs your decision.', '%1$d other plugins take hold of the sign-in and need your decision.', $count, 'tuurio-id-passkey-login-sso-2fa'), $count);
+        return sprintf(_n('%1$d other plugin affects the sign-in and needs your decision.', '%1$d other plugins affect the sign-in and need your decision.', $count, 'tuurio-id-passkey-login-sso-2fa'), $count);
     }
     /**
      * Returns a text of the plugin's pages: the sentence of the overall state (ANF-KERN-621).
@@ -2032,7 +2031,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: A date and time in UTC. */
-            __('Checked at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Checked on %1$s', 'tuurio-id-passkey-login-sso-2fa'),
             $time
         );
     }
@@ -2063,17 +2062,21 @@ final class AdminTexts
         if (null !== $core) {
             return \TuurioId\WordPress\Admin\Html::say($core, $service);
         }
+        $entry = EntryTexts::check_title($check);
+        if (null !== $entry) {
+            return $entry;
+        }
         return match ($check) {
             'WP-202' => __('Page caches', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-204' => __('Plugins with a sign-in form of their own', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-207' => __('Plugins with another way to sign in', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-210' => __('Other plugins for signing in through a service', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-210-SECOND' => __('Second step of another plugin', 'tuurio-id-passkey-login-sso-2fa'),
-            'WP-210-NOT-ASKED' => __('Second step that is not asked for', 'tuurio-id-passkey-login-sso-2fa'),
-            'WP-211' => __('Known plugins that affect signing in', 'tuurio-id-passkey-login-sso-2fa'),
-            'WP-211-UNKNOWN' => __('Other plugins that may affect signing in', 'tuurio-id-passkey-login-sso-2fa'),
+            'WP-210-NOT-ASKED' => __('Second step that is skipped', 'tuurio-id-passkey-login-sso-2fa'),
+            'WP-211' => __('Known plugins that affect the sign-in', 'tuurio-id-passkey-login-sso-2fa'),
+            'WP-211-UNKNOWN' => __('Other plugins that may affect the sign-in', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-211-REGISTRATIONS' => __('Plugins with a registration of their own', 'tuurio-id-passkey-login-sso-2fa'),
-            'WP-211-MARKS' => __('Roles and taxonomies for users of other plugins', 'tuurio-id-passkey-login-sso-2fa'),
+            'WP-211-MARKS' => __('User roles and user groups added by other plugins', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-213' => __('No password for connected accounts', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-213-OVERRIDDEN' => __('Password lock changed by another plugin', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-214-SESSIONS-PAST' => __('Sign-ins past the sign-in service', 'tuurio-id-passkey-login-sso-2fa'),
@@ -2084,9 +2087,7 @@ final class AdminTexts
             'WP-403-HSTS' => __('HTTPS enforced by the browser (HSTS)', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-403-PROXY' => __('Forwarding server (proxy)', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-405' => __('Regular checks (cron)', 'tuurio-id-passkey-login-sso-2fa'),
-            'WP-415-WORDPRESS' => __('Version of WordPress', 'tuurio-id-passkey-login-sso-2fa'),
-            'WP-415-WOOCOMMERCE' => __('Version of WooCommerce', 'tuurio-id-passkey-login-sso-2fa'),
-            'WP-501' => __('Templates of WooCommerce', 'tuurio-id-passkey-login-sso-2fa'),
+            'WP-415-WORDPRESS' => __('WordPress version', 'tuurio-id-passkey-login-sso-2fa'),
             'WP-502-SHOP' => __('New customers of the shop', 'tuurio-id-passkey-login-sso-2fa'),
             default => self::check(),
         };
@@ -2135,7 +2136,7 @@ final class AdminTexts
     {
         return sprintf(
             /* translators: 1: The name of the sign-in service, for example Tuurio, or "the sign-in service". */
-            __('No test sign-in yet. The test sign-in signs you in at %1$s afresh and checks every step.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('No test sign-in yet. The test sign-in signs you in at %1$s again and checks every step.', 'tuurio-id-passkey-login-sso-2fa'),
             $service
         );
     }
@@ -2238,100 +2239,54 @@ final class AdminTexts
             'save' => __('I have done this', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'admin_link' => __('Sign-in requirements — for your %1$s administrator', 'tuurio-id-passkey-login-sso-2fa'),
-            'continue' => __('Continue to important limits', 'tuurio-id-passkey-login-sso-2fa'),
+            'continue' => __('Continue to the important limitations', 'tuurio-id-passkey-login-sso-2fa'),
             default => $part,
         };
         return str_contains($text, '%1$s') ? sprintf($text, $service) : $text;
     }
     /**
-     * Returns a text of the guided setup of a second administrator (ANF-KERN-426 (d)).
+     * Returns a text of the point "further administrator" and of the administrators on the page of the
+     * connected accounts (ANF-KERN-426 (d)).
      *
-     * @param string $part      The key of the text; any other key returns the notice for the chosen
-     *                          person.
+     * The sentences every system shares come from the core; these are the ones that speak of WordPress.
+     *
+     * @param string $part      The key of the text.
      * @param string ...$values The values of its placeholders.
      *
      * @return string The text, translated; not escaped.
      */
-    public static function second_admin(string $part, string ...$values): string
+    public static function further_admin(string $part, string ...$values): string
     {
         $text = match ($part) {
-            'heading' => __('Second administrator: step by step', 'tuurio-id-passkey-login-sso-2fa'),
-            'lead' => __('A second person who can sign in as an administrator keeps this website reachable when you are unavailable. Three things have to be true. The plugin checks each of them itself; you do not confirm them.', 'tuurio-id-passkey-login-sso-2fa'),
-            'step_chosen' => __('A person is chosen', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person, 2: Their e-mail address.
-            'step_chosen_name' => __('Chosen: %1$s (%2$s)', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'step_linked' => __('Their account is connected to %1$s', 'tuurio-id-passkey-login-sso-2fa'),
-            'step_accepted' => __('They have accepted the role', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person, 2: The name of the sign-in service, for example Tuurio.
-            'done' => __('Set up: %1$s is connected to %2$s and has accepted the role.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person.
-            'lost_rights' => __('%1$s is no administrator of this website any more. Give the account the role in WordPress again, or choose another person.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person, 2: The name of the sign-in service, for example Tuurio.
-            'lost_link' => __('%1$s is no longer connected to %2$s. The point stays open until %1$s signs in with %2$s again and a connected administrator connects the account in the waiting room.', 'tuurio-id-passkey-login-sso-2fa'),
-            'waiting_room' => __('Open the waiting room', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person.
-            'next_accept' => __('%1$s accepts the role on the page of their own account (Settings, Your access), signed in with that account. A notice in the administration leads them there.', 'tuurio-id-passkey-login-sso-2fa'),
-            'waiting_hint' => __('Sign-ins wait in the waiting room. Connect the person there first; after that they appear here.', 'tuurio-id-passkey-login-sso-2fa'),
-            'tab' => __('Second administrator', 'tuurio-id-passkey-login-sso-2fa'),
-            'state_none' => __('No second administrator yet', 'tuurio-id-passkey-login-sso-2fa'),
-            'state_pending' => __('Pending', 'tuurio-id-passkey-login-sso-2fa'),
-            'state_active' => __('Active', 'tuurio-id-passkey-login-sso-2fa'),
-            'set' => __('Set a second administrator', 'tuurio-id-passkey-login-sso-2fa'),
-            'edit' => __('Edit', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person.
-            'end_confirm' => __('Yes, end the role of %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            'summary_none' => __('No second administrator is set up yet. First connect another administrator, then choose them on the page Second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person.
-            'summary_pending' => __('%1$s is chosen as the second administrator; the setup is not finished yet.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person.
-            'summary_active' => __('%1$s is the second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            'open_page' => __('Open the page Second administrator', 'tuurio-id-passkey-login-sso-2fa'),
-            'change' => __('Choose another person', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person, 2: Date and time.
-            'notice_sent' => __('%1$s was told by e-mail on %2$s, with the next steps.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person, 2: Date and time.
-            'notice_failed' => __('The e-mail to %1$s could not be sent on %2$s. Check that the website can send e-mail (Diagnosis, test e-mail), then send it again.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the chosen person.
-            'notice_none' => __('%1$s has not been told by e-mail yet.', 'tuurio-id-passkey-login-sso-2fa'),
-            'notice_send' => __('Send the e-mail', 'tuurio-id-passkey-login-sso-2fa'),
-            'notice_again' => __('Send the e-mail again', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: Date and time.
-            'notice_wait' => __('You can send the e-mail again from %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            'notice_limit' => __('The e-mail was sent again three times today. You can send it again tomorrow.', 'tuurio-id-passkey-login-sso-2fa'),
-            'way_existing' => __('Choose a connected administrator', 'tuurio-id-passkey-login-sso-2fa'),
+            'users_hint' => __('An account administers this website but is not connected with %1$s. For the protection "further administrator", a second person has to be connected with %1$s here in WordPress; an administrator of WordPress who is not connected is not enough. The connected accounts name the next step.', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_site' => __('In WordPress, you give the rights on the page Users: the role Administrator.', 'tuurio-id-passkey-login-sso-2fa'),
+            'way_network' => __('In a network of WordPress, you give the rights in the network administration: make the person a Super Admin.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'none' => __('Nobody can be chosen yet. Only another administrator whose account is already connected to %1$s can become the second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the sign-in service, for example Tuurio.
-            'none_way' => __('How a person gets there: give them the role Administrator in WordPress. They then sign in on the login page of this website with %1$s, with the same e-mail address as in their account here; with another address the sign-in counts as a new person. Their sign-in waits in the waiting room, where a connected administrator connects it. After that they appear here.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the sign-in service, for example Tuurio.
-            'none_way_network' => __('How a person gets there: make them a Super Admin of the network in WordPress. They then sign in on the login page of this website with %1$s, with the same e-mail address as in their account here; with another address the sign-in counts as a new person. Their sign-in waits in the waiting room, where a connected administrator connects it. After that they appear here.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the sign-in service, for example Tuurio.
-            'readonly' => __('Only an administrator whose own account is connected to %1$s can choose, notify or end the second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            'readonly_own' => __('You are the chosen person. You accept or give back the role on the page of your own account.', 'tuurio-id-passkey-login-sso-2fa'),
-            'select' => __('Administrator', 'tuurio-id-passkey-login-sso-2fa'),
-            'choose' => __('Choose this person', 'tuurio-id-passkey-login-sso-2fa'),
-            'rights_note' => __('This plugin gives nobody rights and creates no account here. Roles are given only in WordPress.', 'tuurio-id-passkey-login-sso-2fa'),
-            'accept_heading' => __('You were chosen as the second administrator', 'tuurio-id-passkey-login-sso-2fa'),
-            'accept_text' => __('Another administrator named you as the second administrator of this website. If they are unavailable, you keep the website reachable: you decide about waiting sign-ins and approvals, and you get the same warnings by e-mail.', 'tuurio-id-passkey-login-sso-2fa'),
-            'accept_confirm' => __('I accept the role of second administrator of this website.', 'tuurio-id-passkey-login-sso-2fa'),
-            'accept_button' => __('Accept the role', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the administrator who chose, 2: Date and time.
-            'chosen_by' => __('Chosen by %1$s on %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            'end_text' => __('Ending the role leaves this website without a second administrator. The account and its rights stay as they are; the person is told by e-mail.', 'tuurio-id-passkey-login-sso-2fa'),
-            'end_button' => __('End the role', 'tuurio-id-passkey-login-sso-2fa'),
-            'own_heading' => __('You are the second administrator', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: Date and time.
-            'own_accepted' => __('You accepted the role on %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the sign-in service, for example Tuurio, 2: The e-mail address of your account here.
-            'own_next' => __('Next step: sign out and sign in on the login page with %1$s. Use the same e-mail address at %1$s as in your account here (%2$s); with another address the sign-in counts as a new person. An administrator then connects your account in the waiting room.', 'tuurio-id-passkey-login-sso-2fa'),
-            'give_back_text' => __('If you do not want the role, give it back. Your account and its rights stay as they are; the administrator who chose you is told by e-mail.', 'tuurio-id-passkey-login-sso-2fa'),
-            'give_back_button' => __('Give back the role', 'tuurio-id-passkey-login-sso-2fa'),
-            default => __('You were chosen as the second administrator of this website. Please accept the role.', 'tuurio-id-passkey-login-sso-2fa'),
+            'tenant_link' => __('Open the administration of the tenant at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
+            'alone_lead' => __('Nobody else administers this website? Then say so here. The task then counts as decided until a further administrator is connected.', 'tuurio-id-passkey-login-sso-2fa'),
+            'alone_button' => __('Confirm', 'tuurio-id-passkey-login-sso-2fa'),
+            'attention' => __('Attention', 'tuurio-id-passkey-login-sso-2fa'),
+            'decided' => __('Decided', 'tuurio-id-passkey-login-sso-2fa'),
+            'heading' => __('Administrators of this website', 'tuurio-id-passkey-login-sso-2fa'),
+            'not_linked_heading' => __('Administrators that are not connected', 'tuurio-id-passkey-login-sso-2fa'),
+            'filter_label' => __('Show', 'tuurio-id-passkey-login-sso-2fa'),
+            'filter_all' => __('All connected accounts', 'tuurio-id-passkey-login-sso-2fa'),
+            'filter_administrators' => __('Only administrators', 'tuurio-id-passkey-login-sso-2fa'),
+            'linked_since' => __('Connected since', 'tuurio-id-passkey-login-sso-2fa'),
+            'none_listed' => __('No connected account administers this website.', 'tuurio-id-passkey-login-sso-2fa'),
+            default => $part,
         };
-        // A date at the end of a sentence may end with a full stop of its own ("9:15 a.m."); the
-        // sentence then keeps one.
-        return array() === $values ? $text : (string) preg_replace('/\.\.$/', '.', vsprintf($text, $values));
+        return array() === $values ? $text : vsprintf($text, $values);
+    }
+    /**
+     * Returns the heading above what the four-eyes approval does, below its switch (ANF-KERN-423).
+     *
+     * @return string The text, translated; not escaped.
+     */
+    public static function four_eyes_facts_heading(): string
+    {
+        return __('What two-person approval does', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the progress of the checklist: how many of its tasks the administrator confirmed.
@@ -2378,22 +2333,20 @@ final class AdminTexts
                 'title' => __('Set up recovery at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
                 'case' => __('If you lose your device', 'tuurio-id-passkey-login-sso-2fa'),
                 // translators: 1: The name of the sign-in service, for example Tuurio.
-                'how' => __('Save a recovery code somewhere safe and add a second email address to your %1$s account. If your account there allows password sign-in, %1$s’s “Forgot password” is another recovery option.', 'tuurio-id-passkey-login-sso-2fa'),
+                'how' => __('Save a recovery code somewhere safe and add a second e-mail address to your %1$s account. If your account there allows password sign-in, %1$s’s "Forgot password" is another recovery option.', 'tuurio-id-passkey-login-sso-2fa'),
                 // translators: 1: The name of the sign-in service, for example Tuurio.
                 'button' => __('Set up recovery at %1$s', 'tuurio-id-passkey-login-sso-2fa'),
-                'tick' => __('Done when you have saved a recovery code and added a second email address.', 'tuurio-id-passkey-login-sso-2fa'),
-                'confirmed' => __('Confirmed: recovery code saved and second email address added.', 'tuurio-id-passkey-login-sso-2fa'),
+                'tick' => __('Done when you have saved a recovery code and added a second e-mail address.', 'tuurio-id-passkey-login-sso-2fa'),
+                'confirmed' => __('Confirmed: recovery code saved and second e-mail address added.', 'tuurio-id-passkey-login-sso-2fa'),
             ),
             'emergency_access' => array('title' => __('Know how to use emergency access', 'tuurio-id-passkey-login-sso-2fa'), 'case' => __('If signing in does not work at all', 'tuurio-id-passkey-login-sso-2fa'), 'how' => __('Read the guide and identify who can access this website’s server: you, your hosting provider or your agency.', 'tuurio-id-passkey-login-sso-2fa'), 'button' => __('Read the emergency access guide', 'tuurio-id-passkey-login-sso-2fa'), 'tick' => __('Done when you have read the guide and know who has server access.', 'tuurio-id-passkey-login-sso-2fa'), 'confirmed' => __('Confirmed: emergency access guide read and server access clarified.', 'tuurio-id-passkey-login-sso-2fa')),
-            'second_admin' => array(
-                'title' => __('Arrange a second administrator', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_admin' => array(
+                'title' => __('Have a further administrator connected', 'tuurio-id-passkey-login-sso-2fa'),
                 'case' => __('If you are unavailable', 'tuurio-id-passkey-login-sso-2fa'),
                 // translators: 1: The name of the sign-in service, for example Tuurio.
-                'how' => __('Choose another trusted person. They connect their own account to %1$s and accept the role. The plugin leads you through it step by step.', 'tuurio-id-passkey-login-sso-2fa'),
-                'button' => __('Set up the second administrator', 'tuurio-id-passkey-login-sso-2fa'),
-                // translators: 1: The name of the sign-in service, for example Tuurio.
-                'tick' => __('Done when the person is connected to %1$s and has accepted the role. The plugin checks this itself.', 'tuurio-id-passkey-login-sso-2fa'),
-                'confirmed' => __('Set up: a second administrator is connected and has accepted the role.', 'tuurio-id-passkey-login-sso-2fa'),
+                'how' => __('First a second person has to be connected with %1$s here in WordPress. An administrator of WordPress who is not connected with %1$s is not enough.', 'tuurio-id-passkey-login-sso-2fa'),
+                'button' => __('Open the connected accounts', 'tuurio-id-passkey-login-sso-2fa'),
+                'tick' => __('You do not confirm this task. The plugin reads the accounts and their connections anew on every call.', 'tuurio-id-passkey-login-sso-2fa'),
             ),
             default => array(),
         };
@@ -2428,35 +2381,35 @@ final class AdminTexts
             // translators: 1: The name of the product.
             'title' => __('%1$s – Dashboard', 'tuurio-id-passkey-login-sso-2fa'),
             'word_runs' => __('Running', 'tuurio-id-passkey-login-sso-2fa'),
-            'word_limited' => __('Limited', 'tuurio-id-passkey-login-sso-2fa'),
+            'word_limited' => __('Restricted', 'tuurio-id-passkey-login-sso-2fa'),
             'word_stopped' => __('Stopped', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'runs' => __('The sign-in through %1$s is running.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
-            'limited' => __('The sign-in through %1$s is running with limits.', 'tuurio-id-passkey-login-sso-2fa'),
+            'limited' => __('The sign-in through %1$s is running with restrictions.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'stopped' => __('The sign-in through %1$s is not running.', 'tuurio-id-passkey-login-sso-2fa'),
             'affected' => __('Affected:', 'tuurio-id-passkey-login-sso-2fa'),
             'next' => __('Next step:', 'tuurio-id-passkey-login-sso-2fa'),
-            'reason_runs' => __('Every check of the diagnosis is in order.', 'tuurio-id-passkey-login-sso-2fa'),
+            'reason_runs' => __('All diagnostic checks passed.', 'tuurio-id-passkey-login-sso-2fa'),
             'next_nothing' => __('There is nothing to do.', 'tuurio-id-passkey-login-sso-2fa'),
-            'next_todo' => __('Work through the list “To do” below.', 'tuurio-id-passkey-login-sso-2fa'),
-            'next_diagnosis' => __('Open the diagnosis. It shows every check and what to do about it.', 'tuurio-id-passkey-login-sso-2fa'),
-            'open_diagnosis' => __('Open the diagnosis', 'tuurio-id-passkey-login-sso-2fa'),
+            'next_todo' => __('Work through the list "To do" below.', 'tuurio-id-passkey-login-sso-2fa'),
+            'next_diagnosis' => __('Open the diagnostics. It shows every check and what to do about it.', 'tuurio-id-passkey-login-sso-2fa'),
+            'open_diagnosis' => __('Open the diagnostics', 'tuurio-id-passkey-login-sso-2fa'),
             'todo' => __('To do', 'tuurio-id-passkey-login-sso-2fa'),
-            'nothing_open' => __('Nothing is open. Nobody is waiting, and no decision or task is due.', 'tuurio-id-passkey-login-sso-2fa'),
+            'nothing_open' => __('Nothing is outstanding. Nobody is waiting, and no decision or task is due.', 'tuurio-id-passkey-login-sso-2fa'),
             'waiting' => __('People waiting for your approval', 'tuurio-id-passkey-login-sso-2fa'),
             'waiting_text' => __('They signed in but were not let in automatically. Decide who gets access.', 'tuurio-id-passkey-login-sso-2fa'),
             'waiting_button' => __('Open the waiting room', 'tuurio-id-passkey-login-sso-2fa'),
-            'approvals' => __('Four-eyes requests waiting for a decision', 'tuurio-id-passkey-login-sso-2fa'),
+            'approvals' => __('Requests waiting for two-person approval', 'tuurio-id-passkey-login-sso-2fa'),
             'approvals_text' => __('A critical change needs the approval of a second person with administrator rights.', 'tuurio-id-passkey-login-sso-2fa'),
             'approvals_button' => __('Open the requests', 'tuurio-id-passkey-login-sso-2fa'),
             'extensions' => __('Other plugins that need your decision', 'tuurio-id-passkey-login-sso-2fa'),
-            'extensions_text' => __('They take hold of the sign-in. Decide for each one how to go on.', 'tuurio-id-passkey-login-sso-2fa'),
+            'extensions_text' => __('They affect the sign-in. Decide what to do about each one.', 'tuurio-id-passkey-login-sso-2fa'),
             'extensions_button' => __('Open the other plugins', 'tuurio-id-passkey-login-sso-2fa'),
-            'hardening' => __('Open tasks that protect your access', 'tuurio-id-passkey-login-sso-2fa'),
+            'hardening' => __('Outstanding tasks that protect your access', 'tuurio-id-passkey-login-sso-2fa'),
             'hardening_text' => __('They keep you from being locked out of this website.', 'tuurio-id-passkey-login-sso-2fa'),
-            'hardening_button' => __('Open “Your access”', 'tuurio-id-passkey-login-sso-2fa'),
+            'hardening_button' => __('Open "Your access"', 'tuurio-id-passkey-login-sso-2fa'),
             'events' => __('Latest events', 'tuurio-id-passkey-login-sso-2fa'),
             'events_lead' => __('The last ten entries of the log, the newest first. All times are in UTC.', 'tuurio-id-passkey-login-sso-2fa'),
             'open_log' => __('Open the log', 'tuurio-id-passkey-login-sso-2fa'),
@@ -2466,10 +2419,10 @@ final class AdminTexts
             // translators: 1: The name of the sign-in service, for example Tuurio.
             'help_status_text' => __('Shows whether %1$s has a disruption or announced maintenance.', 'tuurio-id-passkey-login-sso-2fa'),
             'help_support' => __('Support', 'tuurio-id-passkey-login-sso-2fa'),
-            'help_support_text' => __('Write to this address if the diagnosis does not help you on.', 'tuurio-id-passkey-login-sso-2fa'),
+            'help_support_text' => __('Write to this address if the diagnostics do not solve the problem.', 'tuurio-id-passkey-login-sso-2fa'),
             'help_report' => __('Report for support', 'tuurio-id-passkey-login-sso-2fa'),
-            'help_report_text' => __('Download it in the diagnosis and attach it to your message. It contains no secrets and no personal data.', 'tuurio-id-passkey-login-sso-2fa'),
-            'help_report_link' => __('To the downloads of the diagnosis', 'tuurio-id-passkey-login-sso-2fa'),
+            'help_report_text' => __('Download it in the diagnostics and attach it to your message. It contains no secrets and no personal data.', 'tuurio-id-passkey-login-sso-2fa'),
+            'help_report_link' => __('Go to the downloads of the diagnostics', 'tuurio-id-passkey-login-sso-2fa'),
             default => __('More pages', 'tuurio-id-passkey-login-sso-2fa'),
         };
         return str_contains($text, '%1$s') ? sprintf($text, ...$values) : $text;
@@ -2493,14 +2446,14 @@ final class AdminTexts
             'gone' => __('account %1$s (deleted)', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
             'sign_in.completed' => __('%1$s signed in through %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
+            // translators: 2: The name of the sign-in service, for example Tuurio.
             'sign_in.refused' => __('A sign-in through %2$s was refused.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
+            // translators: 2: The name of the sign-in service, for example Tuurio.
             'sign_in.failed' => __('A sign-in through %2$s failed.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
+            // translators: 2: The name of the sign-in service, for example Tuurio.
             'sign_in.not_linked' => __('Someone signed in through %2$s whose account here is not connected yet.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
-            'link.created' => __('The account of %1$s was connected to %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            'link.created' => __('The account of %1$s was connected with %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
             'link.removed' => __('The account of %1$s was disconnected from %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
             'link.refused' => __('An account could not be connected.', 'tuurio-id-passkey-login-sso-2fa'),
@@ -2514,34 +2467,32 @@ final class AdminTexts
             'emergency_access.failed' => __('An attempt to use the emergency access failed.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the person.
             'settings.changed' => __('%1$s changed a setting.', 'tuurio-id-passkey-login-sso-2fa'),
-            'extension_notices.reported' => __('Another plugin that takes hold of the sign-in became active.', 'tuurio-id-passkey-login-sso-2fa'),
+            'extension_notices.reported' => __('Another plugin that affects the sign-in became active.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the person.
-            'extension_notices.decided' => __('%1$s decided how to go on with another plugin.', 'tuurio-id-passkey-login-sso-2fa'),
-            'extension_version.changed' => __('Another plugin that takes hold of the sign-in was updated.', 'tuurio-id-passkey-login-sso-2fa'),
+            'extension_notices.decided' => __('%1$s decided what to do about another plugin.', 'tuurio-id-passkey-login-sso-2fa'),
+            'extension_version.changed' => __('Another plugin that affects the sign-in was updated.', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_administrators.joined' => __('A further administrator is connected now.', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_administrators.left' => __('A connected administrator is no longer one: the rights, the account or the connection changed.', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_administrators.long_unseen' => __('A connected administrator has not signed in for more than 30 days.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the person.
-            'second_administrator.chosen' => __('%1$s chose a second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person.
-            'second_administrator.accepted' => __('%1$s accepted the role of second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person.
-            'second_administrator.ended' => __('%1$s ended the role of the second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person.
-            'second_administrator.returned' => __('%1$s gave back the role of second administrator.', 'tuurio-id-passkey-login-sso-2fa'),
-            'four_eyes.lapsed' => __('A four-eyes request lapsed.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
+            'further_administrators.alone_confirmed' => __('%1$s confirmed to administer this website alone.', 'tuurio-id-passkey-login-sso-2fa'),
+            'four_eyes.switched_off' => __('Two-person approval was switched off, because no other administrator can approve.', 'tuurio-id-passkey-login-sso-2fa'),
+            'four_eyes.lapsed' => __('A request for two-person approval expired.', 'tuurio-id-passkey-login-sso-2fa'),
+            // translators: 2: The name of the sign-in service, for example Tuurio.
             'incident.found' => __('A disruption was found that stops every sign-in through %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
             'incident.resolved' => __('The disruption has ended.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
-            'sign_in_block.reported' => __('The sign-in through %2$s is blocked; the administrators were informed.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
+            // translators: 2: The name of the sign-in service, for example Tuurio.
+            'sign_in_block.reported' => __('The sign-in through %2$s is blocked; the administrators were notified.', 'tuurio-id-passkey-login-sso-2fa'),
+            // translators: 2: The name of the sign-in service, for example Tuurio.
             'sign_in_block.ended' => __('The sign-in through %2$s is no longer blocked.', 'tuurio-id-passkey-login-sso-2fa'),
             'administrator_mail.failed' => __('An e-mail to an administrator could not be sent.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
-            'setup.consent_given' => __('The setup was allowed to contact %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
+            // translators: 2: The name of the sign-in service, for example Tuurio.
+            'setup.consent_given' => __('Consent was given: the setup may contact %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            // translators: 2: The name of the sign-in service, for example Tuurio.
             'setup.access_data_stored' => __('The access data for %2$s were saved.', 'tuurio-id-passkey-login-sso-2fa'),
-            // translators: 1: The name of the person, 2: The name of the sign-in service, for example Tuurio.
+            // translators: 2: The name of the sign-in service, for example Tuurio.
             'setup.check_passed' => __('The connection to %2$s was checked and works.', 'tuurio-id-passkey-login-sso-2fa'),
-            'lifecycle.activated' => __('The plugin was switched on.', 'tuurio-id-passkey-login-sso-2fa'),
+            'lifecycle.activated' => __('The plugin was activated.', 'tuurio-id-passkey-login-sso-2fa'),
             'lifecycle.updated' => __('The plugin was updated.', 'tuurio-id-passkey-login-sso-2fa'),
             // translators: 1: The name of the event in the log, for example key_set.loaded.
             default => __('Technical event: %1$s', 'tuurio-id-passkey-login-sso-2fa'),

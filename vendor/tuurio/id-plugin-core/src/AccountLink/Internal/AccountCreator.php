@@ -21,12 +21,15 @@ use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\AccountLink\Api\WaitingReason;
 use TuurioId\Core\Binding\Api\AccountCreation;
 use TuurioId\Core\Binding\Api\AccountPools;
+use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AccountProvisioning;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\NewAccount;
 use TuurioId\Core\Binding\Api\SiteAreas;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Binding\Api\TransactionScope;
 use TuurioId\Core\Shared\Api\AccountRef;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -69,8 +72,10 @@ final class AccountCreator
      * @param AuditTrail          $audit        The log of events.
      * @param TransactionScope|null $transactions The binding's database transaction, where it offers
      *                                            one; null to undo a failed creation by the core.
+     * @param AccountProfile|null   $profiles     The names of the accounts, for the e-mail about an
+     *                                            account made unusable; null names it by its identifier.
      */
-    public function __construct(private readonly AccountProvisioning $provisioning, private readonly AccountPools $pools, private readonly SiteAreas $areas, private readonly AccountSettings $settings, private readonly \TuurioId\Core\AccountLink\Internal\LinkWriter $writer, private readonly AdministratorMail $administrators, private readonly SiteContext $site, private readonly \TuurioId\Core\AccountLink\Internal\AuditTrail $audit, private readonly ?TransactionScope $transactions = null)
+    public function __construct(private readonly AccountProvisioning $provisioning, private readonly AccountPools $pools, private readonly SiteAreas $areas, private readonly AccountSettings $settings, private readonly \TuurioId\Core\AccountLink\Internal\LinkWriter $writer, private readonly AdministratorMail $administrators, private readonly SiteContext $site, private readonly \TuurioId\Core\AccountLink\Internal\AuditTrail $audit, private readonly ?TransactionScope $transactions = null, private readonly ?AccountProfile $profiles = null)
     {
     }
     /**
@@ -106,12 +111,15 @@ final class AccountCreator
         if ($role === null || $roleInfo === null) {
             return WaitingReason::NoDefaultRole;
         }
+        $case = self::defaultRoleCase($area, $pool, $this->settings->defaultRoleSetting($area, $pool, $entry));
         if ($roleInfo->backendAccess) {
-            return $this->roleGivesBackendAccess($area, $actor, $tuurioAccount);
+            return $this->roleGivesBackendAccess($case, $area, $actor, $tuurioAccount, $role, $pool);
         }
+        // The default role of this setting gives no backend access (any more): its case ends.
+        $this->administrators->endCase($case);
         $request = new NewAccount($pool, $email, $name ?? self::DISPLAY_NAME, $role, count($this->areas->areas()) > 1 ? $area : null);
         if ($this->transactions !== null) {
-            return $this->createInTransaction($this->transactions, $request, $tuurioAccount, $area, $actor, $way);
+            return $this->createInTransaction($this->transactions, $request, $tuurioAccount, $area, $actor, $way, $case);
         }
         try {
             $creation = $this->provisioning->createAccount($request);
@@ -120,7 +128,7 @@ final class AccountCreator
             return 'host could not create the account';
         }
         if ($creation->outcome !== AccountCreation::CREATED || $creation->account === null) {
-            return $this->notCreated($creation, $area, $actor, $tuurioAccount);
+            return $this->notCreated($creation, $case, $area, $actor, $tuurioAccount);
         }
         $account = $creation->account;
         $this->audit->record('tuurio-id.account.created', $actor, $account, $tuurioAccount, ['role' => $role]);
@@ -159,7 +167,7 @@ final class AccountCreator
      * @return AccountRef|WaitingReason|string The linked new account; a reason to wait; or
      *                                         {@see self::ADDRESS_TAKEN}, or a failure for the log.
      */
-    private function createInTransaction(TransactionScope $transactions, NewAccount $request, TuurioAccountId $tuurioAccount, string $area, ?AccountRef $actor, string $way): AccountRef|WaitingReason|string
+    private function createInTransaction(TransactionScope $transactions, NewAccount $request, TuurioAccountId $tuurioAccount, string $area, ?AccountRef $actor, string $way, string $case): AccountRef|WaitingReason|string
     {
         $after = new \TuurioId\Core\AccountLink\Internal\AfterTransaction();
         try {
@@ -183,7 +191,7 @@ final class AccountCreator
             return 'host could not create and link the account';
         }
         if ($result instanceof AccountCreation) {
-            return $this->notCreated($result, $area, $actor, $tuurioAccount);
+            return $this->notCreated($result, $case, $area, $actor, $tuurioAccount);
         }
         $this->audit->record('tuurio-id.account.created', $actor, $result, $tuurioAccount, ['role' => $request->role]);
         $after->release();
@@ -193,6 +201,7 @@ final class AccountCreator
      * Answers a creation the host refused.
      *
      * @param AccountCreation $creation      The host's answer, not {@see AccountCreation::CREATED}.
+     * @param string          $case          The case of the e-mail, {@see self::defaultRoleCase()}.
      * @param string          $area          The area.
      * @param AccountRef|null $actor         The deciding administrator, or null.
      * @param TuurioAccountId $tuurioAccount The Tuurio account.
@@ -200,12 +209,12 @@ final class AccountCreator
      * @return WaitingReason|string {@see self::ADDRESS_TAKEN}, or the reason to wait because the role
      *                              gives backend access.
      */
-    private function notCreated(AccountCreation $creation, string $area, ?AccountRef $actor, TuurioAccountId $tuurioAccount): WaitingReason|string
+    private function notCreated(AccountCreation $creation, string $case, string $area, ?AccountRef $actor, TuurioAccountId $tuurioAccount): WaitingReason|string
     {
         if ($creation->outcome === AccountCreation::ADDRESS_TAKEN) {
             return self::ADDRESS_TAKEN;
         }
-        return $this->roleGivesBackendAccess($area, $actor, $tuurioAccount);
+        return $this->roleGivesBackendAccess($case, $area, $actor, $tuurioAccount);
     }
     /**
      * Withdraws a created account, or makes it unusable if that fails (ANF-KERN-142 (2)).
@@ -229,22 +238,73 @@ final class AccountCreator
         } catch (\Throwable $failure) {
             $this->audit->record('tuurio-id.account.disable-failed', $actor, $account, $tuurioAccount, ['failure' => $failure::class]);
         }
-        $this->administrators->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::AccountDisabledSubject, UserMessage::AccountDisabledBody, [$this->site->currentSite()->homeUrl]);
+        // The e-mail names the account and leads to it in the user administration (ANF-KERN-142 (2)).
+        $home = $this->site->currentSite()->homeUrl;
+        $name = $this->profiles?->profile($account)?->label($account->id) ?? $account->id;
+        $this->administrators->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::AccountDisabledSubject, UserMessage::AccountDisabledBody, [MessageValues::host($home), $name, $home, $this->administrators->accountAddress($account) ?: $home, MessageValues::provider()]);
     }
     /**
      * Refuses the creation because the role gives backend access, and tells the administrators.
      *
+     * One e-mail goes out per case, the default role of the area, not one per refused attempt
+     * (ANF-KERN-116); the case ends when an account is created or admitted with a role without
+     * backend access.
+     *
      * @param string          $area          The area.
      * @param AccountRef|null $actor         The deciding administrator, or null.
      * @param TuurioAccountId $tuurioAccount The Tuurio account.
+     * @param string          $role          The default role, or '' if the host refused without naming it.
+     * @param string          $pool          The account pool of the role, or '' if it is not named.
      *
      * @return WaitingReason {@see WaitingReason::DefaultRoleBackend}.
      */
-    private function roleGivesBackendAccess(string $area, ?AccountRef $actor, TuurioAccountId $tuurioAccount): WaitingReason
+    private function roleGivesBackendAccess(string $case, string $area, ?AccountRef $actor, TuurioAccountId $tuurioAccount, string $role = '', string $pool = ''): WaitingReason
     {
         $this->audit->record('tuurio-id.account.create-refused', $actor, null, $tuurioAccount, ['reason' => 'default role gives backend access']);
-        $this->administrators->send(AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::DefaultRoleBackendSubject, UserMessage::DefaultRoleBackendBody, [$this->site->currentSite()->homeUrl]);
+        $this->mailDefaultRole($case, $area, $pool, $role, $this->site->currentSite()->homeUrl);
         return WaitingReason::DefaultRoleBackend;
+    }
+    /**
+     * Tells the linked administrators that the default role of an area gives backend access: once per
+     * case, the role of one setting, not once per refused attempt (ANF-KERN-116).
+     *
+     * The one definition of this e-mail, for a refused new account and for a refused admission to an
+     * area. It names the role by the name the system shows and leads to the settings of signing in on
+     * the website, where the default role is chosen.
+     *
+     * @param string $case The case, {@see self::defaultRoleCase()}.
+     * @param string $area The area.
+     * @param string $pool The account pool of the role; '' if it is not known.
+     * @param string $role The default role; '' if the host refused without naming it.
+     * @param string $home The address of the website.
+     */
+    public function mailDefaultRole(string $case, string $area, string $pool, string $role, string $home): void
+    {
+        $shown = $role;
+        foreach ($role === '' || $pool === '' ? [] : $this->pools->roles($pool) as $known) {
+            if ($known->role === $role && $known->name !== '') {
+                $shown = $known->name;
+            }
+        }
+        $sentence = $shown === '' ? MessageValues::sentence(UserMessage::DefaultRoleUnnamed) : MessageValues::sentence(UserMessage::DefaultRoleNamed, [$shown]);
+        $this->administrators->sendOnce($case, $role, AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::DefaultRoleBackendSubject, UserMessage::DefaultRoleBackendBody, [MessageValues::host($home), $home, $sentence, $this->administrators->pageAddress(AdminPage::SettingsSignIn) ?: $home, MessageValues::provider()]);
+    }
+    /**
+     * Names the case "the default role of a setting gives backend access" for the e-mail once per case.
+     *
+     * The case is the setting that gave the role: the same area and pool, and the entry point's own
+     * setting or that of the area. A safe role of another setting does not end it (ANF-KERN-116,
+     * ANF-KERN-144).
+     *
+     * @param string $area    The area.
+     * @param string $pool    The account pool.
+     * @param string $setting The setting, {@see AccountSettings::defaultRoleSetting()}.
+     *
+     * @return string The name of the case.
+     */
+    public static function defaultRoleCase(string $area, string $pool, string $setting): string
+    {
+        return 'default-role-backend|' . $area . '|' . $pool . '|' . $setting;
     }
     /**
      * Tells whether every account of a pool has backend access.

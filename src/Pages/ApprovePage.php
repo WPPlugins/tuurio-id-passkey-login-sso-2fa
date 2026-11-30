@@ -66,7 +66,7 @@ final class ApprovePage
     {
         $body = (null === $message ? '' : \TuurioId\WordPress\Pages\Markup::notice(\TuurioId\WordPress\Pages\Markup::text($message, $service))) . (null === $page->notice ? '' : \TuurioId\WordPress\Pages\Markup::notice(\TuurioId\WordPress\Pages\Markup::text($page->notice, $service)));
         if (array() === $page->items) {
-            $body .= \TuurioId\WordPress\Pages\Markup::paragraph(__('There is no open request for you to decide.', 'tuurio-id-passkey-login-sso-2fa'));
+            $body .= \TuurioId\WordPress\Pages\Markup::paragraph(__('No request is waiting for your decision.', 'tuurio-id-passkey-login-sso-2fa'));
         }
         foreach ($page->items as $item) {
             $requester = Accounts::user($item->requester);
@@ -81,14 +81,14 @@ final class ApprovePage
             // Each text with a placeholder is its own statement, so that its translators comment stays directly
             // above it in the package (PHP-Scoper reprints the code and keeps only comments above statements).
             /* translators: %s: The name of the administrator who asked for the change: the display name, with the user name in brackets when the two differ. */
-            $asked_by = sprintf(__('Asked for by: %s', 'tuurio-id-passkey-login-sso-2fa'), null === $requester ? '' : Accounts::name($requester));
+            $asked_by = sprintf(__('Requested by: %s', 'tuurio-id-passkey-login-sso-2fa'), null === $requester ? '' : Accounts::name($requester));
             /* translators: %s: Date and time. */
-            $asked_on = sprintf(__('Asked for on: %s', 'tuurio-id-passkey-login-sso-2fa'), self::date($item->createdAt));
+            $asked_on = sprintf(__('Requested on: %s', 'tuurio-id-passkey-login-sso-2fa'), self::date($item->createdAt));
             /* translators: %s: Date and time. */
             $open_until = sprintf(__('Open until: %s', 'tuurio-id-passkey-login-sso-2fa'), self::date($item->expiresAt));
             $body .= '<section class="wp-block-group">' . \TuurioId\WordPress\Pages\Markup::paragraph(\TuurioId\WordPress\Pages\Markup::text($item->summary, $service, ...$item->summaryParameters)) . '<ul>' . '<li>' . esc_html($asked_by) . '</li>' . '<li>' . esc_html($asked_on) . '</li>' . '<li>' . esc_html($open_until) . '</li>' . '</ul>' . \TuurioId\WordPress\Pages\Markup::form(Site::address(self::PAGE)) . \TuurioId\WordPress\Pages\Markup::form_token($item->formToken->value) . \TuurioId\WordPress\Pages\Markup::nonce(self::NONCE_ACTION) . '<p>' . implode(' ', $buttons) . '</p>' . '</form></section>';
         }
-        return new \TuurioId\WordPress\Pages\PageView(__('Four-eyes approval', 'tuurio-id-passkey-login-sso-2fa'), $body, $page->headers(), $page->setCookies());
+        return new \TuurioId\WordPress\Pages\PageView(__('Two-person approval', 'tuurio-id-passkey-login-sso-2fa'), $body, $page->headers(), $page->setCookies());
     }
     // phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
 }

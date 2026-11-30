@@ -29,8 +29,6 @@ use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\AccountLink\Api\ConfirmationLinks;
 use TuurioId\Core\Diagnostics\Api\ReturnProbe;
 use TuurioId\Core\Protection\Api\CoreResponses;
-use TuurioId\Core\Protection\Api\FourEyesApproval;
-use TuurioId\Core\Protection\Api\FourEyesConfirmationPage;
 use TuurioId\Core\Protection\Api\PageHeaders;
 use TuurioId\Core\Session\Api\SignOutAnswer;
 use TuurioId\Core\Shared\Api\AddressQuery;
@@ -141,7 +139,7 @@ final class Router
      *
      * An unexpected failure is logged with its class only and answered with a fixed message; it never
      * signs anyone in. If the request ran the removal of the plugin's data, for
-     * example through the approval of a second administrator or a confirmation link, the core's answer
+     * example through the approval of another administrator, the core's answer
      * is led to the page with the final notice and the address of the tenant's administration
      * ({@see RemovePluginOperation::lead_to_outcome()}, ANF-KERN-629 (3)).
      *
@@ -332,8 +330,8 @@ final class Router
         return SignOutPage::signed_out($result, self::service_name($core), null === $connection ? '' : (string) preg_replace('#^https://#', '', $connection->issuer->value));
     }
     /**
-     * The confirmation page of account links and four-eyes links (ANF-KERN-107, ANF-KERN-108,
-     * ANF-KERN-425).
+     * The confirmation page of account links (ANF-KERN-107, ANF-KERN-108). A critical operation has no
+     * confirmation link any more (ANF-KERN-425); an address that still names one is an invalid link.
      *
      * Opening a link takes its value out of the address at once; showing the page changes nothing; a
      * hidden field names which form a submission belongs to.
@@ -355,17 +353,13 @@ final class Router
             return match ($form) {
                 ConfirmPage::FORM_LINK => self::link_answer($core, $request),
                 ConfirmPage::FORM_LINK_RENEW => $core->accounts->confirmationLinks->renewedSignIn($request),
-                ConfirmPage::FORM_FOUR_EYES => $core->four_eyes->confirm($request),
                 default => ConfirmPage::message(UserMessage::LinkRequestInvalid, $service),
             };
         }
         try {
-            $link = FormFields::read($request->getUri()->getQuery(), array(ConfirmationLinks::PARAMETER, FourEyesApproval::LINK_PARAMETER));
+            $link = FormFields::read($request->getUri()->getQuery(), array(ConfirmationLinks::PARAMETER));
         } catch (InvalidInput) {
             return ConfirmPage::message(UserMessage::LinkRequestInvalid, $service);
-        }
-        if (isset($link[FourEyesApproval::LINK_PARAMETER])) {
-            return $core->four_eyes->openLink($request);
         }
         if (isset($link[ConfirmationLinks::PARAMETER])) {
             return $core->accounts->confirmationLinks->openLink($request);
@@ -373,10 +367,6 @@ final class Router
         $message = Markup::message_from_address();
         if (null !== $message) {
             return ConfirmPage::message($message, $service);
-        }
-        $four_eyes = $core->four_eyes->confirmationPage($request);
-        if (FourEyesConfirmationPage::STATE_NONE !== $four_eyes->state) {
-            return ConfirmPage::four_eyes($four_eyes, $service);
         }
         return ConfirmPage::link($core->accounts->confirmationLinks->page($request), $service);
     }

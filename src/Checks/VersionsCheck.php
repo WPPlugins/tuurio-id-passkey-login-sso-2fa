@@ -1,12 +1,12 @@
 <?php
 
 /**
- * The check of the versions of WordPress and WooCommerce.
+ * The check of the version of WordPress.
  *
- * Use case UC-03, step 2. Requirement ANF-WP-415: the diagnosis shows the versions of WordPress and,
- * if active, WooCommerce and warns when they lie outside the supported range (E-03: WordPress 7.0 and
- * 7.1; WooCommerce the current and the previous major version, OP-WP-05) or when the vendor no longer
- * ships security updates for them.
+ * Use case UC-03, step 2. Requirement ANF-WP-415: the diagnosis shows the version of WordPress and warns
+ * when it lies outside the supported range (E-03: WordPress 7.0 to 7.2) or when the vendor no longer
+ * ships security updates for it. The versions of other plugins are checked at their entries
+ * ({@see \TuurioId\WordPress\OtherPlugins\EntryVersionsCheck}, ANF-WP-215, ANF-WP-216).
  *
  * @package TuurioId\WordPress
  * @license GPL-2.0-or-later
@@ -29,9 +29,7 @@ use TuurioId\Core\Diagnostics\Api\HostDiagnosisCheck;
  * updates for the branches 3.7 to 4.0 on 1 December 2022 and for 4.1 to 4.6 in July 2025
  * (make.wordpress.org/security/2025/06/18/security-updates-will-cease-for-wordpress-versions-4-1-through-4-6/);
  * the release archive (wordpress.org/download/releases/) shows the last releases 4.6.30 of 17 July
- * 2025 and 4.7.39 of 28 October 2026, so the floor is 4.7. No source of WooCommerce was found that names an
- * end of security updates for older versions; its floor stays null until a source of the vendor names
- * one. The newest patch of a branch is not checked: that needs a call to the vendor.
+ * 2025 and 4.7.39 of 28 October 2026, so the floor is 4.7. The newest patch of a branch is not checked: that needs a call to the vendor.
  */
 final class VersionsCheck implements HostDiagnosisCheck
 {
@@ -40,42 +38,29 @@ final class VersionsCheck implements HostDiagnosisCheck
      */
     public const WORDPRESS = 'WordPress';
     /**
-     * The product WooCommerce.
-     */
-    public const WOOCOMMERCE = 'WooCommerce';
-    /**
      * The check's identifier in the diagnosis, by product.
      */
-    public const IDS = array(self::WORDPRESS => 'WP-415-WORDPRESS', self::WOOCOMMERCE => 'WP-415-WOOCOMMERCE');
+    public const IDS = array(self::WORDPRESS => 'WP-415-WORDPRESS');
     /**
      * Supported branches of WordPress (E-03).
      */
-    public const WORDPRESS_SUPPORTED = array('7.0', '7.1');
-    /**
-     * Supported branches of WooCommerce: the current and the previous major version (OP-WP-05).
-     */
-    public const WOOCOMMERCE_SUPPORTED = array('11.1', '11.2');
+    public const WORDPRESS_SUPPORTED = array('7.0', '7.1', '7.2');
     /**
      * Branches of WordPress below this one receive no security updates from the vendor (4.1 to 4.6
      * ended in July 2025, see the class description).
      */
     public const WORDPRESS_SECURITY_FLOOR = '4.7';
     /**
-     * Branches of WooCommerce below this one receive no security updates; null while no source of the
-     * vendor names an end (see the class description).
-     */
-    public const WOOCOMMERCE_SECURITY_FLOOR = null;
-    /**
      * Creates the check of one product.
      *
-     * @param string $product The name of the product, `WordPress` or `WooCommerce` (the constants of this class).
+     * @param string $product The name of the product, `WordPress` (the constant of this class).
      *
      * @throws \InvalidArgumentException For another product.
      */
     public function __construct(private readonly string $product)
     {
         if (!isset(self::IDS[$product])) {
-            throw new \InvalidArgumentException('The versions are checked for WordPress and WooCommerce only');
+            throw new \InvalidArgumentException('The version is checked for WordPress only');
         }
     }
     /**
@@ -94,18 +79,10 @@ final class VersionsCheck implements HostDiagnosisCheck
     }
     /**
      * {@inheritDoc}
-     *
-     * WooCommerce that is not active has no version to check; that is in order.
      */
     public function run(): HostCheckOutcome
     {
-        if (self::WORDPRESS === $this->product) {
-            return self::outcome($this->product, (string) get_bloginfo('version'), self::WORDPRESS_SUPPORTED, self::WORDPRESS_SECURITY_FLOOR);
-        }
-        if (!function_exists('WC') || !class_exists('WooCommerce', \false)) {
-            return new HostCheckOutcome(DiagnosisStatus::Ok, 'woocommerce_not_active');
-        }
-        return self::outcome($this->product, WC()->version, self::WOOCOMMERCE_SUPPORTED, self::WOOCOMMERCE_SECURITY_FLOOR);
+        return self::outcome($this->product, (string) get_bloginfo('version'), self::WORDPRESS_SUPPORTED, self::WORDPRESS_SECURITY_FLOOR);
     }
     /**
      * Returns the outcome for one product.

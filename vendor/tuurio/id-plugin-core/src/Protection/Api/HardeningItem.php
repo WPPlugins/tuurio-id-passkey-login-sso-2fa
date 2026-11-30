@@ -4,8 +4,8 @@
  * The points of the checklist to secure the access.
  *
  * Use case UC-08, step 6, error F5. Requirement ANF-KERN-426: (a) strengthen the sign-in at Tuurio,
- * (b) set up recovery at Tuurio, (c) know the emergency access, (d) set up a second administrator,
- * each with a link; TUU-057 to TUU-060, TUU-064, TUU-097.
+ * (b) set up recovery at Tuurio, (c) know the emergency access, (d) see to it that a further
+ * administrator is linked, each with a link; TUU-057 to TUU-060, TUU-064, TUU-097.
  *
  * @license GPL-2.0-or-later
  */
@@ -33,21 +33,23 @@ enum HardeningItem : string
      */
     case EmergencyAccess = 'emergency_access';
     /**
-     * (d) Set up a second administrator (UC-09).
+     * (d) See to it that a further administrator is linked (UC-09 (a)). The point is not ticked: its
+     * state is read from the accounts and their links (ANF-KERN-426 (d)).
      */
-    case SecondAdmin = 'second_admin';
+    case FurtherAdmin = 'further_admin';
     /**
      * Returns the setting that keeps when the point was ticked.
      *
-     * @return string One of the `HARDENING_` settings of {@see CoreSettings}.
+     * @return string|null One of the `HARDENING_` settings of {@see CoreSettings}; null for the point
+     *                     that is not ticked ({@see self::FurtherAdmin}).
      */
-    public function setting(): string
+    public function setting(): ?string
     {
         return match ($this) {
             self::SignIn => CoreSettings::HARDENING_SIGN_IN,
             self::Recovery => CoreSettings::HARDENING_RECOVERY,
             self::EmergencyAccess => CoreSettings::HARDENING_EMERGENCY_ACCESS,
-            self::SecondAdmin => CoreSettings::HARDENING_SECOND_ADMIN,
+            self::FurtherAdmin => null,
         };
     }
     /**
@@ -61,7 +63,7 @@ enum HardeningItem : string
             self::SignIn => UserMessage::HardeningSignIn,
             self::Recovery => UserMessage::HardeningRecovery,
             self::EmergencyAccess => UserMessage::HardeningEmergencyAccess,
-            self::SecondAdmin => UserMessage::HardeningSecondAdmin,
+            self::FurtherAdmin => UserMessage::HardeningFurtherAdmin,
         };
     }
     /**
@@ -75,7 +77,7 @@ enum HardeningItem : string
             self::SignIn => [\TuurioId\Core\Protection\Api\HardeningLink::TuurioAccount, \TuurioId\Core\Protection\Api\HardeningLink::TuurioAdministration],
             self::Recovery => [\TuurioId\Core\Protection\Api\HardeningLink::TuurioAccount],
             self::EmergencyAccess => [\TuurioId\Core\Protection\Api\HardeningLink::Handbook],
-            self::SecondAdmin => [\TuurioId\Core\Protection\Api\HardeningLink::SecondAdmin],
+            self::FurtherAdmin => [\TuurioId\Core\Protection\Api\HardeningLink::LinkedAccounts, \TuurioId\Core\Protection\Api\HardeningLink::TuurioAdministration],
         };
     }
 }

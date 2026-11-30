@@ -25,7 +25,8 @@ enum HardeningLink : string
     case TuurioAccount = 'tuurio_account';
     /**
      * The tenant's administration at Tuurio: passkey requirement, "passkey only", two-factor
-     * authentication per role.
+     * authentication per role; for point (d) the place where the tenant gets a second manager
+     * (ANF-KERN-426 (d)).
      */
     case TuurioAdministration = 'tuurio_administration';
     /**
@@ -34,10 +35,11 @@ enum HardeningLink : string
      */
     case Handbook = 'handbook';
     /**
-     * The website's page where an administrator sets up another administrator (UC-09); its address
-     * is the system binding's.
+     * The plugin's page of the linked accounts, which marks the accounts that administer the
+     * installation and names the next step for those that are not linked (ANF-KERN-426 (d)); its
+     * address is the system binding's.
      */
-    case SecondAdmin = 'second_admin';
+    case LinkedAccounts = 'linked_accounts';
     /**
      * Returns the address at Tuurio.
      *
@@ -51,7 +53,7 @@ enum HardeningLink : string
         return match ($this) {
             self::TuurioAccount => rtrim($issuer->value, '/') . '/',
             self::TuurioAdministration => rtrim($issuer->value, '/') . '/admin',
-            self::Handbook, self::SecondAdmin => null,
+            self::Handbook, self::LinkedAccounts => null,
         };
     }
 }

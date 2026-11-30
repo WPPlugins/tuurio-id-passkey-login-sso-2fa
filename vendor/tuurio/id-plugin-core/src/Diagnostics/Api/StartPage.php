@@ -54,12 +54,13 @@ final class StartPage
     /**
      * The operations of the log that matter to an administrator (ANF-KERN-638 (c)): sign-ins and
      * refused or failed ones, linking and unlinking, new, locked and deleted accounts, the emergency
-     * access, changed settings, decisions and news about extensions, the second administrator, lapsed
+     * access, changed settings, decisions and news about extensions, a further administrator who joined, left or did not sign in
+     * for long, the four-eyes approval that switched itself off, lapsed
      * four-eyes requests, disruptions and blocks of the sign-in, e-mails to administrators that were
      * not sent, the steps of the setup, switching the plugin on and updating it. Every other entry is
      * technical and stays in the log.
      */
-    public const IMPORTANT = ['sign_in.completed', 'sign_in.refused', 'sign_in.failed', 'sign_in.not_linked', 'link.created', 'link.removed', 'link.refused', 'account.created', 'account.locked', 'account.deleted', 'emergency_access.used', 'emergency_access.failed', 'settings.changed', 'extension_notices.reported', 'extension_notices.decided', 'extension_version.changed', 'second_administrator.chosen', 'second_administrator.accepted', 'second_administrator.ended', 'second_administrator.returned', 'four_eyes.lapsed', 'incident.found', 'incident.resolved', 'sign_in_block.reported', 'sign_in_block.ended', 'administrator_mail.failed', 'setup.consent_given', 'setup.access_data_stored', 'setup.check_passed', 'lifecycle.activated', 'lifecycle.updated'];
+    public const IMPORTANT = ['sign_in.completed', 'sign_in.refused', 'sign_in.failed', 'sign_in.not_linked', 'link.created', 'link.removed', 'link.refused', 'account.created', 'account.locked', 'account.deleted', 'emergency_access.used', 'emergency_access.failed', 'settings.changed', 'extension_notices.reported', 'extension_notices.decided', 'extension_version.changed', 'further_administrators.joined', 'further_administrators.left', 'further_administrators.long_unseen', 'further_administrators.alone_confirmed', 'four_eyes.switched_off', 'four_eyes.lapsed', 'incident.found', 'incident.resolved', 'sign_in_block.reported', 'sign_in_block.ended', 'administrator_mail.failed', 'setup.consent_given', 'setup.access_data_stored', 'setup.check_passed', 'lifecycle.activated', 'lifecycle.updated'];
     /**
      * The number of entries read from the log at a time.
      */

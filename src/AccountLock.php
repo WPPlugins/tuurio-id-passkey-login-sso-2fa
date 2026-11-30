@@ -17,7 +17,6 @@ namespace TuurioId\WordPress;
 defined('ABSPATH') || exit;
 use TuurioId\Core\Binding\Api\AccountLocks;
 use TuurioId\Core\Shared\Api\AccountRef;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 /**
  * Sets and lifts the lock of an account and answers whether the plugin's own lock is set.
  *
@@ -230,7 +229,7 @@ final class AccountLock implements AccountLocks
     }
     /**
      * Refuses "forgot password" for an account with the plugin's own lock; hooked into
-     * `allow_password_reset`, which WordPress and WooCommerce ask before they send a reset link
+     * `allow_password_reset`, which WordPress and the forms of other plugins ask before they send a reset link
      * (ANF-WP-307).
      *
      * @param mixed $allowed Whether the reset is allowed so far.

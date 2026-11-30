@@ -18,6 +18,7 @@ use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioIdVendor\Psr\Log\LoggerInterface;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AccountDirectory;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Protection\Api\FormToken;
@@ -27,6 +28,8 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -251,7 +254,7 @@ final class ResidualRisks
         if (!$this->durable->add(self::COLLECTION, self::MAILED . $id, (string) $this->clock->now(), null)) {
             return \false;
         }
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::RiskMailSubject, UserMessage::RiskMailBody, [$websiteAddress]);
+        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::RiskMailSubject, UserMessage::RiskMailBody, $this->mailValues($entry, $websiteAddress));
         $this->logger->notice('tuurio-id.residual-risks.occurred', ['entry' => $id, 'sent' => $result['sent'], 'failed' => $result['failed']]);
         if ($result['sent'] === 0) {
             // No administrator got it: the next notice of the case tries again.
@@ -259,6 +262,34 @@ final class ResidualRisks
             return \false;
         }
         return \true;
+    }
+    /**
+     * Returns the values of the e-mail about a case: the entry's own title, risk and remedy, so that
+     * the e-mail names the case, and the pages of the limits and of the diagnosis (ANF-KERN-634 (3)).
+     *
+     * An entry without a text of the core, one a binding added with its own sentences, is named in
+     * general words and leads to the limits.
+     *
+     * @param ResidualRisk $entry          The entry.
+     * @param string       $websiteAddress The website's address.
+     *
+     * @return list<string> The values in the order of the texts' placeholders.
+     */
+    private function mailValues(\TuurioId\Core\Diagnostics\Api\ResidualRisk $entry, string $websiteAddress): array
+    {
+        $sentence = static function (?UserMessage $text, UserMessage $fallback): string {
+            $text ??= $fallback;
+            $values = [];
+            foreach ($text->placeholders() as $placeholder) {
+                if ($placeholder->fixedValue() === null) {
+                    // A risk of the core names the sign-in service; to administrators it is the provider.
+                    $values[] = $placeholder === MessagePlaceholder::ServiceName ? MessageValues::provider() : '';
+                }
+            }
+            return MessageValues::sentence($text, $values);
+        };
+        $known = $entry->risk !== null;
+        return [MessageValues::host($websiteAddress), $sentence($known ? $entry->title : null, UserMessage::RiskMailUnnamed), $websiteAddress, $sentence($entry->risk, UserMessage::RiskMailReadMore), $known ? $sentence($entry->remedy, UserMessage::RiskMailReadMore) : '', $this->mail->pageAddress(AdminPage::Limits) ?: $websiteAddress, $this->mail->pageAddress(AdminPage::Diagnosis) ?: $websiteAddress];
     }
     /**
      * Reports that a case is over, so that a new occurrence mails again.

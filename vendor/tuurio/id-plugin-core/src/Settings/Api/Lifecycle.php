@@ -40,6 +40,7 @@ use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * The Settings module's {@see LifecycleListener}, called by the binding through
@@ -112,8 +113,13 @@ final class Lifecycle implements LifecycleListener
      * @param SessionsLeftCheck|null  $sessionsLeft  The binding's final check of the host's own sessions,
      *                                               on a host that keeps sessions beside the core's
      *                                               list; without one the core's list alone decides.
+     * @param LockKeeper|null         $lockKeeper    Locks again the accounts locked at switching off
+     *                                               that were unlocked past the plugin's page, when the
+     *                                               plugin is switched on again (ANF-KERN-735,
+     *                                               ANF-KERN-630); null for a binding that does not
+     *                                               offer it yet.
      */
-    public function __construct(private readonly \TuurioId\Core\Settings\Api\CoreSettings $settings, private readonly \TuurioId\Core\Settings\Api\SettingsWriter $writer, private readonly HostSessions $sessions, private readonly LinkStore $links, private readonly AccountProfile $profiles, private readonly AccountLocks $locks, private readonly AdministratorMail $mail, private readonly PluginDataRemoval $removal, ShortLivedStore $store, private readonly SiteContext $site, HttpServices $http, Clock $clock, LoggerInterface $logger, private readonly array $migrations = [], private readonly int $phpVersionId = \PHP_VERSION_ID, private readonly ?ConfirmationLinks $confirmationLinks = null, private readonly ?\Closure $voidFourEyes = null, private readonly ?SessionsLeftCheck $sessionsLeft = null)
+    public function __construct(private readonly \TuurioId\Core\Settings\Api\CoreSettings $settings, private readonly \TuurioId\Core\Settings\Api\SettingsWriter $writer, private readonly HostSessions $sessions, private readonly LinkStore $links, private readonly AccountProfile $profiles, private readonly AccountLocks $locks, private readonly AdministratorMail $mail, private readonly PluginDataRemoval $removal, ShortLivedStore $store, private readonly SiteContext $site, HttpServices $http, Clock $clock, LoggerInterface $logger, private readonly array $migrations = [], private readonly int $phpVersionId = \PHP_VERSION_ID, private readonly ?ConfirmationLinks $confirmationLinks = null, private readonly ?\Closure $voidFourEyes = null, private readonly ?SessionsLeftCheck $sessionsLeft = null, private readonly ?\TuurioId\Core\Settings\Api\LockKeeper $lockKeeper = null)
     {
         $this->logger = GuardedLogger::around($logger);
         $this->guided = new GuidedRunCloser($store, new ProvisioningApi($http), $clock, $this->logger);
@@ -133,7 +139,9 @@ final class Lifecycle implements LifecycleListener
      * Existing links apply again without a step; a guided setup left from before switching off ends; the
      * open confirmation links of the stored tenant domain and every open four-eyes request from before
      * switching off become void, so nothing old takes effect unnoticed; the accounts locked at
-     * switching off stay locked and are listed by {@see SwitchOff::lockedAccounts()} (ANF-KERN-630).
+     * switching off stay locked and are listed by {@see SwitchOff::lockedAccounts()} (ANF-KERN-630);
+     * with a {@see LockKeeper}, one of them that was unlocked past the plugin's page is locked again
+     * (ANF-KERN-735).
      *
      * Every step is tried, also after another one failed: ending the guided setup
      * cannot keep the old confirmation links and four-eyes requests valid.
@@ -158,7 +166,17 @@ final class Lifecycle implements LifecycleListener
         } catch (\RuntimeException) {
             $failed = \true;
         }
-        $this->logger->info('tuurio-id.lifecycle.activated', ['confirmation_links_void' => $links, 'four_eyes_requests_void' => $requests]);
+        $relocked = 0;
+        try {
+            $relocked = $this->lockKeeper?->relockAll() ?? 0;
+        } catch (\RuntimeException) {
+            $failed = \true;
+        }
+        $context = ['confirmation_links_void' => $links, 'four_eyes_requests_void' => $requests];
+        if ($this->lockKeeper !== null) {
+            $context['accounts_relocked'] = $relocked;
+        }
+        $this->logger->info('tuurio-id.lifecycle.activated', $context);
         if ($failed) {
             throw new \RuntimeException('Not every open operation from before switching off could be made void');
         }
@@ -310,7 +328,8 @@ final class Lifecycle implements LifecycleListener
         $result = ['sent' => 0, 'failed' => 0];
         $confirmed = $left === 0 && ($failed === 0 || $this->noCoreSessionListed());
         if ($confirmed && ($setUp || $ended > 0)) {
-            $parameters = [(string) MessagePlaceholder::ProviderName->fixedValue(), $this->site->currentSite()->baseUrl, $this->affectedAccounts()];
+            $base = $this->site->currentSite()->baseUrl;
+            $parameters = [MessageValues::host($base), MessageValues::provider(), $base, $this->affectedAccounts()];
             if ($adminUrl !== null) {
                 $parameters[] = $adminUrl;
             }

@@ -61,8 +61,8 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * link as it is now and whose {@see CriticalOperationHandler::execute()} carries out the decision, and
  * when the administrator decides, it calls {@see self::begin()} with an {@see OperationRequest} whose
  * subject names the entry or the account and whose area is the area concerned (ANF-KERN-140). The
- * renewed sign-in, the four-eyes approval with its notifications and deadlines, the confirmation link
- * for a single administrator and the comparison of the state then follow from this class; the module
+ * renewed sign-in, the four-eyes approval with its notifications and deadlines and the comparison of
+ * the state then follow from this class; the module
  * itself never runs the decision directly. Example:
  *
  * ```php
@@ -116,7 +116,7 @@ final class CriticalOperations
      * @param CoreResponses             $responses Builder of redirects.
      * @param RandomSource              $random    Source of the keys of kept operations.
      * @param LoggerInterface           $logger    The log.
-     * @param FourEyesApproval          $fourEyes  The four-eyes approval and the confirmation by link.
+     * @param FourEyesApproval          $fourEyes  The four-eyes approval.
      */
     public function __construct(private readonly \TuurioId\Core\Protection\Api\CriticalOperationRegistry $registry, private readonly \TuurioId\Core\Protection\Api\OperationRunner $runner, private readonly \TuurioId\Core\Protection\Api\RenewedSignIn $renewed, private readonly AccountDirectory $accounts, private readonly AccountLinks $links, private readonly HostSessions $sessions, private readonly ShortLivedStore $store, private readonly SiteContext $site, private readonly \TuurioId\Core\Protection\Api\CoreResponses $responses, private readonly RandomSource $random, LoggerInterface $logger, private readonly \TuurioId\Core\Protection\Api\FourEyesApproval $fourEyes)
     {
@@ -188,7 +188,7 @@ final class CriticalOperations
         $logContext = ['issuer' => $verified->identity->tuurioAccount->issuer->value, 'subject' => $verified->identity->tuurioAccount->subject];
         try {
             $step = $context->values['step'] ?? null;
-            if ($step === \TuurioId\Core\Protection\Api\FourEyesApproval::STEP_APPROVE || $step === \TuurioId\Core\Protection\Api\FourEyesApproval::STEP_CONFIRM) {
+            if ($step === \TuurioId\Core\Protection\Api\FourEyesApproval::STEP_APPROVE) {
                 return $this->fourEyes->complete($verified);
             }
             if ($step !== self::STEP_OPERATION) {
@@ -230,7 +230,7 @@ final class CriticalOperations
     {
         $target = $failure->context->target ?? $this->site->currentSite()->homeUrl;
         $step = $failure->context->values['step'] ?? null;
-        if ($step === \TuurioId\Core\Protection\Api\FourEyesApproval::STEP_APPROVE || $step === \TuurioId\Core\Protection\Api\FourEyesApproval::STEP_CONFIRM) {
+        if ($step === \TuurioId\Core\Protection\Api\FourEyesApproval::STEP_APPROVE) {
             return $this->fourEyes->failed($failure);
         }
         try {
@@ -244,8 +244,10 @@ final class CriticalOperations
         return $this->refused($target, \TuurioId\Core\Protection\Api\RenewedSignIn::failure($failure), 'renewed sign-in failed at Tuurio: ' . $failure->kind->value, []);
     }
     /**
-     * Runs the operation, or, while the four-eyes approval applies to it, asks a second administrator or
-     * the requester's mailbox first (ANF-KERN-423, ANF-KERN-425).
+     * Runs the operation, or, while the four-eyes approval applies to it and another account can
+     * approve, asks that administrator first (ANF-KERN-423). Without another account that can approve
+     * the approval switches itself off before the decision, and the operation runs after the renewed
+     * sign-in alone (ANF-KERN-425).
      *
      * @param ServerRequestInterface $browser     The request of the requester's browser.
      * @param OperationRequest       $request     The request.
@@ -331,8 +333,8 @@ final class CriticalOperations
         return self::KEY_PREFIX . hash('sha256', $account->pool . '|' . $account->id);
     }
     /**
-     * Tells until when a critical operation about a subject waits for a second administrator or for
-     * its confirmation link (UC-25 steps 3 and F6), so that the binding's pages show it as waiting
+     * Tells until when a critical operation about a subject waits for another administrator (UC-25
+     * step 3), so that the binding's pages show it as waiting
      * instead of offering the same decision again.
      *
      * Only the store is read.

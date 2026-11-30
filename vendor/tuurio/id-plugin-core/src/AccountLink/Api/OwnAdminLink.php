@@ -69,6 +69,7 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -750,7 +751,8 @@ final class OwnAdminLink
     private function notify(AccountRef $account, Connection $connection, array $logContext): void
     {
         try {
-            $sent = $this->mailer->sendToAccount($account, UserMessage::OwnLinkNoticeSubject, UserMessage::OwnLinkNoticeBody, [$this->site->currentSite()->homeUrl, $connection->issuer->value]);
+            $home = $this->site->currentSite()->homeUrl;
+            $sent = $this->mailer->sendToAccount($account, UserMessage::OwnLinkNoticeSubject, UserMessage::OwnLinkNoticeBody, [MessageValues::host($home), $connection->issuer->value, $home]);
         } catch (\Throwable) {
             $sent = \false;
         }

@@ -113,6 +113,27 @@ enum MessagePlaceholder : string
      */
     case ExtensionList = 'extension_list';
     /**
+     * The address of the website without its scheme and closing slash, at the start of the subject of
+     * an e-mail to administrators, so that a person who looks after several websites sees which one it
+     * is about (ANF-KERN-616; Marcus: the recipient understands the e-mail).
+     */
+    case WebsiteHost = 'website_host';
+    /**
+     * A sentence of the core that depends on the case, as the key of its text with its values
+     * ({@see MessageValues::sentence()}); it is translated with the e-mail, into the recipient's
+     * language, and is empty where the case has nothing to add.
+     */
+    case Sentence = 'sentence';
+    /**
+     * The name of a user role of the website, as the system shows it (ANF-KERN-116).
+     */
+    case RoleName = 'role_name';
+    /**
+     * The name of another extension of the system, with its version where the e-mail names it
+     * (ANF-WP-211, ANF-WP-216).
+     */
+    case ExtensionName = 'extension_name';
+    /**
      * Returns the note that tells translators what the placeholder holds.
      *
      * @return string One English sentence, shown to translators next to the text.
@@ -139,6 +160,10 @@ enum MessagePlaceholder : string
             self::Date => 'A date given as YYYY-MM-DD, for example 2026-10-13; it may be written as is usual in the language.',
             self::Version => 'A version number, inserted exactly as given, for example 1.4.2.',
             self::ExtensionList => 'One or more complete sentences about other extensions, each naming the extension, what it does to the sign-in and what to do; inserted as given, so put a space before and after it.',
+            self::WebsiteHost => 'The address of this website without https:// and without the closing slash, for example www.example.org.',
+            self::ExtensionName => 'The name of another plugin of this website, with its version where it is known, for example Example plugin 2.10.1.',
+            self::RoleName => 'The name of a user role of this website as the system shows it, for example Customer.',
+            self::Sentence => 'A complete sentence that depends on the case, translated on its own; it may be empty, so keep it apart from the sentences around it.',
         };
     }
     /**

@@ -104,32 +104,112 @@ final class OtherPluginNotices
     public static function report(): int
     {
         $core = \TuurioId\WordPress\CoreServices::instance();
-        if (SetupState::Connected !== $core->setup->state() || is_multisite() && !is_main_site()) {
+        if (SetupState::Connected !== $core->setup->state() || is_multisite() && !is_main_site() || !self::updated()) {
             return 0;
         }
         return $core->extension_notices->report(self::mailed(), home_url('/'), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::OTHER_PLUGINS));
     }
     /**
-     * Returns the sentences of the e-mail per plugin: what it does and the next step, its group and,
-     * where a decision is needed, the address of its page (ANF-WP-211).
+     * Tells whether the update to this version is done, so that a report does not forget the entries
+     * the update still has to carry over ({@see PluginLifecycle::update()}).
      *
-     * @return array<string, string> By identifier ({@see self::found()}).
+     * @return bool True if the recorded version is the current one.
+     */
+    private static function updated(): bool
+    {
+        return \TuurioId\WordPress\Plugin::VERSION === get_site_option(\TuurioId\WordPress\PluginLifecycle::VERSION_OPTION, '');
+    }
+    /**
+     * The mail sentence of each finding of a check, by the identifier of the check: what the plugin
+     * means for the sign-in and the next step, in the words of a layperson (ANF-WP-211, R-7 of the
+     * texts of the e-mails: no sentence of the diagnosis in an e-mail).
+     */
+    private const MAIL_FINDINGS = array(RegistrationsCheck::ID => 'registration_own', 'WP-210' => 'second_step', 'WP-210-SECOND' => 'second_step', 'WP-210-NOT-ASKED' => 'second_step', 'WP-207' => 'sign_in_way_past', 'WP-204' => 'own_login_form', 'WP-402' => 'headers');
+    /**
+     * Returns what the e-mail about a new plugin says per plugin: its name and version, what it means
+     * for the sign-in, what to do and whether it needs a decision (ANF-WP-211).
+     *
+     * The sentences are the e-mail's own (`mail_` keys of {@see HostDiagnosisTexts}), not those of the
+     * diagnosis: per finding of a check what it means and what to do; a plugin without a finding by
+     * what kind of plugin it is; then its group in words. Where a decision is needed, the next step
+     * says to decide on the page of the plugin, which the core links.
+     *
+     * @return array<string, array{name: string, version: string, meaning: string, next: string, decision: bool}>
+     *         By identifier ({@see self::found()}).
      */
     public static function mailed(): array
     {
         $detected = \TuurioId\WordPress\OtherPlugins\Detection::found();
+        $found = self::found();
+        $integrated = self::integrated($found);
         $mailed = array();
-        foreach (self::active() as $id => $text) {
+        foreach ($found as $id => $plugin) {
+            $id = (string) $id;
+            $name = $plugin['name'];
             $group = $detected[$id]['group'] ?? null;
-            if (null !== $group) {
-                $text = trim($text . ' ' . \TuurioId\WordPress\HostDiagnosisTexts::text('mail_group_' . $group));
-                if (\TuurioId\WordPress\OtherPlugins\Detection::GROUP_APPROVED !== $group) {
-                    $text .= ' ' . \TuurioId\WordPress\HostDiagnosisTexts::text('mail_decide', array(\TuurioId\WordPress\Admin\OtherPluginsScreen::address($id)));
-                }
+            $decision = null !== $group && \TuurioId\WordPress\OtherPlugins\Decisions::needs($id, $group);
+            $meaning = array();
+            $next = $decision ? array(\TuurioId\WordPress\HostDiagnosisTexts::text('mail_next_decide')) : array();
+            foreach (self::mail_kinds($id, $plugin['findings'], isset($integrated[$id])) as $kind) {
+                $meaning[] = \TuurioId\WordPress\HostDiagnosisTexts::text('mail_effect_' . $kind, array($name));
+                $next[] = \TuurioId\WordPress\HostDiagnosisTexts::text('mail_next_' . $kind, array($name));
             }
-            $mailed[$id] = $text;
+            if (array() === $meaning) {
+                $kinds = KnownPlugins::PLUGINS[$id]['kinds'] ?? array();
+                $meaning = array_map(static fn(string $kind): string => \TuurioId\WordPress\HostDiagnosisTexts::text('mail_kind_' . $kind, array($name)), $kinds);
+            }
+            if (null !== $group) {
+                $meaning[] = \TuurioId\WordPress\HostDiagnosisTexts::text('mail_group_' . $group);
+            }
+            $mailed[$id] = array('name' => $name, 'version' => (string) ($detected[$id]['version'] ?? ''), 'meaning' => implode(' ', array_unique($meaning)), 'next' => array() === $next ? \TuurioId\WordPress\HostDiagnosisTexts::text('mail_next_nothing') : implode(' ', array_unique($next)), 'decision' => $decision);
         }
         return $mailed;
+    }
+    /**
+     * Returns the kinds of the mail sentences of a plugin, by its findings.
+     *
+     * @param string   $id         The identifier of the plugin.
+     * @param string[] $findings   The identifiers of the checks with a finding.
+     * @param bool     $integrated True if its registration is taken over.
+     *
+     * @phpstan-param list<string> $findings
+     *
+     * @return list<string> The kinds, each once; `unknown` for a plugin outside the list without a
+     *                      finding; none for a plugin of the list without a finding.
+     */
+    private static function mail_kinds(string $id, array $findings, bool $integrated): array
+    {
+        $kinds = $integrated ? array('registration_integrated') : array();
+        foreach ($findings as $finding) {
+            if (isset(self::MAIL_FINDINGS[$finding]) && !($integrated && 'registration_own' === self::MAIL_FINDINGS[$finding])) {
+                $kinds[] = self::MAIL_FINDINGS[$finding];
+            }
+        }
+        if (array() === $kinds && str_starts_with($id, self::UNKNOWN)) {
+            $kinds[] = 'unknown';
+        }
+        return array_values(array_unique($kinds));
+    }
+    /**
+     * Returns the plugins whose registration is taken over, by the identifier {@see self::found()}
+     * gives them ({@see self::with_registrations()}).
+     *
+     * @param array<string, array{name: string, text: string, findings: list<string>}> $found The plugins.
+     *
+     * @return array<string, true> By identifier.
+     */
+    private static function integrated(array $found): array
+    {
+        $integrated = array();
+        foreach (array_keys(Families::FOLDERS) as $folder) {
+            if (!Families::offered($folder)) {
+                continue;
+            }
+            $slug = KnownPlugins::slug_of_folder($folder);
+            $id = null !== $slug && isset($found[$slug]) ? $slug : self::TAKEN_OVER . $folder;
+            $integrated[$id] = \true;
+        }
+        return $integrated;
     }
     /**
      * Returns the active plugins that can affect the sign-in, each with its sentences, for the e-mail.
@@ -195,6 +275,10 @@ final class OtherPluginNotices
      * Adds the plugins with a registration of their own: a taken-over one with the state of its entry
      * point, another one as a finding "own registration found, not taken over" (ANF-WP-211, ANF-WP-511).
      *
+     * A plugin of a taken-over family with an entry of its own keeps the identifier of its entry and
+     * gets the sentence of the taken-over registration instead of its entry's sentence; the family
+     * gives it no exception from the groups (ANF-WP-215).
+     *
      * @param array<string, array{name: string, text: string, findings: list<string>}> $found  The plugins so far.
      * @param CallbackOwners                                                           $owners Finds the plugins behind callbacks.
      *
@@ -202,22 +286,15 @@ final class OtherPluginNotices
      */
     private static function with_registrations(array $found, CallbackOwners $owners): array
     {
-        $active = array_filter((array) get_option('active_plugins', array()), 'is_string');
         foreach (Families::FOLDERS as $folder => $family) {
-            $file = null;
-            foreach ($active as $candidate) {
-                if (str_starts_with($candidate, $folder . '/')) {
-                    $file = $candidate;
-                    break;
-                }
-            }
-            $entry = 'BuddyPress' === $family ? \TuurioId\WordPress\EntryPointList::BUDDYPRESS : \TuurioId\WordPress\EntryPointList::WOOCOMMERCE;
-            if (null === $file || !self::entry_taken_over($entry)) {
+            if (!Families::offered($folder)) {
                 continue;
             }
-            $admits = \TuurioId\WordPress\CoreServices::instance()->accounts->settings->autoCreate((string) get_current_blog_id(), $entry);
-            $name = $owners->name($folder);
-            $found[self::TAKEN_OVER . $folder] = array('name' => $name, 'text' => \TuurioId\WordPress\HostDiagnosisTexts::text('registration_taken_over_family', array($name, Markup::text($admits ? UserMessage::SettingEntryAdmit : UserMessage::SettingEntryWait))), 'findings' => array());
+            $admits = \TuurioId\WordPress\CoreServices::instance()->accounts->settings->autoCreate((string) get_current_blog_id(), Families::ENTRY_POINTS[$family]);
+            $slug = KnownPlugins::slug_of_folder($folder);
+            $id = null !== $slug && isset($found[$slug]) ? $slug : self::TAKEN_OVER . $folder;
+            $name = $found[$id]['name'] ?? $owners->name($folder);
+            $found[$id] = array('name' => $name, 'text' => \TuurioId\WordPress\HostDiagnosisTexts::text('registration_taken_over_family', array($name, Markup::text($admits ? UserMessage::SettingEntryAdmit : UserMessage::SettingEntryWait))), 'findings' => $found[$id]['findings'] ?? array());
         }
         $registrations = (new RegistrationsCheck($owners))->run();
         if (DiagnosisStatus::Ok === $registrations->status) {
@@ -236,23 +313,5 @@ final class OtherPluginNotices
             $found[$id] = array('name' => $owners->name((string) $folder), 'text' => $lines[$place] ?? '', 'findings' => array(RegistrationsCheck::ID));
         }
         return $found;
-    }
-    /**
-     * Tells whether the website reports an entry point now whose accounts the other plugin creates: the
-     * plugin offers its registration form.
-     *
-     * @param string $entry The entry point.
-     *
-     * @return bool True if it is one of {@see EntryPointList::entryPoints()} with its registration on.
-     */
-    private static function entry_taken_over(string $entry): bool
-    {
-        foreach ((new \TuurioId\WordPress\EntryPointList())->entryPoints() as $point) {
-            // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- The property of the core's object keeps the core's name.
-            if ($point->id === $entry && $point->roleByExtension) {
-                return \true;
-            }
-        }
-        return \false;
     }
 }

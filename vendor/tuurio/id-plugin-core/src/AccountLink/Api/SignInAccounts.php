@@ -28,6 +28,7 @@ use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountNames;
 use TuurioId\Core\Binding\Api\AreaMembership;
 use TuurioId\Core\Binding\Api\EntryPointInfo;
+use TuurioId\Core\Binding\Api\PoolAreaSharing;
 use TuurioId\Core\Binding\Api\SiteAreas;
 use TuurioId\Core\Oidc\Api\VerifiedSignIn;
 use TuurioId\Core\Shared\Api\AccountRef;
@@ -128,7 +129,7 @@ final class SignInAccounts
             default => null,
         };
         if ($reason !== null) {
-            return $this->wait($verified, $email, $area, $reason);
+            return $this->wait($verified, $email, $area, $reason, $account);
         }
         if (!$this->confirm->send($account, $tuurioAccount, $email, $area, $request)) {
             return $this->wait($verified, $email, $area, \TuurioId\Core\AccountLink\Api\WaitingReason::NoAddress);
@@ -148,22 +149,28 @@ final class SignInAccounts
     public function admission(AccountRef $account, VerifiedSignIn $verified): ?UserMessage
     {
         $area = $this->areaOf($verified->context->site);
-        if (count($this->areas->areas()) < 2 || !$this->areas->accountsShared() || $this->accounts->status($account)->installationAdmin || $this->membership->isMember($account, $area)) {
+        // Where the answer differs by pool, the pool of the account decides (ANF-KERN-738).
+        $shared = $this->areas instanceof PoolAreaSharing ? $this->areas->accountsSharedIn($account->pool) : $this->areas->accountsShared();
+        if (count($this->areas->areas()) < 2 || !$shared || $this->accounts->status($account)->installationAdmin || $this->membership->isMember($account, $area)) {
             return null;
         }
         $entry = self::entryOf($verified);
         $role = $this->settings->defaultRole($area, $account->pool, $entry);
+        $case = AccountCreator::defaultRoleCase($area, $account->pool, $this->settings->defaultRoleSetting($area, $account->pool, $entry));
         if (!$this->settings->autoCreate($area, $entry) || $role === null) {
             return $this->wait($verified, $verified->identity->emailVerified ? $verified->identity->email : null, $area, \TuurioId\Core\AccountLink\Api\WaitingReason::NotMember)->message;
         }
         $admitted = $this->membership->admit($account, $area, $role);
         if ($admitted === AreaMembership::ADMITTED) {
             $this->audit->record('tuurio-id.area.admitted', null, $account, $verified->identity->tuurioAccount, ['area' => $area, 'role' => $role]);
+            // The default role gives no backend access (any more): the case of the e-mail ends.
+            $this->administrators->endCase($case);
             return null;
         }
         if ($admitted === AreaMembership::ROLE_GIVES_BACKEND_ACCESS) {
             $this->audit->record('tuurio-id.area.admission-refused', null, $account, $verified->identity->tuurioAccount, ['area' => $area, 'reason' => 'default role of the area gives backend access']);
-            $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::DefaultRoleBackendSubject, UserMessage::DefaultRoleBackendBody, [$verified->context->site->homeUrl]);
+            // One e-mail per case: the role of the area, not every refused attempt (ANF-KERN-116).
+            $this->creator->mailDefaultRole($case, $area, $account->pool, $role, $verified->context->site->homeUrl);
         }
         return UserMessage::AccessUnderReview;
     }
@@ -228,12 +235,15 @@ final class SignInAccounts
      * @param string|null    $email    The verified address.
      * @param string         $area     The area.
      * @param WaitingReason  $reason   Why it waits.
+     * @param AccountRef|null $account The website account the address belongs to, or null; the
+     *                                 e-mail about a sign-in for an account with backend access
+     *                                 names it.
      *
      * @return SignInDecision The message {@see UserMessage::AccessUnderReview}.
      */
-    private function wait(VerifiedSignIn $verified, ?string $email, string $area, \TuurioId\Core\AccountLink\Api\WaitingReason $reason): \TuurioId\Core\AccountLink\Api\SignInDecision
+    private function wait(VerifiedSignIn $verified, ?string $email, string $area, \TuurioId\Core\AccountLink\Api\WaitingReason $reason, ?AccountRef $account = null): \TuurioId\Core\AccountLink\Api\SignInDecision
     {
-        $this->waitingRoom->enter($verified->identity->tuurioAccount, $email, $verified->context->pool, $area, $reason, self::entryOf($verified));
+        $this->waitingRoom->enter($verified->identity->tuurioAccount, $email, $verified->context->pool, $area, $reason, self::entryOf($verified), $reason === \TuurioId\Core\AccountLink\Api\WaitingReason::BackendAccess ? $account : null);
         return \TuurioId\Core\AccountLink\Api\SignInDecision::message(UserMessage::AccessUnderReview);
     }
     /**

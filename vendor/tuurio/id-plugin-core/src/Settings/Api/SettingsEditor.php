@@ -208,7 +208,7 @@ final class SettingsEditor
             $area === null ? [] : $this->roles($pools),
             $this->areas->areas(),
             $this->takeErrors($current->id),
-            $area === null && \TuurioId\Core\Settings\Api\CoreSettings::valueIn($stored, \TuurioId\Core\Settings\Api\CoreSettings::FOUR_EYES) !== \true && count($this->links->usableLinkedBackendAccounts()) >= 2,
+            $area === null && \TuurioId\Core\Settings\Api\CoreSettings::valueIn($stored, \TuurioId\Core\Settings\Api\CoreSettings::FOUR_EYES) !== \true && $this->links->anotherAdministratorCanApprove(),
             // Before the change of the tenant domain is offered, the warning about passkeys (ANF-KERN-135).
             $area === null && \TuurioId\Core\Settings\Api\CoreSettings::setupStateIn($stored) === \TuurioId\Core\Settings\Api\SetupState::Connected ? [UserMessage::TenantChangePasskeyWarning, UserMessage::SettingsTenantChangeOffer] : [],
             $form,

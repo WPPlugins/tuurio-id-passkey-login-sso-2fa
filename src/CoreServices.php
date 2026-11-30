@@ -69,6 +69,7 @@ use TuurioId\Core\Oidc\Api\CredentialProbe;
 use TuurioId\Core\Oidc\Api\EndSessionRequests;
 use TuurioId\Core\Oidc\Api\LogoutTokens;
 use TuurioId\Core\Oidc\Api\ProviderDirectory;
+use TuurioId\Core\Protection\Api\AdministratorsUpdate;
 use TuurioId\Core\Protection\Api\BrowserBinding;
 use TuurioId\Core\Protection\Api\CoreResponses;
 use TuurioId\Core\Protection\Api\CriticalOperation;
@@ -78,8 +79,8 @@ use TuurioId\Core\Protection\Api\EmergencyAccess;
 use TuurioId\Core\Protection\Api\EmergencyRelink;
 use TuurioId\Core\Protection\Api\FormTokens;
 use TuurioId\Core\Protection\Api\FourEyesApproval;
+use TuurioId\Core\Protection\Api\FurtherAdministrators;
 use TuurioId\Core\Protection\Api\HardeningChecklist;
-use TuurioId\Core\Protection\Api\SecondAdministrator;
 use TuurioId\Core\Protection\Api\OperationRunner;
 use TuurioId\Core\Protection\Api\ProtectionPersonalData;
 use TuurioId\Core\Protection\Api\RateLimiter;
@@ -93,7 +94,9 @@ use TuurioId\Core\Session\Api\WebsiteSessions;
 use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Settings\Api\GuidedSetup;
 use TuurioId\Core\Settings\Api\Lifecycle;
+use TuurioId\Core\Settings\Api\LockKeeper;
 use TuurioId\Core\Settings\Api\LockedAccountsPersonalData;
+use TuurioId\Core\Settings\Api\PluginRemoval;
 use TuurioId\Core\Settings\Api\RegistrationQuery;
 use TuurioId\Core\Settings\Api\SettingsEditor;
 use TuurioId\Core\Settings\Api\SettingsWriter;
@@ -261,11 +264,18 @@ final class CoreServices
      */
     public readonly HardeningChecklist $hardening;
     /**
-     * The guided setup of a second administrator (ANF-KERN-426 (d)).
+     * The further connected administrators, read fresh at every call (ANF-KERN-426 (d)).
      *
-     * @var SecondAdministrator
+     * @var FurtherAdministrators
      */
-    public readonly SecondAdministrator $second_admin;
+    public readonly FurtherAdministrators $further;
+    /**
+     * Discards what version 1.0.0 stored for the second administrator and for confirmation links
+     * (ANF-KERN-627, ANF-KERN-425).
+     *
+     * @var AdministratorsUpdate
+     */
+    public readonly AdministratorsUpdate $administrators_update;
     /**
      * The setup by hand (UC-01).
      *
@@ -321,6 +331,13 @@ final class CoreServices
      * @var SwitchOff
      */
     public readonly SwitchOff $switch_off;
+    /**
+     * The core's handler of "remove all data of the plugin" (ANF-KERN-422); the binding's
+     * {@see RemovePluginOperation} stands in front of it.
+     *
+     * @var PluginRemoval
+     */
+    public readonly PluginRemoval $plugin_removal;
     /**
      * Reports of WordPress about accounts and the plugin's life cycle.
      *
@@ -479,28 +496,31 @@ final class CoreServices
         // and completes (ANF-WP-210).
         $flows = new AuthorizationFlows($this->provider, $http, $short_lived, $parts->client_secret, $binding, $random, $clock, $log, null, new \TuurioId\WordPress\SecondStepLock());
         $this->links = new AccountLinks($parts->link_store, $accounts);
-        $administrators = new AdministratorMail($accounts, $this->links, $parts->areas, $mailer, $log);
+        $administrators = new AdministratorMail($accounts, $this->links, $parts->areas, $mailer, $log, $parts->durable, $parts->system, $accounts);
         $registry = new CriticalOperationRegistry();
         $this->registry = $registry;
         $runner = new OperationRunner($registry, $parts->audit_log, $clock, $log);
         // The entry points of the website, read fresh on every call (ANF-KERN-144).
         $entry_points = new \TuurioId\WordPress\EntryPointList();
         $renewed = new RenewedSignIn($settings, $flows, $this->links, $site, $short_lived, $clock);
-        $this->four_eyes = new FourEyesApproval($registry, $runner, $renewed, $durable, $short_lived, $parts->settings, $accounts, $this->links, $administrators, $mailer, $sessions, $this->form_tokens, $binding, $site, $responses, $random, $parts->audit_log, $clock, $log);
+        // Who administers the installation and is connected is read from WordPress at every call; the
+        // checklist and the four-eyes approval ask the same service (ANF-KERN-426 (d), ANF-KERN-425).
+        $this->further = new FurtherAdministrators($accounts, $this->links, $sessions, $durable, $this->form_tokens, $administrators, $accounts, $site, $clock, $log);
+        $this->four_eyes = new FourEyesApproval($registry, $runner, $renewed, $durable, $short_lived, $parts->settings, $accounts, $this->links, $administrators, $mailer, $sessions, $this->form_tokens, $site, $responses, $random, $parts->audit_log, $clock, $log, $writer, $this->further);
         $this->critical = new CriticalOperations($registry, $runner, $renewed, $accounts, $this->links, $sessions, $short_lived, $site, $responses, $random, $log, $this->four_eyes);
-        $this->accounts = new AccountServices($settings, $flows, $this->links, $administrators, $parts->link_store, $accounts, $accounts, $parts->roles, $parts->new_accounts, $parts->areas, $parts->areas, $sessions, $short_lived, $durable, $parts->audit_log, $parts->settings, $mailer, $site, $this->form_tokens, $responses, $random, $clock, $log, $registry, $this->critical, $writer, $this->provider, names: $accounts, entryPoints: $entry_points);
+        $this->accounts = new AccountServices($settings, $flows, $this->links, $administrators, $parts->link_store, $accounts, $accounts, $parts->roles, $parts->new_accounts, $parts->areas, $parts->areas, $sessions, $short_lived, $durable, $parts->audit_log, $parts->settings, $mailer, $site, $this->form_tokens, $responses, $random, $clock, $log, $registry, $this->critical, $writer, $this->provider, names: $accounts, entryPoints: $entry_points, accountSessions: new \TuurioId\WordPress\AccountSessions());
         $account_services = $this->accounts;
-        $this->second_admin = new SecondAdministrator($durable, $this->form_tokens, $sessions, $accounts, $this->links, $mailer, $accounts, $site, $parts->system, $clock, $log);
-        $this->hardening = new HardeningChecklist($settings, $writer, $this->form_tokens, $sessions, $accounts, $clock, $log, $durable, $this->second_admin);
+        $this->hardening = new HardeningChecklist($settings, $writer, $this->form_tokens, $sessions, $accounts, $clock, $log, $durable, $this->further);
         $this->admin_check = new AdminConnectionCheck($this->links, $this->hardening, $clock);
         \TuurioId\WordPress\RemovePluginOperation::register_in($registry, $this);
         $this->registration = new RegistrationQuery($settings);
-        $this->incidents = new IncidentNotices($durable, $administrators, $site, $this->registration, $clock, $log);
+        // The e-mails about a disruption name the support address of this plugin (ANF-KERN-711).
+        $this->incidents = new IncidentNotices($durable, $administrators, $site, $this->registration, $clock, $log, \TuurioId\WordPress\Plugin::SUPPORT_ADDRESS);
         $this->profile = new ProfileNotices($durable, $administrators, $site, $this->registration, $clock, $log);
         $refusals = new RefusalCounts($short_lived);
         $watch = new SignInWatch($log, $refusals, $this->incidents);
         $this->test_sign_in = new TestSignIn($settings, $flows, $sessions, $accounts, $site, $short_lived, $responses, $clock, $log);
-        $this->test_mail = new TestMail($sessions, $accounts, $mailer, $site, $clock, $log);
+        $this->test_mail = new TestMail($sessions, $accounts, $mailer, $site, $clock, $log, $administrators);
         $this->website_sessions = new WebsiteSessions($settings, $flows, $accounts, $sessions, $site, $short_lived, $responses, $clock, $log, $this->links, $account_services->signIn);
         // The new link after the emergency access is written by its own write path once its owner
         // confirmed it on the page; the protection module is built further down (ANF-KERN-408).
@@ -525,16 +545,23 @@ final class CoreServices
         $this->emergency_access = new EmergencyAccess($parts->system, $durable, $accounts, $accounts, $sessions, $this->form_tokens, $administrators, $parts->audit_log, $this->hardening, $site, $settings, $responses, $clock, $log);
         $this->emergency_relink = new EmergencyRelink($parts->link_store, $this->links, $accounts, $sessions, $administrators, $this->hardening, $parts->audit_log, $site, $clock, $log);
         $emergency_relink = $this->emergency_relink;
-        $this->settings_changes = new SettingsChanges($this->critical, $writer, $parts->settings, $accounts, $this->links, $sessions, $administrators, $parts->audit_log, $site, $responses, $clock, $log);
+        // The core registers its own handler of weakening a setting (ANF-KERN-422, ANF-KERN-608).
+        $this->settings_changes = SettingsChanges::register($registry, $this->critical, $writer, $parts->settings, $accounts, $this->links, $sessions, $administrators, $parts->audit_log, $site, $responses, $clock, $log);
         $this->settings_editor = new SettingsEditor($settings, $accounts, $sessions, $parts->roles, $parts->areas, $this->links, $short_lived, $this->form_tokens, $site, $responses, $log, $this->settings_changes->submit(...), $entry_points);
-        // The handler the core does not register itself: weakening a setting (ANF-KERN-422,
-        // ANF-KERN-608). Linking the own account, also anew after the emergency access, goes the way of
-        // the own administrator's link with its confirmation (ANF-KERN-118, ANF-KERN-408).
-        $registry->registerCore(CriticalOperation::WeakenSettings, $this->settings_changes);
+        // Linking the own account, also anew after the emergency access, goes the way of the own
+        // administrator's link with its confirmation (ANF-KERN-118, ANF-KERN-408).
         $four_eyes = $this->four_eyes;
-        $this->lifecycle = new Lifecycle($settings, $writer, $sessions, $parts->link_store, $accounts, $parts->locks, $administrators, $parts->removal, $short_lived, $site, $http, $clock, $log, array(), \PHP_VERSION_ID, $account_services->confirmationLinks, static fn(): int => $four_eyes->voidAll(), new \TuurioId\WordPress\SessionsLeft());
+        $this->administrators_update = new AdministratorsUpdate($durable, $four_eyes, $log);
+        // An account locked at switching off stays locked until an administrator unlocks it on the plugin's
+        // page: a lock lifted past the plugin is set again, when WordPress reports it and when the plugin is
+        // switched on again, and the connected administrators are told (ANF-KERN-630, ANF-KERN-735).
+        $lock_keeper = new LockKeeper($parts->locks, $accounts, $durable, $sessions, $log, $administrators, $accounts, $site, $clock);
+        $this->lifecycle = new Lifecycle($settings, $writer, $sessions, $parts->link_store, $accounts, $parts->locks, $administrators, $parts->removal, $short_lived, $site, $http, $clock, $log, array($this->administrators_update), \PHP_VERSION_ID, $account_services->confirmationLinks, static fn(): int => $four_eyes->voidAll(), new \TuurioId\WordPress\SessionsLeft(), $lock_keeper);
         $this->switch_off = new SwitchOff($this->lifecycle, $settings, $accounts, $accounts, $parts->locks, $parts->link_store, $durable, $parts->removal, $sessions, $this->form_tokens, $site, $responses, $clock, $log, static fn(): array => $account_services->states->accounts());
-        $this->host_events = new HostEvents(array($account_services->events, $this->four_eyes), array($this->lifecycle), $log);
+        // The core removes the plugin's data; the binding's handler in the register stands in front of it
+        // (ANF-KERN-422).
+        $this->plugin_removal = new PluginRemoval($this->switch_off, $log);
+        $this->host_events = new HostEvents(array($account_services->events, $this->four_eyes), array($this->lifecycle), $log, array($account_services->events, $lock_keeper, $this->four_eyes));
         $credentials = new CredentialsCheck($settings, $parts->client_secret, new CredentialProbe($this->provider, $http, $parts->client_secret, $random, $log), $site, $durable, $clock);
         $state_checks = new StateChecks($this->emergency_access, $refusals, $account_services->figures, $parts->system, $clock);
         $connection = new ConnectionChecks($settings, $this->provider, $clock);
@@ -543,14 +570,23 @@ final class CoreServices
         $registered = new RegisteredAddressesCheck($this->registration, $parts->areas, $clock);
         $clock_check = new ClockCheck($settings, $http, $clock);
         $this->diagnosis = new Diagnosis(array($connection, $certificate, $logout, $this->admin_check, $state_checks, $registered, $credentials, new ReturnAddressCheck($http, $site, $random, $clock), $clock_check, new IncidentsCheck($this->incidents, $clock), new ProfileCheck($this->profile, $clock), new LogoutAudienceCheck($parts->audit_log, $clock)), $sessions, $accounts, $clock, $log, \TuurioId\WordPress\HostDiagnosis::checks(null, $parts->settings));
-        $this->periodic_tasks = new PeriodicTasks(array(new ConnectionWatch($connection, $certificate, $logout, $state_checks, $registered, $clock_check, $this->incidents, $log), new CredentialWatch($credentials, $this->incidents), new AuditRetention($parts->audit_log, $clock), new ExpiredEntriesCleanup($durable), $this->emergency_access, $this->four_eyes, $this->second_admin), $durable, $short_lived, $clock, $log);
+        $this->periodic_tasks = new PeriodicTasks(
+            array(new ConnectionWatch($connection, $certificate, $logout, $state_checks, $registered, $clock_check, $this->incidents, $log), new CredentialWatch($credentials, $this->incidents), new AuditRetention($parts->audit_log, $clock), new ExpiredEntriesCleanup($durable), $this->emergency_access, $this->four_eyes, $this->further),
+            $durable,
+            $short_lived,
+            $clock,
+            $log,
+            // The scheduler of WordPress calls every hour (ANF-WP-405); the core measures "overdue" by it
+            // (ANF-KERN-730).
+            \TuurioId\WordPress\Cron::INTERVAL
+        );
         $this->residual_risks = new ResidualRisks(ResidualRisks::coreEntries(), $durable, $this->form_tokens, $sessions, $accounts, $administrators, $clock, $log);
         $this->support_report = new SupportReport($this->diagnosis, $parts->system, $this->registration);
         $this->audit_report = new AuditReport($this->diagnosis, $this->support_report, $parts->settings, $account_services->figures, $this->hardening, $parts->audit_log, $clock, $this->residual_risks);
         $this->handover = new HandoverOverview($this->audit_report, $this->links, $sessions, $accounts, $parts->audit_log, $clock, $log);
         $this->audit_reader = new AuditReader($parts->audit_log, $sessions, $accounts, $log);
         $this->start_page = new StartPage($this->diagnosis, $this->audit_reader, $account_services->figures, $this->four_eyes, $this->hardening, $sessions, $accounts);
-        $this->personal_data = new PersonalDataRequests(array_merge($account_services->personalDataSources(), array(new ProtectionPersonalData($this->critical, $this->four_eyes), new LockedAccountsPersonalData($durable, $accounts, $parts->roles), new AuditPersonalData($parts->audit_log, $parts->link_store))), $log);
+        $this->personal_data = new PersonalDataRequests(array_merge($account_services->personalDataSources(), array(new ProtectionPersonalData($this->critical, $this->four_eyes, $this->further), new LockedAccountsPersonalData($durable, $accounts, $parts->roles), new AuditPersonalData($parts->audit_log, $parts->link_store))), $log);
         $this->profile_box = new ProfileBox($parts->link_store, $accounts, $this->provider);
         $this->extension_notices = new ExtensionNotices($durable, $administrators, $this->form_tokens, $sessions, $accounts, $clock, $log);
         $this->sign_in_block_notices = new SignInBlockNotices($durable, $administrators, $clock, $log);

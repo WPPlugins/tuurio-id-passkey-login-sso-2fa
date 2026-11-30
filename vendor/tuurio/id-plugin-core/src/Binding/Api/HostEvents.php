@@ -5,7 +5,8 @@
  * the core.
  *
  * Use cases UC-04, UC-05, UC-12 (F10), UC-21 and UC-26. Requirements ANF-KERN-123, ANF-KERN-124,
- * ANF-KERN-130 and ANF-KERN-132 (reports of account changes), ANF-KERN-606 and ANF-KERN-627 to
+ * ANF-KERN-130 and ANF-KERN-132 (reports of account changes), ANF-KERN-735 (reports that an account
+ * changed its pool, was activated again or was unlocked), ANF-KERN-606 and ANF-KERN-627 to
  * ANF-KERN-630 (reports of activation, update, switch-off, switching on again and removal), ANF-KERN-631
  * (a failure is logged) and ANF-KERN-703 (modules work together only through declared interfaces).
  *
@@ -44,6 +45,11 @@ final class HostEvents
      */
     public const CHANGE_DELETE = 'delete';
     /**
+     * Before the host takes the rights of an administrator of the whole installation from an account
+     * that keeps its other rights (ANF-KERN-123).
+     */
+    public const CHANGE_WITHDRAW_ADMINISTRATION = 'withdraw_administration';
+    /**
      * The log, guarded so that a failing log changes no report.
      */
     private readonly LoggerInterface $logger;
@@ -53,8 +59,12 @@ final class HostEvents
      * @param list<AccountEventListener> $accountListeners   The modules that handle account changes.
      * @param list<LifecycleListener>    $lifecycleListeners The modules that handle the plugin's life.
      * @param LoggerInterface            $logger             The binding's log.
+     * @param list<AccountStateListener> $stateListeners     The modules that handle a change of pool, a
+     *                                                       new activation and a lifted lock
+     *                                                       (ANF-KERN-735); empty for a host that
+     *                                                       reports none of them.
      */
-    public function __construct(private readonly array $accountListeners, private readonly array $lifecycleListeners, LoggerInterface $logger)
+    public function __construct(private readonly array $accountListeners, private readonly array $lifecycleListeners, LoggerInterface $logger, private readonly array $stateListeners = [])
     {
         $this->logger = GuardedLogger::around($logger);
     }
@@ -92,20 +102,73 @@ final class HostEvents
         return $this->toAccountListeners('rights_raised', $account, static fn(\TuurioId\Core\Binding\Api\AccountEventListener $listener) => $listener->rightsRaised($account));
     }
     /**
+     * Reports an account the host moved to another account pool (ANF-KERN-735 (a)).
+     *
+     * @param AccountRef $before The account as it was named before, with its earlier pool.
+     * @param AccountRef $after  The same account as it is named now, with its new pool.
+     *
+     * @return bool True if every module finished.
+     *
+     * @throws \InvalidArgumentException If both name the same pool: that is no change of the pool.
+     */
+    public function accountPoolChanged(AccountRef $before, AccountRef $after): bool
+    {
+        if ($before->pool === $after->pool) {
+            throw new \InvalidArgumentException('A change of the account pool names two pools');
+        }
+        return $this->toStateListeners('account_pool_changed', $after, static fn(\TuurioId\Core\Binding\Api\AccountStateListener $listener) => $listener->accountPoolChanged($before, $after));
+    }
+    /**
+     * Reports an account the host activated again (ANF-KERN-735 (b)).
+     *
+     * @param AccountRef $account The account.
+     *
+     * @return bool True if every module finished.
+     */
+    public function accountReactivated(AccountRef $account): bool
+    {
+        return $this->toStateListeners('account_reactivated', $account, static fn(\TuurioId\Core\Binding\Api\AccountStateListener $listener) => $listener->accountReactivated($account));
+    }
+    /**
+     * Reports an account whose lock the host lifted (ANF-KERN-735 (c)).
+     *
+     * @param AccountRef $account The account.
+     *
+     * @return bool True if every module finished.
+     */
+    public function accountUnlocked(AccountRef $account): bool
+    {
+        return $this->toStateListeners('account_unlocked', $account, static fn(\TuurioId\Core\Binding\Api\AccountStateListener $listener) => $listener->accountUnlocked($account));
+    }
+    /**
+     * Reports an account from which the host took the rights of an administrator of the whole
+     * installation (ANF-KERN-123). The binding reports it only when the account had these rights before
+     * and has lost them; the modules read everything else fresh.
+     *
+     * @param AccountRef $account The account.
+     *
+     * @return bool True if every module finished.
+     */
+    public function administratorRightsLost(AccountRef $account): bool
+    {
+        return $this->toStateListeners('administrator_rights_lost', $account, static fn(\TuurioId\Core\Binding\Api\AccountStateListener $listener) => $listener->administratorRightsLost($account));
+    }
+    /**
      * Asks before the host withdraws an account's backend access or deletes it (ANF-KERN-123).
      *
      * A module that fails adds no warning; its failure is logged.
      *
      * @param AccountRef $account The account.
-     * @param string     $change  {@see self::CHANGE_WITHDRAW_BACKEND_ACCESS} or {@see self::CHANGE_DELETE}.
+     * @param string     $change  {@see self::CHANGE_WITHDRAW_BACKEND_ACCESS},
+     *                            {@see self::CHANGE_WITHDRAW_ADMINISTRATION} or {@see self::CHANGE_DELETE}.
      *
      * @return list<UserMessage> The warnings of every module, each once.
      *
-     * @throws \InvalidArgumentException If the change is none of the two.
+     * @throws \InvalidArgumentException If the change is none of the three.
      */
     public function beforeAccountChange(AccountRef $account, string $change): array
     {
-        if ($change !== self::CHANGE_WITHDRAW_BACKEND_ACCESS && $change !== self::CHANGE_DELETE) {
+        if (!in_array($change, [self::CHANGE_WITHDRAW_BACKEND_ACCESS, self::CHANGE_WITHDRAW_ADMINISTRATION, self::CHANGE_DELETE], \true)) {
             throw new \InvalidArgumentException('Unknown change of an account');
         }
         $warnings = [];
@@ -213,6 +276,28 @@ final class HostEvents
     {
         $finished = \true;
         foreach ($this->accountListeners as $listener) {
+            try {
+                $call($listener);
+            } catch (\Throwable $failure) {
+                $this->failed($report, $listener, $failure, $account);
+                $finished = \false;
+            }
+        }
+        return $finished;
+    }
+    /**
+     * Hands a report about an account's pool, activation or lock to every listener of these reports.
+     *
+     * @param string                                $report  The report's name for the log.
+     * @param AccountRef                            $account The account.
+     * @param \Closure(AccountStateListener): mixed $call    The call of one listener.
+     *
+     * @return bool True if every listener finished.
+     */
+    private function toStateListeners(string $report, AccountRef $account, \Closure $call): bool
+    {
+        $finished = \true;
+        foreach ($this->stateListeners as $listener) {
             try {
                 $call($listener);
             } catch (\Throwable $failure) {

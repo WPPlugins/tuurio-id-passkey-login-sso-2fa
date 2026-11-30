@@ -74,9 +74,12 @@ final class CoreSettings
      */
     public const HARDENING_EMERGENCY_ACCESS = 'hardening_emergency_access';
     /**
-     * Setting: when the point "set up a second administrator" of the checklist was ticked.
+     * A setting of earlier versions: when the point "set up a second administrator" of the checklist
+     * was ticked. The point is no longer ticked (ANF-KERN-426 (d)); the name stays known only so that
+     * the update can remove the stored value through the one write path
+     * (`Protection\Api\AdministratorsUpdate`, ANF-KERN-627).
      */
-    public const HARDENING_SECOND_ADMIN = 'hardening_second_admin';
+    public const LEGACY_HARDENING_SECOND_ADMIN = 'hardening_second_admin';
     /**
      * Setting: when an administrator agreed that the website connects to Tuurio (ANF-KERN-601).
      */

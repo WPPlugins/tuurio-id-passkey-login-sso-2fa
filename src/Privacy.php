@@ -231,7 +231,7 @@ final class Privacy
         $provider = \TuurioId\WordPress\Wording::provider();
         $paragraphs = array(sprintf(
             /* translators: 1: The name of the product, Tuurio ID. 2: The name of the provider of the sign-in service, Tuurio. */
-            __('This website offers the sign-in with %1$s, a service of %2$s. When you sign in, your browser is sent to %2$s together with the address of this website, random protection values and the language of the page; if you first entered your e-mail address on this website, it is passed on so that you need not type it again. %2$s tells this website the identifier of your %2$s account and your e-mail address with the note whether it was confirmed. While you are signed in, this website asks %2$s at intervals whether your sign-in is still valid, and %2$s tells this website when you sign out there. If you choose, when you sign out of this website, to sign out at %2$s as well, your browser is sent to %2$s to end your session there. Your orders, your profile and the content of this website are not sent to %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('This website offers the sign-in with %1$s, a service of %2$s. When you sign in, your browser is sent to %2$s together with the address of this website, random protection values and the language of the page; if you first entered your e-mail address on this website, it is passed on so that you need not type it again. %2$s tells this website the identifier of your %2$s account, your e-mail address and whether that address has been confirmed. While you are signed in, this website regularly asks %2$s whether your sign-in is still valid, and %2$s tells this website when you sign out there. If you sign out of this website and choose to sign out of %2$s as well, your browser is sent to %2$s to end your session there. Your orders, your profile and the content of this website are not sent to %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
             \TuurioId\WordPress\Wording::product(),
             $provider
         ), __('Cookies: the plugin sets one cookie of its own, __Host-tuurio-id-binding. It holds a random value that binds a sign-in to the browser in which it began, and it is deleted after two hours at the latest. After the sign-in, the website keeps you signed in with the login cookies of WordPress (their names begin with wordpress_ and wordpress_logged_in_), as with any sign-in to WordPress. A session that began through the sign-in service ends after 30 days at the latest, or after 24 hours for accounts with access to the administration.', 'tuurio-id-passkey-login-sso-2fa'), sprintf(
@@ -251,18 +251,22 @@ final class Privacy
     public static function kind_label(string $kind): string
     {
         return match ($kind) {
-            'account_link' => __('Account link', 'tuurio-id-passkey-login-sso-2fa'),
+            'account_link' => __('Account connection', 'tuurio-id-passkey-login-sso-2fa'),
             'address_unverified' => __('Address not yet checked', 'tuurio-id-passkey-login-sso-2fa'),
-            'address_conflict' => __('Address reconciliation open', 'tuurio-id-passkey-login-sso-2fa'),
+            'address_conflict' => __('Address conflict not yet checked', 'tuurio-id-passkey-login-sso-2fa'),
             'address_pending' => __('New address awaiting confirmation', 'tuurio-id-passkey-login-sso-2fa'),
+            'address_rejected' => __('Rejected new address (digest only)', 'tuurio-id-passkey-login-sso-2fa'),
             'waiting_room_entry' => __('Waiting-room entry', 'tuurio-id-passkey-login-sso-2fa'),
-            'waiting_room_refusal' => __('Refused waiting-room entry', 'tuurio-id-passkey-login-sso-2fa'),
+            'waiting_room_refusal' => __('Rejected waiting-room entry', 'tuurio-id-passkey-login-sso-2fa'),
             'confirmation_link' => __('Confirmation link', 'tuurio-id-passkey-login-sso-2fa'),
             'confirmation_link_count' => __('Number of confirmation links sent', 'tuurio-id-passkey-login-sso-2fa'),
             'locked_at_switch_off' => __('Account locked when the plugin was switched off', 'tuurio-id-passkey-login-sso-2fa'),
-            'critical_operation' => __('Operation waiting for a renewed sign-in', 'tuurio-id-passkey-login-sso-2fa'),
+            'critical_operation' => __('Change waiting for you to sign in again', 'tuurio-id-passkey-login-sso-2fa'),
             'four_eyes_request' => __('Request for approval by a second administrator', 'tuurio-id-passkey-login-sso-2fa'),
             'four_eyes_link' => __('Approval link', 'tuurio-id-passkey-login-sso-2fa'),
+            'four_eyes_lapsed' => __('Hint about a request for approval that lapsed', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_administrator' => __('Connected administrator in the stored list of administrators', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_administrator_unseen' => __('Note that the administrator did not sign in for long', 'tuurio-id-passkey-login-sso-2fa'),
             'log_entry' => __('Log entry', 'tuurio-id-passkey-login-sso-2fa'),
             'log_entries' => __('Log entries', 'tuurio-id-passkey-login-sso-2fa'),
             default => $kind,
@@ -454,7 +458,7 @@ final class Privacy
                 unset($failure);
             }
         }
-        return __('It is kept for a reason the plugin must observe.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('It has to be kept; the plugin is not allowed to delete it.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the sentence that names the parts that could not be read or deleted.
@@ -469,7 +473,7 @@ final class Privacy
     {
         return sprintf(
             /* translators: 1: A list of parts of the plugin's data, separated by commas. */
-            __('The answer is incomplete: these parts could not be processed: %1$s. Please run the request again.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('The answer is incomplete. These parts could not be processed: %1$s. Please run the request again.', 'tuurio-id-passkey-login-sso-2fa'),
             implode(', ', $sources)
         );
     }

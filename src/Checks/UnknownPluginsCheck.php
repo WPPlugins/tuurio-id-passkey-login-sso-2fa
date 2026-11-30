@@ -22,9 +22,9 @@ use TuurioId\WordPress\OtherPlugins\Families;
 use TuurioId\WordPress\OtherPlugins\KnownPlugins;
 /**
  * Finds the plugins behind the callbacks on {@see PluginsCheck::SIGN_IN_HOOKS}, leaving out
- * WordPress, this plugin, the supported systems ({@see KnownPlugins::SUPPORTED_SYSTEM_FOLDERS}), the
- * plugins whose registration is taken over ({@see Families::FOLDERS}), which count as known, and the
- * plugins of the list, which {@see PluginsCheck} names.
+ * WordPress, this plugin, the plugins whose registration is taken over ({@see Families::FOLDERS}),
+ * which count as known, and the plugins of the list, which {@see PluginsCheck} names. No plugin is left
+ * out for another reason (ANF-WP-215).
  *
  * The values hold per plugin its name and the hooks it uses
  * ({@see \TuurioId\WordPress\HostDiagnosisTexts::LISTS}); the details its folder and its hooks.
@@ -67,7 +67,7 @@ final class UnknownPluginsCheck implements HostDiagnosisCheck
         $plugins = array();
         $hooks = array();
         foreach ($this->owners->on(\TuurioId\WordPress\Checks\PluginsCheck::SIGN_IN_HOOKS) as $folder => $hooked) {
-            if (in_array($folder, KnownPlugins::SUPPORTED_SYSTEM_FOLDERS, \true) || Families::taken_over($folder)) {
+            if (Families::taken_over($folder)) {
                 continue;
             }
             $slug = KnownPlugins::slug_of_folder($folder);

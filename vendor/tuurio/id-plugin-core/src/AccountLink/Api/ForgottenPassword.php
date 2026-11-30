@@ -20,6 +20,7 @@ use TuurioId\Core\Binding\Api\Mailer;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Session\Api\SignInPaths;
 use TuurioId\Core\Shared\Api\AccountRef;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Decides whether the host may send its own e-mail, and where the hint for linked accounts comes from.
@@ -112,7 +113,8 @@ final class ForgottenPassword
     {
         $tuurioAccount = $this->store->findByAccount($account);
         if ($tuurioAccount !== null) {
-            return \TuurioId\Core\AccountLink\Api\ForgottenPasswordAnswer::hostSendsHint(UserMessage::ForgotPasswordLinkedSubject, UserMessage::ForgotPasswordLinkedBody, [$this->site->currentSite()->homeUrl, $tuurioAccount->issuer->value]);
+            $home = $this->site->currentSite()->homeUrl;
+            return \TuurioId\Core\AccountLink\Api\ForgottenPasswordAnswer::hostSendsHint(UserMessage::ForgotPasswordLinkedSubject, UserMessage::ForgotPasswordLinkedBody, [MessageValues::host($home), $home, $tuurioAccount->issuer->value]);
         }
         if ($this->states->isUnverified($account) || !$this->paths->mayUsePassword($account)) {
             return \TuurioId\Core\AccountLink\Api\ForgottenPasswordAnswer::refused();

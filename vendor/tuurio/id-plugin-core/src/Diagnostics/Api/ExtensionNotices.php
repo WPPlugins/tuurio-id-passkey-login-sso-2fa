@@ -29,6 +29,7 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Mails every account with access to the administration once per extension that became active, and
@@ -127,15 +128,19 @@ final class ExtensionNotices
     /**
      * Takes the extensions that are active now and mails those reported for the first time.
      *
-     * @param array<int|string, string> $active      By the binding's identifier of an extension (PHP
-     *                                              keeps one made of digits as a number): its
-     *                                              name with what it does to the sign-in and what to
-     *                                              do, as sentences of the binding. All active
-     *                                              extensions that can affect the sign-in, not only
-     *                                              the new ones.
-     * @param string                $websiteAddress The website's address for the e-mail.
-     * @param string                $listAddress    The address of the binding's list of the other
-     *                                              extensions.
+     * One new extension gets an e-mail of its own: its name and version in the subject, what it
+     * means and what to do in paragraphs of their own, and its page as the button. Several new at
+     * once come in one e-mail (ANF-WP-211), each with its name, what it means and what to do, and the
+     * list of the other extensions as the button.
+     *
+     * @param array<int|string, array{name: string, version: string, meaning: string, next: string, decision: bool}> $active
+     *        By the binding's identifier of an extension (PHP keeps one made of digits as a number):
+     *        its name, its installed version (an empty text if it cannot be read), what it means for
+     *        the sign-in and what to do, as sentences of the binding in the words of a layperson, and
+     *        whether it needs a decision of the administrators. All active extensions that can affect
+     *        the sign-in, not only the new ones.
+     * @param string $websiteAddress The website's address for the e-mail.
+     * @param string $listAddress    The address of the binding's list of the other extensions.
      *
      * @return int How many extensions were mailed now; 0 if none is new or no administrator got the
      *             e-mail, in which case the next report tries again.
@@ -146,15 +151,23 @@ final class ExtensionNotices
     {
         $this->forgetAllBut($active);
         $new = [];
-        foreach ($active as $id => $description) {
+        foreach ($active as $id => $extension) {
             if ($this->durable->add(self::COLLECTION, (string) $id, (string) $this->clock->now(), null)) {
-                $new[(string) $id] = $description;
+                $new[(string) $id] = $extension;
             }
         }
         if ($new === []) {
             return 0;
         }
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::ExtensionMailSubject, UserMessage::ExtensionMailBody, [$websiteAddress, implode(' ', $new), $listAddress]);
+        $host = MessageValues::host($websiteAddress);
+        if (count($new) === 1) {
+            $id = (string) array_key_first($new);
+            $extension = $new[$id];
+            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $extension['decision'] ? UserMessage::ExtensionMailSubject : UserMessage::ExtensionMailInfoSubject, UserMessage::ExtensionMailBody, [$host, self::named($extension), $websiteAddress, $extension['meaning'], $extension['next'], $this->mail->extensionAddress($id) ?: $listAddress, $listAddress, MessageValues::provider()]);
+        } else {
+            $blocks = array_map(static fn(array $extension): string => self::named($extension) . ': ' . $extension['meaning'] . ' ' . $extension['next'], $new);
+            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::ExtensionMailSeveralSubject, UserMessage::ExtensionMailSeveralBody, [$host, (string) count($new), $websiteAddress, implode(' ', $blocks), $listAddress, MessageValues::provider()]);
+        }
         $this->logger->notice('tuurio-id.extension-notices.reported', ['extensions' => implode(',', array_keys($new)), 'sent' => $result['sent'], 'failed' => $result['failed']]);
         if ($result['sent'] === 0) {
             // No administrator got it: the next report tries again.
@@ -166,17 +179,31 @@ final class ExtensionNotices
         return count($new);
     }
     /**
-     * Issues the protection value of the form that decides about an extension.
+     * Names an extension with its version for an e-mail.
+     *
+     * @param array{name: string, version: string} $extension The extension.
+     *
+     * @return string Its name, followed by its version where it is known.
+     */
+    public static function named(array $extension): string
+    {
+        return trim($extension['name'] . ' ' . $extension['version']);
+    }
+    /**
+     * Issues the protection value for the extension version and findings shown (ANF-WP-217).
      *
      * @param ServerRequestInterface $request The request of the page.
+     * @param string $id The displayed extension.
+     * @param string $version Its displayed version.
+     * @param list<string> $findings Its displayed findings.
      *
      * @return FormToken The value for the hidden field {@see FormTokens::FIELD} and the cookie that binds
      *                   it to the browser; the form also names the extension in {@see self::ID_FIELD}
      *                   and the way in {@see self::WAY_FIELD}.
      */
-    public function form(ServerRequestInterface $request): FormToken
+    public function form(ServerRequestInterface $request, string $id, string $version, array $findings): FormToken
     {
-        return $this->formTokens->issue($request, self::PURPOSE, self::PURPOSE, self::FORM_SECONDS);
+        return $this->formTokens->issue($request, self::PURPOSE, self::snapshot($id, $version, $findings), self::FORM_SECONDS);
     }
     /**
      * Returns the decisions that hold now, and takes back those that do not hold any more.
@@ -232,6 +259,57 @@ final class ExtensionNotices
         return $decisions;
     }
     /**
+     * Carries the entries the binding stored under an earlier identifier of an extension to the
+     * identifier it uses now (ANF-KERN-627: the stored data of the earlier version are taken over).
+     *
+     * A binding that changes how it names an extension calls this in its update, before it reports
+     * again, because {@see self::report()} forgets every identifier it is not given. Per pair:
+     *
+     * - without an entry under the earlier identifier nothing happens;
+     * - without an entry under the current one the earlier entry moves there unchanged, decision,
+     *   version and findings included, so the decision holds as before and nobody is mailed again;
+     * - an entry under the current one that holds a decision is newer and stays; one without a
+     *   decision takes the decision of the earlier entry;
+     * - the earlier entry is deleted afterwards. If another request wrote the current entry in
+     *   between, its value is the newer one and stays.
+     *
+     * Calling it again changes nothing, so an interrupted update can run it once more. Each carried
+     * entry is logged as `tuurio-id.extension-notices.carried-over`.
+     *
+     * @param array<string, string> $renamed By earlier identifier: the identifier used now.
+     *
+     * @return int How many entries were carried over.
+     *
+     * @throws \RuntimeException If the binding's store fails.
+     */
+    public function carryOver(array $renamed): int
+    {
+        $carried = 0;
+        foreach ($renamed as $from => $to) {
+            $from = (string) $from;
+            $to = (string) $to;
+            if ($from === $to) {
+                continue;
+            }
+            $earlier = $this->durable->get(self::COLLECTION, $from);
+            if ($earlier === null) {
+                continue;
+            }
+            $current = $this->durable->get(self::COLLECTION, $to);
+            $moved = match (\true) {
+                $current === null => $this->durable->add(self::COLLECTION, $to, $earlier->value, null),
+                self::decisionOf($current->value) === null && self::decisionOf($earlier->value) !== null => $this->durable->replace(self::COLLECTION, $to, $current->value, $earlier->value, null),
+                default => \false,
+            };
+            $this->durable->delete(self::COLLECTION, $from);
+            if ($moved) {
+                ++$carried;
+                $this->logger->info('tuurio-id.extension-notices.carried-over', ['from' => $from, 'to' => $to]);
+            }
+        }
+        return $carried;
+    }
+    /**
      * Keeps the decision of an administrator about an extension, as the form says.
      *
      * The form names the extension in {@see self::ID_FIELD} and the way in {@see self::WAY_FIELD}. The
@@ -267,7 +345,8 @@ final class ExtensionNotices
         } catch (InvalidInput $invalid) {
             return $this->refused($invalid->getMessage(), null);
         }
-        if ($this->formTokens->redeem($request, self::PURPOSE, $fields[FormTokens::FIELD] ?? '') === null) {
+        $shown = $this->formTokens->redeem($request, self::PURPOSE, $fields[FormTokens::FIELD] ?? '');
+        if ($shown === null) {
             return $this->refused('protection value missing, used, expired or from another browser', null);
         }
         $current = $this->sessions->current();
@@ -280,6 +359,9 @@ final class ExtensionNotices
             return $this->refused('the form named an extension that is not active or needs no decision', $current->account);
         }
         $extension = $extensions[$id];
+        if (!hash_equals($shown, self::snapshot($id, $extension['version'], $extension['findings']))) {
+            return $this->refused('the extension changed since the form was shown', $current->account);
+        }
         $status = $this->accounts->status($current->account);
         $ofArea = ($extension['areaAdministrator'] ?? \false) && $status->isUsable() && $status->backendAccess;
         if (!$status->administersInstallation() && !$ofArea) {
@@ -302,6 +384,16 @@ final class ExtensionNotices
             }
         }
         return $this->refused('another decision changed the value meanwhile', $current->account);
+    }
+    /**
+     * Identifies the warning the administrator saw, independently of finding order.
+     *
+     * @param list<string> $findings The finding identifiers.
+     */
+    private static function snapshot(string $id, string $version, array $findings): string
+    {
+        sort($findings, \SORT_STRING);
+        return hash('sha256', json_encode([$id, $version, $findings], \JSON_THROW_ON_ERROR));
     }
     /**
      * Reads the decision of a stored value.
@@ -357,7 +449,7 @@ final class ExtensionNotices
      * Forgets every extension that is no longer active, so that it is mailed again, and open again,
      * when it becomes active once more.
      *
-     * @param array<int|string, string> $active The extensions that are active now, by identifier.
+     * @param array<int|string, mixed> $active The extensions that are active now, by identifier.
      *
      * @throws \RuntimeException If the binding's store fails.
      */

@@ -9,7 +9,10 @@
  * ANF-KERN-130 (deleting ends the sessions through Tuurio and removes link, stored Tuurio details, open
  * confirmation links and the states of the account; logged without more personal data than needed; the
  * Tuurio account stays), ANF-KERN-132 (a lock ends the sessions through Tuurio and keeps the link),
- * ANF-KERN-136 (every running operation of the account becomes ineffective) and ANF-KERN-204.
+ * ANF-KERN-136 (every running operation of the account becomes ineffective), ANF-KERN-204 and
+ * ANF-KERN-735 (a change of the account pool ends the sessions and keeps the link only if the Tuurio
+ * account is free in the new pool; an account activated again or unlocked is read fresh and the other
+ * linked administrators are told of one with backend access).
  *
  * @license GPL-2.0-or-later
  */
@@ -17,8 +20,11 @@ declare (strict_types=1);
 namespace TuurioId\Core\AccountLink\Api;
 
 use TuurioId\Core\AccountLink\Internal\AuditTrail;
+use TuurioId\Core\AccountLink\Internal\LinkDetails;
+use TuurioId\Core\AccountLink\Internal\SoleAdministratorNotice;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountEventListener;
+use TuurioId\Core\Binding\Api\AccountStateListener;
 use TuurioId\Core\Binding\Api\HostEvents;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkStore;
@@ -36,10 +42,10 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * Example:
  *
  * ```php
- * $events = new HostEvents([$services->events], [], $logger);
+ * $events = new HostEvents([$services->events], [], $logger, [$services->events]);
  * ```
  */
-final class AccountEvents implements AccountEventListener
+final class AccountEvents implements AccountEventListener, AccountStateListener
 {
     /**
      * Creates the listener; the system binding gets it from {@see AccountServices}.
@@ -54,16 +60,22 @@ final class AccountEvents implements AccountEventListener
      * @param EmailReconciliation $email       Reports of raised rights.
      * @param AuditTrail          $audit       The log of events.
      */
-    public function __construct(private readonly LinkStore $store, private readonly \TuurioId\Core\AccountLink\Api\AccountLinks $links, private readonly AccountDirectory $accounts, private readonly HostSessions $sessions, private readonly \TuurioId\Core\AccountLink\Api\AddressStates $states, private readonly \TuurioId\Core\AccountLink\Api\ConfirmationLinks $confirm, private readonly \TuurioId\Core\AccountLink\Api\Unlinking $unlinking, private readonly \TuurioId\Core\AccountLink\Api\EmailReconciliation $email, private readonly AuditTrail $audit)
+    public function __construct(private readonly LinkStore $store, private readonly \TuurioId\Core\AccountLink\Api\AccountLinks $links, private readonly AccountDirectory $accounts, private readonly HostSessions $sessions, private readonly \TuurioId\Core\AccountLink\Api\AddressStates $states, private readonly \TuurioId\Core\AccountLink\Api\ConfirmationLinks $confirm, private readonly \TuurioId\Core\AccountLink\Api\Unlinking $unlinking, private readonly \TuurioId\Core\AccountLink\Api\EmailReconciliation $email, private readonly AuditTrail $audit, private readonly ?SoleAdministratorNotice $sole = null)
     {
     }
     /**
      * {@inheritDoc}
      *
-     * The account's sessions end first, then its data go; the log entry names only the account.
+     * If the account is a linked administrator and one such account stays, both are told first, while
+     * the account's address is still there (ANF-KERN-130, ANF-KERN-123). Then the account's sessions
+     * end and its data go; the log entry names only the account.
      */
     public function accountDeleted(AccountRef $account): void
     {
+        $remaining = $this->sole?->remainingWithout($account);
+        if ($remaining !== null) {
+            $this->sole->tell($account, $remaining, $this->sessions->current()?->account, SoleAdministratorNotice::CAUSE_DELETED);
+        }
         AccountSessionEnd::endAll($this->sessions, $account);
         $tuurioAccount = $this->store->findByAccount($account);
         if ($tuurioAccount !== null) {
@@ -103,13 +115,101 @@ final class AccountEvents implements AccountEventListener
     }
     /**
      * {@inheritDoc}
+     *
+     * The sessions through Tuurio and the open confirmation links of the account end first. The link
+     * follows the account into its new pool only if the Tuurio account is free there (ANF-KERN-102,
+     * ANF-KERN-141); otherwise the account is unlinked and "address unchecked", so the website's own
+     * sign-in stays closed for it until an administrator checked its address (ANF-KERN-122). The
+     * account is "address unchecked" in its new pool before the link moves and loses that state only
+     * once the link is stored there, so no failure part-way leaves it open (ANF-KERN-142).
+     *
+     * @throws \RuntimeException If the store or the host fails; the account is then linked as before,
+     *                           or unlinked and "address unchecked".
+     */
+    public function accountPoolChanged(AccountRef $before, AccountRef $after): void
+    {
+        $ended = AccountSessionEnd::endAll($this->sessions, $before);
+        $this->confirm->forgetAccount($before);
+        $link = $this->store->findLink($before);
+        $details = ['from' => $before->pool, 'to' => $after->pool, 'sessions_ended' => (string) $ended];
+        if ($link === null) {
+            $this->states->forget($before);
+            $this->audit->record('tuurio-id.account.pool-changed', null, $after, null, $details + ['link' => 'none']);
+            return;
+        }
+        $wasUnverified = $this->states->isUnverified($after);
+        $this->states->markUnverified($after, LinkDetails::decode($link->details)->takenOver);
+        if (!$this->store->removeLink($before, $link->tuurioAccount)) {
+            if (!$wasUnverified) {
+                $this->states->withdrawUnverified($after);
+            }
+            $this->audit->record('tuurio-id.account.pool-changed', null, $after, null, $details + ['link' => 'changed meanwhile']);
+            return;
+        }
+        $this->states->forget($before);
+        $kept = $this->store->createLink($after, $link->tuurioAccount);
+        if ($kept) {
+            if ($link->details !== null) {
+                $this->store->updateDetails($after, $link->tuurioAccount, $link->details);
+            }
+            if (!$wasUnverified) {
+                $this->states->withdrawUnverified($after);
+            }
+        }
+        $this->audit->record('tuurio-id.account.pool-changed', null, $after, $link->tuurioAccount, $details + ['link' => $kept ? 'kept' : 'removed: the Tuurio account is linked in the new pool']);
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * An account that is usable again and has backend access is reported like a raise of rights: the
+     * other linked administrators are told (ANF-KERN-124). The state is read now; an account that is
+     * still locked, not linked or without backend access changes nothing.
+     */
+    public function accountReactivated(AccountRef $account): void
+    {
+        $this->rightsRaised($account);
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * As for an account activated again.
+     */
+    public function accountUnlocked(AccountRef $account): void
+    {
+        $this->rightsRaised($account);
+    }
+    /**
+     * {@inheritDoc}
      */
     public function beforeAccountChange(AccountRef $account, string $change): array
     {
-        if (!$this->links->isUsableLinkedBackendAccount($account) && !$this->isLastUnlinkedPath($account)) {
-            return [];
+        // The warning of its own when one linked administrator would be left (ANF-KERN-123): before a
+        // deletion, and for the withdrawal of an administrator's rights, which the binding shows right
+        // after the change where its host does not ask before.
+        $sole = $change !== HostEvents::CHANGE_WITHDRAW_BACKEND_ACCESS && $this->links->soleAdministratorWithout($account) !== null ? [$change === HostEvents::CHANGE_DELETE ? UserMessage::DeleteSoleAdminWarning : UserMessage::RightsSoleAdminWarning] : [];
+        if ($change === HostEvents::CHANGE_WITHDRAW_ADMINISTRATION) {
+            // The account keeps its other rights; whether a way into the backend stays is asked with the
+            // withdrawal of the backend access.
+            return $sole;
         }
-        return $this->unlinking->leavesAccessPath($account) ? [] : [UserMessage::LastAccessPathWarning];
+        if (!$this->links->isUsableLinkedBackendAccount($account) && !$this->isLastUnlinkedPath($account)) {
+            return $sole;
+        }
+        return $this->unlinking->leavesAccessPath($account) ? $sole : [UserMessage::LastAccessPathWarning];
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * The host took the rights of an administrator from the account. If the account is still usable and
+     * linked and exactly one linked administrator is left now, both are told by e-mail (ANF-KERN-123).
+     */
+    public function administratorRightsLost(AccountRef $account): void
+    {
+        $left = $this->links->usableLinkedInstallationAdministrators();
+        if ($this->sole === null || count($left) !== 1 || $left[0]->equals($account) || !$this->accounts->status($account)->isUsable() || $this->store->findByAccount($account) === null) {
+            return;
+        }
+        $this->sole->tell($account, $left[0], $this->sessions->current()?->account, SoleAdministratorNotice::CAUSE_RIGHTS);
     }
     /**
      * Tells whether the account is an unlinked account with backend access that the access-path rule

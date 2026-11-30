@@ -40,6 +40,7 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -385,7 +386,9 @@ final class EmergencyAccess implements PeriodicTask, EmergencyAccessCheck
         } catch (\Throwable) {
             $name = $account->id;
         }
-        $this->mail(UserMessage::EmergencyAccessUsedSubject, UserMessage::EmergencyAccessUsedBody, [$this->site->currentSite()->homeUrl, $name]);
+        // The e-mail names the account and leads to it and to the handbook (ANF-KERN-407).
+        $home = $this->site->currentSite()->homeUrl;
+        $this->mail(UserMessage::EmergencyAccessUsedSubject, UserMessage::EmergencyAccessUsedBody, [MessageValues::host($home), $name, $home, $this->administratorMail->accountAddress($account) ?: $home, $this->administratorMail->handbookAddress() ?: $home]);
         return $this->responses->withMessage($backendPage, UserMessage::EmergencyAccessSignedIn);
     }
     /**
@@ -416,7 +419,10 @@ final class EmergencyAccess implements PeriodicTask, EmergencyAccessCheck
             }
         }
         $this->record('emergency_access.failed', $account, $ip, ['reason' => $what, 'failures' => (string) ($failures ?? 'not counted')]);
-        $this->mail(UserMessage::EmergencyAccessFailedSubject, UserMessage::EmergencyAccessFailedBody, [$this->site->currentSite()->homeUrl, (string) self::MAX_FAILURES]);
+        // The e-mail counts the attempts where they were counted (ANF-KERN-407).
+        $home = $this->site->currentSite()->homeUrl;
+        $attempts = $failures === null ? '' : MessageValues::sentence(UserMessage::EmergencyAccessAttempts, [(string) $failures, (string) self::MAX_FAILURES]);
+        $this->mail(UserMessage::EmergencyAccessFailedSubject, UserMessage::EmergencyAccessFailedBody, [MessageValues::host($home), $home, (string) self::MAX_FAILURES, $attempts, $this->administratorMail->handbookAddress() ?: $home]);
         return $this->responses->withMessage($refusalPage, UserMessage::EmergencyAccessRefused);
     }
     /**

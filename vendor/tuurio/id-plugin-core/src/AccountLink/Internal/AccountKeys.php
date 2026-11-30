@@ -61,6 +61,11 @@ final class AccountKeys
      */
     public const PENDING_EMAIL = 'tuurio_id.address_pending';
     /**
+     * The address the owner of an account with backend access rejected, as a digest only: the same
+     * address reported again is no new deviation and starts no new request or warning (ANF-KERN-126).
+     */
+    public const REJECTED_EMAIL = 'tuurio_id.address_rejected';
+    /**
      * Prevents instances; the class offers its keys only.
      */
     private function __construct()

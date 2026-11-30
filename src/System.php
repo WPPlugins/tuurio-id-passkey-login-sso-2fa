@@ -17,9 +17,11 @@ declare (strict_types=1);
 namespace TuurioId\WordPress;
 
 defined('ABSPATH') || exit;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\PluginPages;
 use TuurioId\Core\Binding\Api\ServerConfiguration;
 use TuurioId\Core\Binding\Api\SystemInfo;
+use TuurioId\Core\Shared\Api\AccountRef;
 /**
  * Answers from the values WordPress holds for the current request.
  *
@@ -177,11 +179,67 @@ final class System implements SystemInfo, ServerConfiguration, PluginPages
     /**
      * {@inheritDoc}
      *
-     * The tab "My account" of the plugin's settings, where the chosen person accepts the office
-     * (ANF-KERN-426 (d)); WordPress asks for the sign-in first.
+     * The plugin's page of the connected accounts, which marks the accounts that administer the website
+     * and names the next step for an administrator who is not connected (ANF-KERN-426 (d)); WordPress
+     * asks for the sign-in first.
      */
-    public function ownAccountPage(): string
+    public function linkedAccountsPage(): string
     {
-        return \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account');
+        return \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS);
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * The plugin's pages and tabs as the menu of the plugin names them; in a network the pages of the
+     * installation lie in the network administration ({@see AdminPages::url()}).
+     *
+     * @param AdminPage $page The page.
+     *
+     * @return string The address.
+     */
+    public function adminPage(AdminPage $page): string
+    {
+        return match ($page) {
+            AdminPage::SettingsSignIn => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'sign-in'),
+            AdminPage::SettingsSecurity => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'security'),
+            AdminPage::SettingsConnection => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'connection'),
+            AdminPage::YourAccess => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account'),
+            AdminPage::WaitingRoom => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::WAITING),
+            AdminPage::LinkedAccounts => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS),
+            AdminPage::LinkedAdministrators => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS, '', array(\TuurioId\WordPress\Admin\LinkedAccountsScreen::SHOW_PARAMETER => \TuurioId\WordPress\Admin\LinkedAccountsScreen::SHOW_ADMINISTRATORS)),
+            AdminPage::Approvals => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::APPROVALS),
+            AdminPage::Diagnosis => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::DIAGNOSIS),
+            AdminPage::OtherExtensions => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::OTHER_PLUGINS),
+            AdminPage::SwitchOff => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SWITCH_OFF),
+            AdminPage::Limits => \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LIMITS),
+        };
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * The page of the plugin in the plugin's list of other plugins.
+     *
+     * @param string $id The identifier of the plugin.
+     *
+     * @return string The address.
+     */
+    public function extensionPage(string $id): string
+    {
+        return \TuurioId\WordPress\Admin\OtherPluginsScreen::address($id);
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * The page "Edit User" of WordPress; in a network that of the network administration, where every
+     * account of the network is edited.
+     *
+     * @param AccountRef $account The account.
+     *
+     * @return string The address.
+     */
+    public function accountPage(AccountRef $account): string
+    {
+        $path = 'user-edit.php?user_id=' . rawurlencode($account->id);
+        return is_multisite() ? network_admin_url($path) : admin_url($path);
     }
 }

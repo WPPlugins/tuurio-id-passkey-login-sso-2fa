@@ -1,13 +1,13 @@
 <?php
 
 /**
- * An open request for the approval of a second administrator, or for the confirmation by link.
+ * An open request for the approval of another linked administrator.
  *
  * Use case UC-25, steps 2 to 6, errors F1 to F6. Requirements ANF-KERN-423 (what exactly, which
  * effect, who, when, until when; executed exactly as requested), ANF-KERN-424 (one open request per
- * subject; the deadline), ANF-KERN-425 and ANF-KERN-106 (the confirmation link: only a check value of
- * its value, bound to the requester's browser), ANF-KERN-136 (the state it relies on) and ANF-KERN-433
- * (fixed fields when read back).
+ * subject; the deadline), ANF-KERN-136 (the state it relies on) and ANF-KERN-433 (fixed fields when
+ * read back). The fields of a confirmation link are still read, so that a link an earlier version
+ * stored can be recognised and removed (ANF-KERN-425, ANF-KERN-627).
  *
  * @license GPL-2.0-or-later
  */
@@ -22,9 +22,9 @@ use TuurioId\Core\Shared\Api\TuurioAccountId;
 /**
  * One request as the durable store keeps it.
  *
- * A request for a second administrator has no link value; a request confirmed by link (only one
- * administrator, ANF-KERN-425) has the check value of the link and the fingerprint of the browser that
- * may confirm it without a new sign-in. Neither holds a secret in plain text.
+ * A request has no link value. A confirmation link an earlier version stored for a single
+ * administrator has the check value of the link and the fingerprint of the browser that asked; it can
+ * no longer be redeemed and is only removed. Neither holds a secret in plain text.
  */
 final class FourEyesRequest
 {

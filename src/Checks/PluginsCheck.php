@@ -26,7 +26,7 @@ use TuurioId\WordPress\OtherPlugins\KnownPlugins;
  * category of each and the slugs whose combination is not tested, so that the support report lists
  * them without a person's data. Plugins outside the list are the check {@see UnknownPluginsCheck};
  * properties that need their own hint are the checks {@see PluginPropertyCheck}; the cache that
- * ignores `Cache-Control` is {@see CacheCheck}.
+ * ignores `Cache-Control` is {@see \TuurioId\WordPress\OtherPlugins\CacheCheck}.
  */
 final class PluginsCheck implements HostDiagnosisCheck
 {

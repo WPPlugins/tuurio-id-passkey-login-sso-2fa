@@ -4,7 +4,7 @@
  * The headers of the answer that signs out, kept within the smallest buffer of a web server.
  *
  * Use case UC-13. Requirements ANF-WP-305 (1) and ANF-WP-507 (signing out through WordPress and
- * WooCommerce reaches the question, also behind a web server with its default header buffer) and
+ * other plugins reaches the question, also behind a web server with its default header buffer) and
  * ANF-KERN-205 (the answer with which the website session ends sends `Clear-Site-Data: "cache"`; the
  * question is bound to the browser).
  *
@@ -22,7 +22,6 @@ use TuurioId\Core\Protection\Api\PageHeaders;
 use TuurioId\Core\Session\Api\SignOut;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\StrictJson;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 /**
  * Keeps the answer that signs out small and moves what it cannot carry to the question page.
  *
@@ -111,7 +110,7 @@ final class SignOutHeaders
      * Moves the lines that delete other cookies than the three login cookies to the question page if
      * the answer would not fit {@see self::BUDGET}.
      *
-     * Called right before the answer is sent, after WordPress and WooCommerce deleted their cookies.
+     * Called right before the answer is sent, after WordPress and other plugins deleted their cookies.
      * Lines kept for an earlier sign-out of the same browser are forgotten first, so the question page
      * never sends lines of a sign-out that is over.
      *

@@ -12,21 +12,32 @@
 declare (strict_types=1);
 namespace TuurioId\Core\Protection\Api;
 
+use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
- * The open requests the current account may decide on or withdraw, and the notice for a single
- * administrator.
+ * The open requests the current account may decide on or withdraw, the warning after the approval
+ * switched itself off, the hints about lapsed requests, and what the page says at the switch.
  */
 final class FourEyesPage
 {
     /**
      * Creates the page.
      *
-     * @param list<FourEyesItem> $items      The requests.
-     * @param UserMessage|null   $notice     {@see UserMessage::FourEyesOnlyOneAdmin}, or null.
-     * @param list<string>       $setCookies The binding cookies of the forms' protection values.
+     * @param list<FourEyesItem>   $items      The requests.
+     * @param UserMessage|null     $notice     {@see UserMessage::FourEyesSwitchedOff} from the moment the
+     *                                         approval switched itself off until an administrator
+     *                                         switches it on again; otherwise null (ANF-KERN-425).
+     * @param list<string>         $setCookies The binding cookies of the forms' protection values.
+     * @param list<FourEyesLapsed> $lapsed     The hints for the current account: its requests that
+     *                                         lapsed, the newest first (ANF-KERN-424).
+     * @param list<UserMessage>    $facts      What the page says at the switch, in order
+     *                                         ({@see FourEyesApproval::facts()}, ANF-KERN-423).
+     * @param list<AccountRef>     $approvers  The accounts that can approve a request of the current
+     *                                         account; the values of
+     *                                         {@see UserMessage::FourEyesFactApprovers} are their number
+     *                                         and their names.
      */
-    public function __construct(public readonly array $items, public readonly ?UserMessage $notice, private readonly array $setCookies)
+    public function __construct(public readonly array $items, public readonly ?UserMessage $notice, private readonly array $setCookies, public readonly array $lapsed = [], public readonly array $facts = [], public readonly array $approvers = [])
     {
     }
     /**

@@ -76,7 +76,7 @@ final class Forms
     /**
      * Each form mapped to the page whose capability it needs.
      */
-    public const FORMS = array('guided_start' => AdminPages::SETUP, 'guided_proceed' => AdminPages::SETUP, 'guided_cancel' => AdminPages::SETUP, 'risks_confirm' => AdminPages::LIMITS, 'settings_save' => AdminPages::SETTINGS, 'settings_import' => AdminPages::SETTINGS, 'settings_export' => AdminPages::SETTINGS, 'own_link_start' => AdminPages::SETTINGS, 'own_link_confirm' => AdminPages::SETTINGS, 'hardening_tick' => AdminPages::SETTINGS, 'second_admin_choose' => AdminPages::SETTINGS, 'second_admin_accept' => AdminPages::SETTINGS, 'second_admin_notify' => AdminPages::SETTINGS, 'second_admin_end' => AdminPages::SETTINGS, 'second_admin_return' => AdminPages::SETTINGS, 'emergency_relink' => AdminPages::SETTINGS, 'tenant_change' => AdminPages::SETTINGS, 'other_plugin_choose' => AdminPages::OTHER_PLUGINS, 'waiting_decide' => AdminPages::WAITING, 'waiting_reject_many' => AdminPages::WAITING, 'waiting_revoke' => AdminPages::WAITING, 'unlink' => AdminPages::LINKS, 'address_confirm' => AdminPages::LINKS, 'orphan_remove' => AdminPages::LINKS, 'test_sign_in' => AdminPages::DIAGNOSIS, 'test_mail' => AdminPages::DIAGNOSIS, 'download_support' => AdminPages::DIAGNOSIS, 'download_audit' => AdminPages::DIAGNOSIS, 'download_handover' => AdminPages::DIAGNOSIS, 'four_eyes_decide' => AdminPages::APPROVALS, 'switch_off' => AdminPages::SWITCH_OFF, 'unlock_account' => AdminPages::SWITCH_OFF, 'dismiss_notice' => '');
+    public const FORMS = array('guided_start' => AdminPages::SETUP, 'guided_proceed' => AdminPages::SETUP, 'guided_cancel' => AdminPages::SETUP, 'risks_confirm' => AdminPages::LIMITS, 'settings_save' => AdminPages::SETTINGS, 'settings_import' => AdminPages::SETTINGS, 'settings_export' => AdminPages::SETTINGS, 'own_link_start' => AdminPages::SETTINGS, 'own_link_confirm' => AdminPages::SETTINGS, 'hardening_tick' => AdminPages::SETTINGS, 'administer_alone' => AdminPages::SETTINGS, 'emergency_relink' => AdminPages::SETTINGS, 'tenant_change' => AdminPages::SETTINGS, 'other_plugin_choose' => AdminPages::OTHER_PLUGINS, 'waiting_decide' => AdminPages::WAITING, 'waiting_reject_many' => AdminPages::WAITING, 'waiting_revoke' => AdminPages::WAITING, 'unlink' => AdminPages::LINKS, 'address_confirm' => AdminPages::LINKS, 'orphan_remove' => AdminPages::LINKS, 'test_sign_in' => AdminPages::DIAGNOSIS, 'test_mail' => AdminPages::DIAGNOSIS, 'download_support' => AdminPages::DIAGNOSIS, 'download_audit' => AdminPages::DIAGNOSIS, 'download_handover' => AdminPages::DIAGNOSIS, 'four_eyes_decide' => AdminPages::APPROVALS, 'switch_off' => AdminPages::SWITCH_OFF, 'unlock_account' => AdminPages::SWITCH_OFF, 'dismiss_notice' => '');
     /**
      * Prevents instances; the class offers static entry points only.
      */
@@ -152,15 +152,9 @@ final class Forms
             'own_link_start' => $core->own_admin_link->start($request, self::own_account_page($tab)),
             'own_link_confirm' => $core->own_admin_link->confirm($request, self::own_account_page($tab)),
             'hardening_tick' => self::with_message($core, self::own_account_page($tab), $core->hardening->tick($request) ? null : UserMessage::SetupExpired),
-            'second_admin_choose' => self::with_message($core, self::own_account_page($tab), $core->second_admin->choose($request) ? null : UserMessage::SetupExpired),
-            'second_admin_accept' => self::with_message($core, self::own_account_page($tab), $core->second_admin->accept($request) ? null : UserMessage::SetupExpired),
-            // The card shows what happened in every case: when the notification went, that it failed, or from
-            // when it may be sent again (ANF-KERN-426 (d), criteria (6c), (6d)).
-            'second_admin_notify' => self::notify_second_admin($core, $request, self::own_account_page($tab)),
-            // Ending and giving back the office: the cards show the new state; a refusal gets the message of
-            // an expired form (ANF-KERN-426 (d), criteria (7b) to (7d)).
-            'second_admin_end' => self::with_message($core, self::own_account_page($tab), $core->second_admin->end($request) ? null : UserMessage::SetupExpired),
-            'second_admin_return' => self::with_message($core, self::own_account_page($tab), $core->second_admin->giveBack($request) ? null : UserMessage::SetupExpired),
+            // "I administer alone": the core checks the form's protection value, the right and that no further
+            // administrator is connected; a refusal gets the message of an expired form (ANF-KERN-426 (d)).
+            'administer_alone' => self::with_message($core, self::own_account_page($tab), $core->further->confirmAlone($request) ? null : UserMessage::SetupExpired),
             'emergency_relink' => null === self::redeem($core, $request, $form) ? self::with_message($core, self::own_account_page($tab), UserMessage::SetupExpired) : $core->own_admin_link->startRelink($request, self::own_account_page($tab)),
             'tenant_change' => $core->accounts->tenantChange->start($request, AdminPages::tab(AdminPages::SETTINGS, 'tenant-change')),
             'other_plugin_choose' => self::other_plugin($core, $request),
@@ -297,7 +291,7 @@ final class Forms
     private static function tab(): string
     {
         $tab = \TuurioId\WordPress\Admin\Html::requested(AdminPages::TAB_PARAMETER);
-        return in_array($tab, array('connection', 'my-account', 'sign-in', 'security', \TuurioId\WordPress\Admin\SecondAdminCard::TAB, 'tenant-change', SetupScreen::STEP_OWN_ACCOUNT, SetupScreen::STEP_SECURE_TUURIO, SetupScreen::STEP_SECURE_HERE, 'limits', 'done'), \true) ? $tab : '';
+        return in_array($tab, array('connection', 'my-account', 'sign-in', 'security', 'tenant-change', SetupScreen::STEP_OWN_ACCOUNT, SetupScreen::STEP_SECURE_TUURIO, SetupScreen::STEP_SECURE_HERE, 'limits', 'done'), \true) ? $tab : '';
     }
     /**
      * Returns the area the form's address names, for the answer of the settings of an area.
@@ -319,9 +313,6 @@ final class Forms
      */
     private static function own_account_page(string $tab): string
     {
-        if (\TuurioId\WordPress\Admin\SecondAdminCard::TAB === $tab) {
-            return AdminPages::tab(AdminPages::SETTINGS, \TuurioId\WordPress\Admin\SecondAdminCard::TAB);
-        }
         return in_array($tab, array(SetupScreen::STEP_OWN_ACCOUNT, SetupScreen::STEP_SECURE_TUURIO, SetupScreen::STEP_SECURE_HERE), \true) ? AdminPages::url(AdminPages::SETUP, $tab) : AdminPages::tab(AdminPages::SETTINGS, 'my-account');
     }
     /**
@@ -345,26 +336,6 @@ final class Forms
         }
         $args = array_filter(array(\TuurioId\WordPress\Admin\OtherPluginsScreen::PLUGIN_PARAMETER => $id, \TuurioId\WordPress\Admin\OtherPluginsScreen::REFUSED_PARAMETER => $kept ? '' : '1'), static fn(string $value): bool => '' !== $value);
         return $core->responses->redirect(AdminPages::url(AdminPages::OTHER_PLUGINS, '', $args));
-    }
-    /**
-     * Sends the notification to the chosen second administrator again and leads back to the card.
-     *
-     * Use case UC-09 (a) step 0; ANF-KERN-426 (d), criteria (6c), (6d). The card shows the outcome in
-     * every case — when the notification went, that it failed, or from when it may be sent again — so
-     * the answer carries no message of its own.
-     *
-     * @param CoreServices           $core    The core's services.
-     * @param ServerRequestInterface $request The form as sent.
-     * @param string                 $page    The page of the card.
-     *
-     * @return ResponseInterface The redirect to the page.
-     *
-     * @throws \RuntimeException If the plugin's stores fail.
-     */
-    private static function notify_second_admin(CoreServices $core, ServerRequestInterface $request, string $page): ResponseInterface
-    {
-        $core->second_admin->notifyAgain($request);
-        return $core->responses->redirect($page);
     }
     /**
      * Builds the redirect to a page, with a message or without.

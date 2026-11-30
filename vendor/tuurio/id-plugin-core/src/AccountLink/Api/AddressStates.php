@@ -232,6 +232,7 @@ final class AddressStates
     {
         $this->addressChecked($account);
         $this->store->delete(AccountKeys::PENDING_EMAIL, AccountKeys::account($account));
+        $this->store->delete(AccountKeys::REJECTED_EMAIL, AccountKeys::account($account));
         $this->clearLinkPending($account);
     }
     /**

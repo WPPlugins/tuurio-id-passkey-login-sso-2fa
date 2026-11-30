@@ -80,8 +80,9 @@ final class OtherPluginsScreen implements \TuurioId\WordPress\Admin\Screen
         $connected = SetupState::Connected === $core->setup->state();
         $found = $connected ? Detection::found() : array();
         $plugin = \TuurioId\WordPress\Admin\Html::requested_text(self::PLUGIN_PARAMETER);
-        $needs = isset(Decisions::needing($found)[$plugin]);
-        return new self($found, Decisions::held($found), $plugin, $needs ? $core->extension_notices->form($request) : null, \TuurioId\WordPress\Admin\Html::service($core), '' !== \TuurioId\WordPress\Admin\Html::requested(self::REFUSED_PARAMETER));
+        $shown = Decisions::needing($found)[$plugin] ?? null;
+        $token = null === $shown ? null : $core->extension_notices->form($request, $plugin, $shown['version'], $shown['findings']);
+        return new self($found, Decisions::held($found), $plugin, $token, \TuurioId\WordPress\Admin\Html::service($core), '' !== \TuurioId\WordPress\Admin\Html::requested(self::REFUSED_PARAMETER));
     }
     /**
      * Returns the address of the page of one plugin.
@@ -167,7 +168,7 @@ final class OtherPluginsScreen implements \TuurioId\WordPress\Admin\Screen
         if (isset($this->held[$id])) {
             return \TuurioId\WordPress\Admin\AdminTexts::other_plugins('state_' . $this->held[$id]->way, $this->service);
         }
-        return \TuurioId\WordPress\Admin\AdminTexts::other_plugins(Detection::GROUP_APPROVED === $group ? 'state_none_needed' : 'open');
+        return \TuurioId\WordPress\Admin\AdminTexts::other_plugins(Decisions::needs($id, $group) ? 'open' : 'state_none_needed');
     }
     /**
      * Writes the page of one plugin.

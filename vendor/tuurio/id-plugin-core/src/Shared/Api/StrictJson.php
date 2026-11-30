@@ -128,16 +128,22 @@ final class StrictJson
     /**
      * Encodes a record of the core's own as JSON.
      *
-     * @param array<string, mixed> $record The record.
+     * Slashes are written as they are. Characters beyond ASCII become `\u` escapes, unless
+     * `$keepCharacters` asks to write them as they are: some records were always stored in that form,
+     * and one of them is compared as text with the value written before, so its form must not change.
+     * A list becomes a JSON array.
+     *
+     * @param array<array-key, mixed> $record         The record or list.
+     * @param bool                    $keepCharacters True to write characters beyond ASCII as they are.
      *
      * @return string The JSON text.
      *
      * @throws InvalidInput If the record cannot be encoded, for example because of invalid UTF-8.
      */
-    public static function encode(array $record): string
+    public static function encode(array $record, bool $keepCharacters = \false): string
     {
         try {
-            return json_encode($record, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES);
+            return json_encode($record, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES | ($keepCharacters ? \JSON_UNESCAPED_UNICODE : 0));
         } catch (\JsonException) {
             throw new \TuurioId\Core\Shared\Api\InvalidInput('Record cannot be encoded as JSON');
         }

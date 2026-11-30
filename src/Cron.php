@@ -35,6 +35,14 @@ use TuurioId\WordPress\OtherPlugins\KnownPlugins;
  * same moment from running a task twice (ANF-KERN-136), so a run in the request and one of the
  * scheduler do no harm. The time of the last run is one option per site, like the schedule of
  * WordPress itself.
+ *
+ * The core knows the interval of this scheduler ({@see self::INTERVAL}) and keeps the last call of the
+ * scheduler itself (ANF-KERN-730). A run on time is such a call
+ * ({@see \TuurioId\Core\Binding\Api\PeriodicTasks::run()}); a run a request caught up with is not
+ * ({@see \TuurioId\Core\Binding\Api\PeriodicTasks::onRequest()}), so the core keeps reporting an
+ * overdue scheduler until the scheduler itself calls again. The option of the site stays beside it,
+ * because the binding's own parts of a run belong to one site of a network and the core's tasks to the
+ * installation.
  */
 final class Cron
 {
@@ -114,10 +122,14 @@ final class Cron
         wp_clear_scheduled_hook(self::HOOK);
     }
     /**
-     * Runs the checks in this request if they are overdue; hooked into `wp_loaded`.
+     * Runs the checks in this request if they are overdue, and hands every request to the core's
+     * request hook; hooked into `wp_loaded`.
      *
      * A site without a recorded run records the current time and waits, because its schedule was
-     * just set up; from then on the rule of {@see self::OVERDUE_INTERVALS} applies.
+     * just set up; from then on the rule of {@see self::OVERDUE_INTERVALS} applies. Independently of
+     * that, the core looks at its own tasks on every request (at most once a minute) and runs those
+     * whose interval is shorter than the scheduler's as soon as they are due, for example the
+     * two-person approval and the emergency access every 15 minutes (ANF-KERN-730).
      */
     public static function catch_up(): void
     {
@@ -134,6 +146,22 @@ final class Cron
             } finally {
                 self::$late = \false;
             }
+            return;
+        }
+        self::request_tasks();
+    }
+    /**
+     * Hands the request to the core, which runs its due tasks with a short interval (ANF-KERN-730).
+     *
+     * The core never throws here; a failure of the plugin's own services is logged with its class
+     * only and the request goes on (ANF-KERN-631).
+     */
+    private static function request_tasks(): void
+    {
+        try {
+            \TuurioId\WordPress\CoreServices::instance()->periodic_tasks->onRequest();
+        } catch (\Throwable $failure) {
+            self::failed('periodic_tasks', $failure);
         }
     }
     /**
@@ -147,7 +175,13 @@ final class Cron
     {
         update_option(self::LAST_RUN_OPTION, time(), \true);
         try {
-            \TuurioId\WordPress\CoreServices::instance()->periodic_tasks->run();
+            if (self::$late) {
+                // Caught up by a request: the core runs what is due without counting it as a call of the
+                // scheduler (ANF-KERN-730).
+                \TuurioId\WordPress\CoreServices::instance()->periodic_tasks->onRequest();
+            } else {
+                \TuurioId\WordPress\CoreServices::instance()->periodic_tasks->run();
+            }
         } catch (\Throwable $failure) {
             self::failed('periodic_tasks', $failure);
         }

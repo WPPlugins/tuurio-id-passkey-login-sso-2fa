@@ -21,6 +21,7 @@ use TuurioId\Core\AccountLink\Api\AccountLinks;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\AccountLink\Api\OwnAdminLink;
 use TuurioId\Core\Binding\Api\AccountProfile;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\AuditEntry;
 use TuurioId\Core\Binding\Api\AuditLog;
 use TuurioId\Core\Binding\Api\HostSessions;
@@ -29,6 +30,7 @@ use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -140,7 +142,8 @@ final class EmergencyRelink
         }
         try {
             $name = $this->profiles->profile($account)?->label($account->id) ?? $account->id;
-            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::EmergencyRelinkedSubject, UserMessage::EmergencyRelinkedBody, [$this->site->currentSite()->homeUrl, $name]);
+            $home = $this->site->currentSite()->homeUrl;
+            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::EmergencyRelinkedSubject, UserMessage::EmergencyRelinkedBody, [MessageValues::host($home), $name, $home, $this->administratorMail->pageAddress(AdminPage::LinkedAccounts) ?: $home, MessageValues::provider()]);
         } catch (\Throwable $failure) {
             $this->logger->error('tuurio-id.emergency-relink.mail-failed', ['error' => $failure::class]);
         }

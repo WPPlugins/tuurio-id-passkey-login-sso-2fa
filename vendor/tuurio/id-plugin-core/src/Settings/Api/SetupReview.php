@@ -120,13 +120,15 @@ final class SetupReview
     /**
      * Tells whether an extension prevents the sign-in now: the setup stops until that is resolved.
      *
+     * @param list<ReviewedExtension>|null $extensions The list being displayed, or null to read it now.
+     *
      * @return bool True while at least one does.
      *
      * @throws \RuntimeException If the binding's stores fail.
      */
-    public function prevented(): bool
+    public function prevented(?array $extensions = null): bool
     {
-        foreach ($this->review->extensions() as $extension) {
+        foreach ($extensions ?? $this->review->extensions() as $extension) {
             if ($extension->state === \TuurioId\Core\Settings\Api\ExtensionState::Prevents) {
                 return \true;
             }
@@ -136,15 +138,17 @@ final class SetupReview
     /**
      * Tells whether the setup may go on.
      *
+     * @param list<ReviewedExtension>|null $extensions The list being displayed, or null to read it now.
+     *
      * @return bool True if no extension prevents the sign-in and every extension that needs a
      *              decision is among those the administrator confirmed; also true without extensions.
      *
      * @throws \RuntimeException If the binding's stores fail.
      */
-    public function passed(): bool
+    public function passed(?array $extensions = null): bool
     {
         $open = [];
-        foreach ($this->review->extensions() as $extension) {
+        foreach ($extensions ?? $this->review->extensions() as $extension) {
             if ($extension->state === \TuurioId\Core\Settings\Api\ExtensionState::Prevents) {
                 return \false;
             }
@@ -158,13 +162,14 @@ final class SetupReview
      * Issues the protection value of the form of the check step.
      *
      * @param ServerRequestInterface $request The request of the page.
+     * @param list<ReviewedExtension> $extensions The extensions displayed on the page.
      *
      * @return FormToken The value for the hidden field {@see FormTokens::FIELD} and the cookie that binds
      *                   it to the browser.
      */
-    public function form(ServerRequestInterface $request): FormToken
+    public function form(ServerRequestInterface $request, array $extensions): FormToken
     {
-        return $this->formTokens->issue($request, self::PURPOSE, self::PURPOSE, self::FORM_SECONDS);
+        return $this->formTokens->issue($request, self::PURPOSE, self::snapshot($extensions), self::FORM_SECONDS);
     }
     /**
      * Takes what the administrator chose in the check step.
@@ -190,12 +195,17 @@ final class SetupReview
         } catch (InvalidInput $invalid) {
             return $this->refused($invalid->getMessage(), null);
         }
-        if ($this->formTokens->redeem($request, self::PURPOSE, $fields[FormTokens::FIELD] ?? '') === null) {
+        $shown = $this->formTokens->redeem($request, self::PURPOSE, $fields[FormTokens::FIELD] ?? '');
+        if ($shown === null) {
             return $this->refused('protection value missing, used, expired or from another browser', null);
         }
         $current = $this->sessions->current();
         if ($current === null || !$this->accounts->status($current->account)->administersInstallation()) {
             return $this->refused('acting account is no administrator of the installation', $current?->account);
+        }
+        $extensions = $this->review->extensions();
+        if (!hash_equals($shown, self::snapshot($extensions))) {
+            return $this->refused('the extensions changed since the form was shown', $current->account);
         }
         $choice = $fields[self::CHOICE_FIELD] ?? '';
         if ($choice === self::CANCEL) {
@@ -210,7 +220,7 @@ final class SetupReview
             return $this->refused('the warning was not confirmed', $current->account);
         }
         $open = [];
-        foreach ($this->review->extensions() as $extension) {
+        foreach ($extensions as $extension) {
             if ($extension->state === \TuurioId\Core\Settings\Api\ExtensionState::Prevents) {
                 return $this->refused('an extension prevents the sign-in', $current->account);
             }
@@ -222,6 +232,20 @@ final class SetupReview
         $this->durable->put(self::COLLECTION, self::KEY, json_encode($open, \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE), null);
         $this->logger->notice('tuurio-id.setup.review-confirmed', ['extensions' => implode(',', $open), 'account' => $current->account->id, 'pool' => $current->account->pool]);
         return self::CONFIRM;
+    }
+    /**
+     * Identifies the active extensions and their decision states independently of display order.
+     *
+     * @param list<ReviewedExtension> $extensions The extensions in this review.
+     */
+    private static function snapshot(array $extensions): string
+    {
+        $states = [];
+        foreach ($extensions as $extension) {
+            $states[$extension->id] = $extension->state->value;
+        }
+        ksort($states, \SORT_STRING);
+        return hash('sha256', json_encode($states, \JSON_THROW_ON_ERROR));
     }
     /**
      * Reads the extensions the administrator confirmed.

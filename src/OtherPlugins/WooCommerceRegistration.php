@@ -106,12 +106,12 @@ final class WooCommerceRegistration
     {
         return array(
             'R1: ' . __('On/off: WooCommerce options woocommerce_enable_myaccount_registration, woocommerce_enable_signup_and_login_from_checkout, woocommerce_enable_delayed_account_creation (includes/class-wc-checkout.php:238).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R2: ' . __('Role: customer (includes/wc-user-functions.php:147); Dokan lets the person choose customer or seller (includes/Registration.php:145-285).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R3: ' . __('Marking beside the role: none of WooCommerce; Dokan stores the shop data in the user meta (includes/Registration.php).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R2: ' . __('Role: customer (includes/wc-user-functions.php:147); Dokan lets the person choose customer or vendor (includes/Registration.php:145-285).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R3: ' . __('Additional markers on the account: WooCommerce: none; Dokan stores the shop data in the user meta (includes/Registration.php).', 'tuurio-id-passkey-login-sso-2fa'),
             'R4: ' . __('Required fields: address, user name unless generated; Dokan: names, phone number, shop name and address of the shop (templates/account/vendor-registration.php:18-68).', 'tuurio-id-passkey-login-sso-2fa'),
             'R5: ' . __('Consents: privacy text and terms of WooCommerce at the checkout; Dokan: terms of the vendor (templates/account/vendor-registration.php:100-110).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R6: ' . __('Check and approval: none of WooCommerce; Dokan: new vendors sell at once, or only after an approval where Dokan is set so (option new_seller_enable_selling, default "automatically"; includes/functions.php:1495-1516).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R7: ' . __('Messages: customer_new_account of WooCommerce, off for the way through Tuurio (includes/emails/class-wc-email.php:869).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R6: ' . __('Check and approval: WooCommerce: none; Dokan: new vendors sell at once, or only after approval if Dokan is set that way (option new_seller_enable_selling, default "automatically"; includes/functions.php:1495-1516).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R7: ' . __('Messages: customer_new_account of WooCommerce, not sent when the person registers through Tuurio (includes/emails/class-wc-email.php:869).', 'tuurio-id-passkey-login-sso-2fa'),
             'R8: ' . __('Afterwards: redirect woocommerce_registration_redirect (includes/class-wc-form-handler.php:1398); Dokan: setup wizard of the vendor (includes/Vendor/SetupWizard.php:26).', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: %s: The address of the other plugin's settings. */
             sprintf(__('Settings of the plugin: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('admin.php?page=wc-settings&tab=account')),
@@ -148,7 +148,7 @@ final class WooCommerceRegistration
      */
     public static function begun(): ?RegistrationBegun
     {
-        return self::woocommerce_active() && !self::suspended() ? KeptSignIn::for_entry(EntryPointList::WOOCOMMERCE) : null;
+        return self::woocommerce_active() && !self::suspended() ? KeptSignIn::for_entry(\TuurioId\WordPress\OtherPlugins\Families::WOOCOMMERCE_ENTRY) : null;
     }
     /**
      * Tells whether the request sends a registration form of WooCommerce, as opposed to an account created
@@ -272,13 +272,13 @@ final class WooCommerceRegistration
         $core = CoreServices::instance();
         if (FormRegistrationLink::LINKED === $outcome) {
             /* translators: %s: The name of the sign-in service, for example Tuurio. */
-            return esc_html(sprintf(__('Your account was created and connected to %s.', 'tuurio-id-passkey-login-sso-2fa'), FormMarkup::service($core)));
+            return esc_html(sprintf(__('Your account was created and connected with %s.', 'tuurio-id-passkey-login-sso-2fa'), FormMarkup::service($core)));
         }
         if (FormRegistrationLink::PENDING === $outcome) {
             return esc_html(Markup::text(UserMessage::AccessUnderReview, Router::service_name($core)));
         }
         /* translators: %s: The label of the sign-in button, for example "Sign in with Tuurio". */
-        return esc_html(sprintf(__('Your account was created. Please sign in with “%s”.', 'tuurio-id-passkey-login-sso-2fa'), LoginPage::sign_in_label($core)));
+        return esc_html(sprintf(__('Your account was created. Please sign in with "%s".', 'tuurio-id-passkey-login-sso-2fa'), LoginPage::sign_in_label($core)));
     }
     /**
      * Fills in the address of the kept sign-in at the classic checkout; hooked into
@@ -380,14 +380,14 @@ final class WooCommerceRegistration
             return $content;
         }
         $core = CoreServices::instance();
-        return LoginPage::active($core) ? LoginPage::checkout_register_markup($core) . $content : $content;
+        return LoginPage::active($core) ? \TuurioId\WordPress\OtherPlugins\WooCommerceForms::checkout_register_markup($core) . $content : $content;
     }
     /**
      * Turns the first registration form the pattern finds into the form of variant F (ANF-WP-511,
      * ANF-WP-502 (d)), the same way as every family ({@see FormMarkup::transform()}).
      *
      * With the own password sign-in off the form's own button goes, since the server refuses that way
-     * ({@see \TuurioId\WordPress\PasswordGuard::woocommerce_registration_errors()}).
+     * ({@see \TuurioId\WordPress\OtherPlugins\WooCommerceGuard::woocommerce_registration_errors()}).
      *
      * @param CoreServices $core    The core's services.
      * @param string       $html    The output with the form.
@@ -398,7 +398,7 @@ final class WooCommerceRegistration
     public static function form(CoreServices $core, string $html, string $pattern): string
     {
         $begun = self::begun();
-        return (string) preg_replace_callback($pattern, static fn(array $found): string => FormMarkup::transform($core, $found[0], $begun, EntryPointList::WOOCOMMERCE, 'email', self::OWN_BUTTONS, 'woocommerce-button button wp-element-button'), $html, 1);
+        return (string) preg_replace_callback($pattern, static fn(array $found): string => FormMarkup::transform($core, $found[0], $begun, \TuurioId\WordPress\OtherPlugins\Families::WOOCOMMERCE_ENTRY, 'email', self::OWN_BUTTONS, 'woocommerce-button button wp-element-button'), $html, 1);
     }
     /**
      * Returns the note about the kept sign-in above the checkout and the order confirmation.

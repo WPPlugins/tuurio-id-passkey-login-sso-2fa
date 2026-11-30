@@ -31,6 +31,7 @@ use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\AccountLink\Api\TenantChangePage;
 use TuurioId\Core\AccountLink\Api\TenantDomainChange;
 use TuurioId\Core\Protection\Api\FormToken;
+use TuurioId\Core\Protection\Api\FourEyesPage;
 use TuurioId\Core\Settings\Api\Connection;
 use TuurioId\Core\Settings\Api\SettingsEditor;
 use TuurioId\Core\Settings\Api\SettingsForm;
@@ -41,7 +42,6 @@ use TuurioId\WordPress\Admin\AdminTexts;
 use TuurioId\WordPress\Admin\Forms;
 use TuurioId\WordPress\Admin\Html;
 use TuurioId\WordPress\Admin\OwnAccountCard;
-use TuurioId\WordPress\Admin\SecondAdminCard;
 use TuurioId\WordPress\Admin\Screen;
 use TuurioId\WordPress\Admin\SettingsFormCard;
 use TuurioId\WordPress\OtherPlugins\Decisions;
@@ -49,9 +49,10 @@ use TuurioId\WordPress\OtherPlugins\Decisions;
  * Shows one tab of the settings of a connected website; before the connection it leads to the setup.
  *
  * Each tab asks the core for its part: the connection and its addresses, the own account
- * ({@see OwnAccountCard}), the second administrator on a tab of its own ({@see SecondAdminCard},
- * ANF-KERN-426 (d) criterion (7)), the form of an area or of the installation ({@see SettingsFormCard}), the
- * change of the tenant domain. The tab "Sign-in on the website" holds the settings of one area: on a
+ * ({@see OwnAccountCard}), the form of an area or of the installation ({@see SettingsFormCard}), the
+ * change of the tenant domain. The tab "Security rules" says at the switch of the four-eyes approval
+ * what it does and who can approve (ANF-KERN-423), and warns after it switched itself off
+ * (ANF-KERN-425). The tab "Sign-in on the website" holds the settings of one area: on a
  * single site the site, in a network each site, chosen on the page. Only the core decides and writes.
  */
 final class SettingsScreen implements Screen
@@ -60,7 +61,7 @@ final class SettingsScreen implements Screen
     /**
      * The tabs in their order.
      */
-    public const TABS = array('sign-in', 'security', 'my-account', SecondAdminCard::TAB, 'connection', 'tenant-change');
+    public const TABS = array('sign-in', 'security', 'my-account', 'connection', 'tenant-change');
     /**
      * Query parameter that names the area of the tab "Sign-in on the website".
      */
@@ -91,9 +92,9 @@ final class SettingsScreen implements Screen
      * @param UserMessage|null      $notice     The notice of the four-eyes approval, on the tab "Security rules".
      * @param UserMessage|null      $message    The message of the previous form.
      * @param int                   $open_plugins How many other plugins need a decision, on the tab "Sign-in on the website".
-     * @param SecondAdminCard|null  $second     The card of the second administrator, on its tab.
+     * @param FourEyesPage|null     $four_eyes  What the page says at the switch of the four-eyes approval, on the tab "Security rules".
      */
-    private function __construct(private readonly string $tab, private readonly Connection $connection, private readonly TuurioAddresses $addresses, private readonly string $service, private readonly ?string $tenant_admin, private readonly ?SettingsForm $form, private readonly ?OwnAccountCard $own, private readonly ?TenantChangePage $change, private readonly ?FormToken $export, private readonly ?UserMessage $notice, private readonly ?UserMessage $message, private readonly int $open_plugins = 0, private readonly ?SecondAdminCard $second = null)
+    private function __construct(private readonly string $tab, private readonly Connection $connection, private readonly TuurioAddresses $addresses, private readonly string $service, private readonly ?string $tenant_admin, private readonly ?SettingsForm $form, private readonly ?OwnAccountCard $own, private readonly ?TenantChangePage $change, private readonly ?FormToken $export, private readonly ?UserMessage $notice, private readonly ?UserMessage $message, private readonly int $open_plugins = 0, private readonly ?FourEyesPage $four_eyes = null)
     {
     }
     /**
@@ -152,7 +153,7 @@ final class SettingsScreen implements Screen
         $export = null;
         $notice = null;
         $plugins = 0;
-        $second = null;
+        $eyes = null;
         switch ($tab) {
             case 'connection':
                 $export = Forms::issue($core, $request, 'settings_export');
@@ -161,21 +162,21 @@ final class SettingsScreen implements Screen
             case 'my-account':
                 $own = OwnAccountCard::prepare($core, $request);
                 break;
-            case SecondAdminCard::TAB:
-                $second = SecondAdminCard::prepare($core, $request);
-                break;
             case 'sign-in':
                 $form = $core->settings_editor->page($request, '' === $area ? self::first_area($core) : $area);
                 $plugins = count(Decisions::open());
                 break;
             case 'security':
-                $form = $core->settings_editor->page($request);
-                $notice = $core->four_eyes->notice();
+                // Reading this page is one of the moments the core checks whether the approval still works;
+                // it comes first, so that the form shows the setting as it is afterwards (ANF-KERN-425).
+                $eyes = $core->four_eyes->page($request);
+                $notice = $eyes->notice;
+                $form = $core->settings_editor->page(Html::same_browser($request, $eyes->setCookies()));
                 break;
             default:
                 $change = $core->accounts->tenantChange->page($request);
         }
-        return new self($tab, $connection, $core->setup->addresses(), $service, null !== $tenant_admin && str_starts_with($tenant_admin, 'https://') ? $tenant_admin : null, $form, $own, $change, $export, $notice, $message, $plugins, $second);
+        return new self($tab, $connection, $core->setup->addresses(), $service, null !== $tenant_admin && str_starts_with($tenant_admin, 'https://') ? $tenant_admin : null, $form, $own, $change, $export, $notice, $message, $plugins, $eyes);
     }
     /**
      * {@inheritDoc}
@@ -186,7 +187,7 @@ final class SettingsScreen implements Screen
      */
     public function set_cookies(): array
     {
-        return Html::cookies(null === $this->form ? array() : $this->form->setCookies(), null === $this->own ? array() : $this->own->set_cookies(), null === $this->second ? array() : $this->second->set_cookies(), null === $this->change ? array() : $this->change->setCookies(), null === $this->export ? array() : array($this->export->bindingCookie));
+        return Html::cookies(null === $this->form ? array() : $this->form->setCookies(), null === $this->own ? array() : $this->own->set_cookies(), null === $this->four_eyes ? array() : $this->four_eyes->setCookies(), null === $this->change ? array() : $this->change->setCookies(), null === $this->export ? array() : array($this->export->bindingCookie));
     }
     /**
      * Writes the page.
@@ -196,7 +197,7 @@ final class SettingsScreen implements Screen
         echo '<div class="wrap tuurio-id-settings">';
         Html::head(\TuurioId\WordPress\Wording::text(UserMessage::SettingsTitle));
         // The connection stands last: after the setup it is rarely needed.
-        $tabs = array('sign-in' => array(AdminTexts::tab_sign_in(), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'sign-in')), 'security' => array(AdminTexts::tab_security(), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'security')), 'my-account' => array(\TuurioId\WordPress\Texts::text(UserMessage::SettingsTabMyAccount), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account')), SecondAdminCard::TAB => array(AdminTexts::second_admin('tab'), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, SecondAdminCard::TAB)), 'connection' => array(\TuurioId\WordPress\Texts::text(UserMessage::SettingsTabConnection), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'connection')));
+        $tabs = array('sign-in' => array(AdminTexts::tab_sign_in(), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'sign-in')), 'security' => array(AdminTexts::tab_security(), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'security')), 'my-account' => array(\TuurioId\WordPress\Texts::text(UserMessage::SettingsTabMyAccount), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account')), 'connection' => array(\TuurioId\WordPress\Texts::text(UserMessage::SettingsTabConnection), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'connection')));
         if ('tenant-change' === $this->tab) {
             $tabs['tenant-change'] = array(AdminTexts::tab_tenant_change(), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'tenant-change'));
         }
@@ -207,7 +208,6 @@ final class SettingsScreen implements Screen
         match ($this->tab) {
             'connection' => $this->connection(),
             'my-account' => null === $this->own ? null : $this->own->render($this->service, array(\TuurioId\WordPress\AdminPages::TAB_PARAMETER => 'my-account'), $this->message),
-            SecondAdminCard::TAB => null === $this->second ? null : $this->second->render($this->service, array(\TuurioId\WordPress\AdminPages::TAB_PARAMETER => SecondAdminCard::TAB)),
             'sign-in' => $this->sign_in(),
             'security' => $this->security(),
             default => $this->tenant_change(),
@@ -327,6 +327,30 @@ final class SettingsScreen implements Screen
             Html::notice('info', Html::say(UserMessage::SettingFourEyesSuggested, $this->service));
         }
         SettingsFormCard::render($form, $this->service, array(\TuurioId\WordPress\AdminPages::TAB_PARAMETER => 'security'));
+        $this->four_eyes_facts();
+    }
+    /**
+     * Writes what the four-eyes approval does, below the form with its switch: which operations wait,
+     * which accounts can approve a request of the current account, that the first decision counts, that
+     * the approval switches itself off, and what it means with exactly two accounts (ANF-KERN-423).
+     */
+    private function four_eyes_facts(): void
+    {
+        $page = $this->four_eyes;
+        if (null === $page || array() === $page->facts) {
+            return;
+        }
+        $names = array();
+        foreach ($page->approvers as $approver) {
+            $user = \TuurioId\WordPress\Accounts::user($approver);
+            $names[] = null === $user ? AdminTexts::account_gone() : \TuurioId\WordPress\Accounts::name($user);
+        }
+        echo '<div class="tuurio-id-four-eyes-facts"><h3>' . esc_html(AdminTexts::four_eyes_facts_heading()) . '</h3><ul>';
+        foreach ($page->facts as $fact) {
+            $values = UserMessage::FourEyesFactApprovers === $fact ? array(number_format_i18n(count($names)), implode(', ', $names)) : array();
+            echo '<li>' . esc_html(Html::say($fact, $this->service, $values)) . '</li>';
+        }
+        echo '</ul></div>';
     }
     /**
      * Writes the change of the tenant domain: the warning about passkeys first, then the form whose

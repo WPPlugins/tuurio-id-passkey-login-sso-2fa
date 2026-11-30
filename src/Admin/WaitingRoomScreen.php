@@ -166,8 +166,8 @@ final class WaitingRoomScreen implements \TuurioId\WordPress\Admin\Screen
         echo '<p>' . esc_html(Texts::text($item->reason->message())) . '</p>';
         // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- A property of the core, named in the core's style.
         if (null !== $item->pendingUntil) {
-            // The decision about this entry was handed to a second administrator or to a confirmation link
-            // (UC-25 steps 3 and F6): it is shown as waiting, so nobody asks for it again.
+            // The decision about this entry was handed to another administrator for approval (UC-25 step
+            // 3): it is shown as waiting, so nobody asks for it again.
             // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- See above.
             \TuurioId\WordPress\Admin\Html::notice('info', \TuurioId\WordPress\Admin\AdminTexts::decision_pending(\TuurioId\WordPress\Admin\Html::utc($item->pendingUntil)));
         }

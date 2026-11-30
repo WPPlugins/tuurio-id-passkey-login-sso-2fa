@@ -16,6 +16,7 @@ declare (strict_types=1);
 namespace TuurioId\Core\AccountLink\Internal;
 
 use TuurioId\Core\AccountLink\Api\AddressStates;
+use TuurioId\Core\Binding\Api\HostAccountSessions;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkRecord;
 use TuurioId\Core\Binding\Api\LinkStore;
@@ -24,6 +25,7 @@ use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Session\Api\AccountSessionEnd;
 use TuurioId\Core\Shared\Api\AccountRef;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -55,8 +57,11 @@ final class UnlinkEffects
      * @param SiteContext   $site     The website.
      * @param AuditTrail    $audit    The log of events.
      * @param ShortLivedStore $shortLived Holds the lock per account.
+     * @param HostAccountSessions|null $accountSessions Ends every session of an account, also the ones
+     *                                    of the website's own sign-in (ANF-KERN-729); null for a
+     *                                    binding that does not offer it yet.
      */
-    public function __construct(private readonly LinkStore $store, private readonly HostSessions $sessions, private readonly AddressStates $states, private readonly Mailer $mailer, private readonly SiteContext $site, private readonly \TuurioId\Core\AccountLink\Internal\AuditTrail $audit, private readonly ShortLivedStore $shortLived)
+    public function __construct(private readonly LinkStore $store, private readonly HostSessions $sessions, private readonly AddressStates $states, private readonly Mailer $mailer, private readonly SiteContext $site, private readonly \TuurioId\Core\AccountLink\Internal\AuditTrail $audit, private readonly ShortLivedStore $shortLived, private readonly ?HostAccountSessions $accountSessions = null, private readonly ?\TuurioId\Core\AccountLink\Internal\SoleAdministratorNotice $sole = null)
     {
     }
     /**
@@ -138,6 +143,9 @@ final class UnlinkEffects
     {
         $link = $this->store->findLink($account);
         $takenOver = $link === null ? null : \TuurioId\Core\AccountLink\Internal\LinkDetails::decode($link->details)->takenOver;
+        // Asked while the link still exists: afterwards nothing tells that the account counted
+        // (ANF-KERN-123).
+        $remaining = $this->sole?->remainingWithout($account);
         $wasUnverified = $this->states->isUnverified($account);
         $this->states->markUnverified($account, $takenOver);
         if (!$this->store->removeLink($account, $tuurioAccount)) {
@@ -145,7 +153,7 @@ final class UnlinkEffects
             return \false;
         }
         try {
-            AccountSessionEnd::endAll($this->sessions, $account);
+            AccountSessionEnd::endEvery($this->sessions, $this->accountSessions, $account);
         } catch (\RuntimeException $failure) {
             $restored = $this->restore($account, $tuurioAccount, $link);
             if ($restored) {
@@ -156,12 +164,16 @@ final class UnlinkEffects
         }
         $this->audit->record('tuurio-id.link.removed', $actor, $account, $tuurioAccount, $details);
         try {
-            $sent = $this->mailer->sendToAccount($account, UserMessage::UnlinkNoticeSubject, UserMessage::UnlinkNoticeBody, [$this->site->currentSite()->homeUrl, $tuurioAccount->issuer->value]);
+            $home = $this->site->currentSite()->homeUrl;
+            $sent = $this->mailer->sendToAccount($account, UserMessage::UnlinkNoticeSubject, UserMessage::UnlinkNoticeBody, [MessageValues::host($home), $home, $tuurioAccount->issuer->value]);
         } catch (\Throwable) {
             $sent = \false;
         }
         if (!$sent) {
             $this->audit->record('tuurio-id.link.unlink-notice-failed', $actor, $account, $tuurioAccount);
+        }
+        if ($remaining !== null) {
+            $this->sole->tell($account, $remaining, $actor, \TuurioId\Core\AccountLink\Internal\SoleAdministratorNotice::CAUSE_UNLINKED);
         }
         return \true;
     }

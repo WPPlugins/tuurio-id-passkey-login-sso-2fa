@@ -18,7 +18,6 @@ namespace TuurioId\WordPress;
 defined('ABSPATH') || exit;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\WordPress\Checks\CallbackOwners;
-use TuurioId\WordPress\OtherPlugins\KnownPlugins;
 /**
  * Checks the result of the request, not the way that led to it: which account WordPress and every
  * other plugin determined, and which session the request has.
@@ -344,15 +343,14 @@ final class SessionsPast
     /**
      * Returns the plugin that hangs on `determine_current_user`, if it is exactly one.
      *
-     * The plugins of the supported system itself ({@see KnownPlugins::SUPPORTED_SYSTEM_FOLDERS}) do not
-     * count: their ways are closed for these accounts elsewhere ({@see PasswordGuard}).
+     * Every plugin counts, also one whose ways this plugin closes for these accounts elsewhere: no
+     * plugin is left out of the detection (ANF-WP-215).
      *
      * @return string The plugin's folder, or an empty string if none or several hang there.
      */
     private static function only_plugin_that_determines(): string
     {
         $owners = array_keys((new CallbackOwners(WP_PLUGIN_DIR, WPMU_PLUGIN_DIR))->on(array('determine_current_user')));
-        $owners = array_values(array_diff($owners, KnownPlugins::SUPPORTED_SYSTEM_FOLDERS));
         return 1 === count($owners) ? $owners[0] : '';
     }
 }

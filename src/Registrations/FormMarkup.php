@@ -143,6 +143,6 @@ final class FormMarkup
     public static function tuurio_note(CoreServices $core): string
     {
         /* translators: %s: The name of the sign-in service, for example Tuurio. */
-        return sprintf(__('You sign in with %s; this website needs no password of yours.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core));
+        return sprintf(__('You sign in with %s; you need no password for this website.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core));
     }
 }

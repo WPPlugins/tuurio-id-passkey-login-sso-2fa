@@ -68,11 +68,12 @@ final class SetupReviewCard
         if (null === $state || SetupState::Connected === $state) {
             return null;
         }
-        $prevented = $core->setup_review->prevented();
-        if (!$prevented && (SetupState::ConsentMissing !== $state || $core->setup_review->passed())) {
+        $extensions = $core->setup_review->extensions();
+        $prevented = $core->setup_review->prevented($extensions);
+        if (!$prevented && (SetupState::ConsentMissing !== $state || $core->setup_review->passed($extensions))) {
             return null;
         }
-        return new self($core->setup_review->extensions(), Review::sentences(), $prevented, $prevented ? null : $core->setup_review->form($request), \TuurioId\WordPress\Admin\Html::service($core));
+        return new self($extensions, Review::sentences(), $prevented, $prevented ? null : $core->setup_review->form($request, $extensions), \TuurioId\WordPress\Admin\Html::service($core));
     }
     /**
      * Returns the cookie of the protection value.

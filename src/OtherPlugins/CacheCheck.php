@@ -11,13 +11,12 @@
  * @license GPL-2.0-or-later
  */
 declare (strict_types=1);
-namespace TuurioId\WordPress\Checks;
+namespace TuurioId\WordPress\OtherPlugins;
 
 defined('ABSPATH') || exit;
 use TuurioId\Core\Diagnostics\Api\DiagnosisStatus;
 use TuurioId\Core\Diagnostics\Api\HostCheckOutcome;
 use TuurioId\Core\Diagnostics\Api\HostDiagnosisCheck;
-use TuurioId\WordPress\OtherPlugins\KnownPlugins;
 /**
  * Recognises Automatic Platform Optimization of Cloudflare by the setting of the Cloudflare plugin
  * ({@see KnownPlugins::flags()}).
@@ -53,7 +52,7 @@ final class CacheCheck implements HostDiagnosisCheck
      */
     public function run(): HostCheckOutcome
     {
-        $by_setting = isset(KnownPlugins::active()['cloudflare']) && in_array(KnownPlugins::IGNORES_CACHE_CONTROL, KnownPlugins::flags('cloudflare'), \true);
+        $by_setting = isset(\TuurioId\WordPress\OtherPlugins\KnownPlugins::active()['cloudflare']) && in_array(\TuurioId\WordPress\OtherPlugins\KnownPlugins::IGNORES_CACHE_CONTROL, \TuurioId\WordPress\OtherPlugins\KnownPlugins::flags('cloudflare'), \true);
         if (!$by_setting) {
             return new HostCheckOutcome(DiagnosisStatus::Ok, 'cache_none_recognised');
         }

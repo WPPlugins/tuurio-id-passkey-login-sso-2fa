@@ -15,8 +15,8 @@ declare (strict_types=1);
 namespace TuurioId\WordPress;
 
 defined('ABSPATH') || exit;
+use TuurioId\WordPress\OtherPlugins\EntryTexts;
 use TuurioId\WordPress\OtherPlugins\KnownPlugins;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 /**
  * Turns the keys of the WordPress checks of the diagnosis into the texts of the current language.
  *
@@ -41,7 +41,7 @@ final class HostDiagnosisTexts
     /**
      * The key of the next step of each key whose state asks for one.
      */
-    public const NEXT_STEPS = array('plugins_found' => 'next_plugins_found', 'plugin_hooked_unknown' => 'next_plugin_hooked_unknown', 'sign_in_way_past' => 'next_sign_in_way_past', 'own_login_form' => 'next_own_login_form', 'foreign_sign_in_conflict' => 'next_foreign_sign_in_conflict', 'second_step' => 'next_second_step', 'second_step_not_asked' => 'next_second_step_not_asked', 'second_step_lock' => 'next_second_step_lock', 'security_headers_overwritten' => 'next_security_headers_overwritten', 'cache_ignores_cache_control' => 'next_cache_ignores_cache_control', 'password_lock_missing' => 'next_password_lock_missing', 'password_lock_overridden' => 'next_password_lock_overridden', 'password_lock_overridden_by' => 'next_password_lock_overridden', 'sessions_past_session' => 'next_sessions_past', 'sessions_past_session_by' => 'next_sessions_past', 'sessions_past_request' => 'next_sessions_past', 'sessions_past_request_by' => 'next_sessions_past', 'sessions_past_session_all' => 'next_sessions_past_all', 'sessions_past_session_by_all' => 'next_sessions_past_all', 'sessions_past_request_all' => 'next_sessions_past_all', 'sessions_past_request_by_all' => 'next_sessions_past_all', 'https_address_missing' => 'next_https_address_missing', 'https_admin_not_forced' => 'next_https_admin_not_forced', 'hsts_missing' => 'next_hsts_missing', 'hsts_not_checked' => 'next_hsts_not_checked', 'hsts_probe_failed' => 'next_hsts_not_checked', 'proxy_not_entered' => 'next_proxy_not_entered', 'certificate_check_hooked' => 'next_certificate_check', 'certificate_check_turned_off' => 'next_certificate_check', 'curl_missing' => 'next_curl_missing', 'periodic_checks_ok' => 'next_periodic_checks_server_cron', 'periodic_checks_not_scheduled' => 'next_periodic_checks_not_scheduled', 'periodic_checks_overdue' => 'next_periodic_checks_overdue', 'periodic_checks_overdue_cron_disabled' => 'next_periodic_checks_overdue', 'version_out_of_range' => 'next_version_out_of_range', 'version_without_security_updates' => 'next_version_out_of_range', 'woocommerce_templates_without_hooks' => 'next_woocommerce_templates_without_hooks', 'registration_not_taken_over' => 'next_registration_not_taken_over', 'registration_marks' => 'next_registration_marks', 'shop_entry_waiting_room' => 'next_shop_entry_waiting_room', 'shop_self_registration' => 'next_shop_self_registration');
+    public const NEXT_STEPS = array('plugins_found' => 'next_plugins_found', 'plugin_hooked_unknown' => 'next_plugin_hooked_unknown', 'sign_in_way_past' => 'next_sign_in_way_past', 'own_login_form' => 'next_own_login_form', 'foreign_sign_in_conflict' => 'next_foreign_sign_in_conflict', 'second_step' => 'next_second_step', 'second_step_not_asked' => 'next_second_step_not_asked', 'second_step_lock' => 'next_second_step_lock', 'security_headers_overwritten' => 'next_security_headers_overwritten', 'cache_ignores_cache_control' => 'next_cache_ignores_cache_control', 'password_lock_missing' => 'next_password_lock_missing', 'password_lock_overridden' => 'next_password_lock_overridden', 'password_lock_overridden_by' => 'next_password_lock_overridden', 'sessions_past_session' => 'next_sessions_past', 'sessions_past_session_by' => 'next_sessions_past', 'sessions_past_request' => 'next_sessions_past', 'sessions_past_request_by' => 'next_sessions_past', 'sessions_past_session_all' => 'next_sessions_past_all', 'sessions_past_session_by_all' => 'next_sessions_past_all', 'sessions_past_request_all' => 'next_sessions_past_all', 'sessions_past_request_by_all' => 'next_sessions_past_all', 'https_address_missing' => 'next_https_address_missing', 'https_admin_not_forced' => 'next_https_admin_not_forced', 'hsts_missing' => 'next_hsts_missing', 'hsts_not_checked' => 'next_hsts_not_checked', 'hsts_probe_failed' => 'next_hsts_not_checked', 'proxy_not_entered' => 'next_proxy_not_entered', 'certificate_check_hooked' => 'next_certificate_check', 'certificate_check_turned_off' => 'next_certificate_check', 'curl_missing' => 'next_curl_missing', 'periodic_checks_ok' => 'next_periodic_checks_server_cron', 'periodic_checks_not_scheduled' => 'next_periodic_checks_not_scheduled', 'periodic_checks_overdue' => 'next_periodic_checks_overdue', 'periodic_checks_overdue_cron_disabled' => 'next_periodic_checks_overdue', 'version_out_of_range' => 'next_version_out_of_range', 'version_without_security_updates' => 'next_version_out_of_range', 'registration_not_taken_over' => 'next_registration_not_taken_over', 'registration_marks' => 'next_registration_marks', 'shop_entry_waiting_room' => 'next_shop_entry_waiting_room', 'shop_self_registration' => 'next_shop_self_registration');
     /**
      * Keys whose values name several plugins: the number of values of the sentence itself, then the
      * number of values per plugin.
@@ -115,7 +115,8 @@ final class HostDiagnosisTexts
     private static function with_next_step(string $key, array $values): string
     {
         $text = self::text($key, $values);
-        return isset(self::NEXT_STEPS[$key]) ? $text . ' ' . self::text(self::NEXT_STEPS[$key], $values) : $text;
+        $next = self::NEXT_STEPS[$key] ?? EntryTexts::NEXT_STEPS[$key] ?? null;
+        return null === $next ? $text : $text . ' ' . self::text($next, $values);
     }
     /**
      * Returns the text of a key with its placeholders filled.
@@ -129,7 +130,7 @@ final class HostDiagnosisTexts
      */
     public static function text(string $key, array $values = array()): string
     {
-        $template = self::template($key);
+        $template = self::template($key, self::count($values));
         if (null === $template) {
             return $key;
         }
@@ -156,48 +157,59 @@ final class HostDiagnosisTexts
         return null !== self::template($key);
     }
     /**
+     * Returns the number a text with a singular and a plural form is chosen by.
+     *
+     * The texts that carry a number have it as their first value, written as digits by the check
+     * ({@see \TuurioId\WordPress\Checks\PluginsCheck}, {@see \TuurioId\WordPress\Checks\PeriodicChecksCheck}).
+     * A first value that is no number chooses the plural, the form the texts had before.
+     *
+     * @param string[] $values The values of the result, in their order.
+     *
+     * @phpstan-param list<string> $values
+     *
+     * @return int The number.
+     */
+    private static function count(array $values): int
+    {
+        $first = $values[0] ?? '';
+        return '' !== $first && ctype_digit($first) ? (int) $first : 2;
+    }
+    /**
      * Returns the translated text of a key with its placeholders unfilled.
      *
-     * @param string $key The key.
+     * @param string $key   The key.
+     * @param int    $count The number that chooses the singular or the plural of a text that has both.
      *
      * @return string|null The translated text with its placeholders, or null for an unknown key.
      */
-    private static function template(string $key): ?string
+    private static function template(string $key, int $count = 2): ?string
     {
-        if (str_starts_with($key, 'plugin.') || str_starts_with($key, 'plugin_next.')) {
-            return self::plugin_template($key);
+        $entry = EntryTexts::template($key);
+        if (null !== $entry || str_starts_with($key, 'plugin.') || str_starts_with($key, 'plugin_next.')) {
+            return $entry;
         }
         switch ($key) {
             case 'registration_taken_over_family':
                 /* translators: 1: Name of a plugin, 2: What its entry point does with new accounts, for example "Admit at once", 3: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s: registration taken over. “Continue with %3$s” stands in its form, and the accounts from it are connected. New accounts: %2$s (settings, tab “Sign-in on the website”).', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s: registration integrated. "Continue with %3$s" appears in its form, and the accounts from it are connected. New accounts: %2$s (Settings → Sign-in on the website).', 'tuurio-id-passkey-login-sso-2fa');
             case 'registrations_taken_over':
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('The registrations of %1$s are taken over: “Continue with %2$s” stands in their forms, and the accounts from them are connected. No other plugin has a registration of its own.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('The registrations of %1$s are integrated: "Continue with %2$s" appears in their forms, and the accounts from them are connected. No other plugin has a registration of its own.', 'tuurio-id-passkey-login-sso-2fa');
             case 'registration_not_taken_over':
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s has a registration of its own that is not taken over (hooks: %2$s; accounts created past this plugin: %3$s). Accounts from it are not connected with %4$s; the lock on the server applies to them as to every account without a connection.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s has a registration of its own that is not integrated (hooks: %2$s; accounts created without this plugin: %3$s). Accounts from it are not connected with %4$s; they are treated like every other account that is not connected.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_registration_not_taken_over':
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('If visitors are not meant to register through this plugin, switch its registration off; otherwise its new accounts are not connected with %4$s when they are created: at their first sign-in with %4$s they confirm their mailbox or wait in the waiting room, as the settings for existing accounts say.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('If visitors should not register through the other plugin, switch its registration off. Otherwise its new accounts are not connected with %4$s when they are created. At their first sign-in with %4$s these people confirm their e-mail address or wait in the waiting room, depending on the settings for existing accounts.', 'tuurio-id-passkey-login-sso-2fa');
             case 'registration_marks_none':
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('No role and no taxonomy for users comes from outside WordPress and the taken-over registrations.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Every user role and user group (taxonomy) comes from WordPress or from an integrated registration.', 'tuurio-id-passkey-login-sso-2fa');
             case 'registration_marks':
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('Roles that come neither from WordPress nor from a taken-over registration: %1$s. Taxonomies for users: %2$s. They can belong to a registration of another plugin.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Roles that come neither from WordPress nor from an integrated registration: %1$s. User groups (taxonomies): %2$s. They can belong to a registration of another plugin.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_registration_marks':
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('Check which plugin gives them; the check of own registrations names the plugins with a registration of their own.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'shop_none':
-                /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('WooCommerce is not active.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'shop_entry_waiting_room':
-                /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('The entry point of WooCommerce puts new customers into the waiting room: they get into their account only after an administrator admitted them.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'next_shop_entry_waiting_room':
-                /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
-                return __('Set the entry point of WooCommerce to “admit at once” in the settings, tab “Sign-in on the website”, unless every new customer is to be checked.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Find out which plugin adds them. The check "Plugins with a registration of their own" lists the candidates.', 'tuurio-id-passkey-login-sso-2fa');
             case 'shop_self_registration':
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
                 return __('Whether the tenant at %1$s lets new customers register cannot be read by this plugin.', 'tuurio-id-passkey-login-sso-2fa');
@@ -205,62 +217,60 @@ final class HostDiagnosisTexts
                 /* translators: Placeholders as in the check's values; the last one is the name of the provider of the sign-in service, Tuurio. */
                 return __('Allow the self-registration in the administration of the tenant at %1$s; without it new customers cannot register with %1$s.', 'tuurio-id-passkey-login-sso-2fa');
             case 'plugins_hooked_none':
-                return __('No plugin outside the list of known plugins hooks into the sign-in of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('No plugin outside the list of known plugins hooks into the WordPress sign-in.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sign_in_way_past_none':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
                 return __('No active plugin is known to offer a way to sign in past %1$s.', 'tuurio-id-passkey-login-sso-2fa');
             case 'second_step_not_asked_none':
-                return __('No active plugin is known to have a second step switched on that a sign-in through the sign-in service is not asked for.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('No active plugin is known to have a second step switched on that is skipped when people sign in through the sign-in service.', 'tuurio-id-passkey-login-sso-2fa');
             case 'second_step_none':
                 return __('No active plugin is known to have a second step of its own switched on.', 'tuurio-id-passkey-login-sso-2fa');
             case 'own_login_form_none':
-                return __('No active plugin is known to show a login form of its own that cannot be made two-step.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('No active plugin is known to show a sign-in form of its own that cannot show the e-mail-first sign-in.', 'tuurio-id-passkey-login-sso-2fa');
             case 'foreign_sign_in_conflict_none':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-                return __('No active plugin is known to have a two-factor step that cannot cope with a sign-in through %1$s.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('No active plugin is known to have a second step that cannot cope with a sign-in through %1$s.', 'tuurio-id-passkey-login-sso-2fa');
             case 'security_headers_overwritten_none':
                 return __('No active plugin is known to overwrite the security headers this plugin sends on its pages.', 'tuurio-id-passkey-login-sso-2fa');
             case 'cache_none_recognised':
-                return __('No cache that passes over the Cache-Control header was recognised. A cache of the host that WordPress cannot see may still do so; if the sign-in shows old pages, ask your host.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('No cache that ignores the Cache-Control header was found. A cache of the host that WordPress cannot see may still do so; if the sign-in shows old pages, ask your host.', 'tuurio-id-passkey-login-sso-2fa');
             case 'password_lock_not_overridden':
                 return __('No other plugin has let a password sign-in through that the lock had refused.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'woocommerce_not_active':
-                return __('WooCommerce is not active; there is nothing to check.', 'tuurio-id-passkey-login-sso-2fa');
             case 'plugins_none':
                 return __('No active plugin is on the list of known plugins.', 'tuurio-id-passkey-login-sso-2fa');
             case 'plugins_found':
                 /* translators: 1: Number of plugins, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s active plugins can influence the sign-in through %2$s; each is named below with its effect and the next step.', 'tuurio-id-passkey-login-sso-2fa');
+                return _n('%1$s active plugin can affect the sign-in through %2$s; it is named below with its effect and the next step.', '%1$s active plugins can affect the sign-in through %2$s; each is named below with its effect and the next step.', $count, 'tuurio-id-passkey-login-sso-2fa');
             case 'next_plugins_found':
                 return __('Nothing to do while the sign-in works. If it does not work as expected, follow the next step of the plugin concerned.', 'tuurio-id-passkey-login-sso-2fa');
             case 'plugin_hooked_unknown':
                 /* translators: 1: Name of a plugin, 2: Names of hooks of WordPress, 3: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s is not on the list of known plugins but hooks into the sign-in of WordPress (%2$s). Its effect on the sign-in through %3$s is not known and not tested.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s is not on the list of known plugins but hooks into the WordPress sign-in (%2$s). Its effect on the sign-in through %3$s is not known and not tested.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_plugin_hooked_unknown':
-                return __('If the sign-in does not work as expected, deactivate this plugin for a test and send the support report to the support.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('If the sign-in does not work as expected, deactivate the other plugin for a test and send the support report to support.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sign_in_way_past':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Sign-in way past %2$s: %1$s offers its own way to sign in that does not go through the password check of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Sign-in that bypasses %2$s: %1$s offers its own way to sign in that does not go through the WordPress password check.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_sign_in_way_past':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Turn this way to sign in off in the settings of %1$s, or deactivate the plugin, unless you need it; otherwise accounts connected with %2$s can sign in past %2$s.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Unless you need it, switch this way to sign in off in the settings of %1$s, or deactivate %1$s. Otherwise accounts connected with %2$s can sign in without %2$s.', 'tuurio-id-passkey-login-sso-2fa');
             case 'own_login_form':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s shows a login form of its own that cannot be made two-step; there passwords of accounts connected with %2$s are refused on the server.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s shows a sign-in form of its own that cannot show the e-mail-first sign-in; there passwords of accounts connected with %2$s are refused on the server.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_own_login_form':
-                return __('Link to the login page of WordPress instead of the form of this plugin, or remove the form from your pages.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Link to the WordPress sign-in page instead of the form of the other plugin, or remove the form from your pages.', 'tuurio-id-passkey-login-sso-2fa');
             case 'foreign_sign_in_conflict':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s has its two-factor step on and cannot cope with a sign-in through another service such as %2$s. As long as it is on, the sign-in through %2$s is locked on this website.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s has its second step on and cannot cope with a sign-in through another service such as %2$s. As long as it is on, the sign-in through %2$s is blocked on this website.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_foreign_sign_in_conflict':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Choose one of the two: set up a second factor at %2$s and turn the two-factor step of %1$s off, or deactivate one of the two plugins.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Choose one of the two: set up a second factor at %2$s and switch the second step of %1$s off, or deactivate one of the two plugins.', 'tuurio-id-passkey-login-sso-2fa');
             case 'second_step':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s has a second step of its own switched on. As long as it is on, the sign-in through %2$s is locked on this website.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s has a second step of its own switched on. As long as it is on, the sign-in through %2$s is blocked on this website.', 'tuurio-id-passkey-login-sso-2fa');
             case 'second_step_not_asked':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s has its two-factor authentication switched on. It asks for the second step at the password check of WordPress, which a sign-in through %2$s does not pass. As long as it is on, the sign-in through %2$s is locked on this website.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s has its two-factor authentication switched on. It asks for the second step at the WordPress password check, which a sign-in through %2$s skips. As long as it is on, the sign-in through %2$s is blocked on this website.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_second_step_not_asked':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
                 return __('Choose one of the two: set up a second factor or a passkey at %2$s and switch the two-factor authentication of %1$s off, or deactivate one of the two plugins.', 'tuurio-id-passkey-login-sso-2fa');
@@ -269,21 +279,97 @@ final class HostDiagnosisTexts
                 return __('Choose one of the two: set up a second factor or a passkey at %2$s and switch the second step of %1$s off, or deactivate one of the two plugins.', 'tuurio-id-passkey-login-sso-2fa');
             case 'second_step_lock':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s has a second step of its own switched on. As long as it is on, nobody can sign in through %2$s on this website, no account can be connected and the setup does not go on; people who are signed in stay signed in.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s has a second step of its own switched on. As long as it is on, nobody can sign in through %2$s on this website, no account can be connected and the setup cannot continue; people who are signed in stay signed in.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_second_step_lock':
                 /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
                 return __('Choose one of the two: set up a second factor or a passkey at %2$s and switch the second step of %1$s off in the settings of %1$s, or deactivate one of the two plugins.', 'tuurio-id-passkey-login-sso-2fa');
             case 'mail_group_approved':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-                return __('Group: known, this version is tested with %1$s.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s has tested this version.', 'tuurio-id-passkey-login-sso-2fa');
             case 'mail_group_not-approved':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-                return __('Group: known, this version is not tested with %1$s.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s has not tested this version yet.', 'tuurio-id-passkey-login-sso-2fa');
             case 'mail_group_unknown':
-                return __('Group: unknown, recognised by what it does.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'mail_decide':
-                /* translators: 1: An address. */
-                return __('It needs your decision: %1$s', 'tuurio-id-passkey-login-sso-2fa');
+                /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s does not know this plugin yet.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_decide':
+                return __('Decide on the page of the plugin how to proceed.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_nothing':
+                return __('You need to do nothing while the sign-in works.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_effect_registration_integrated':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s has a registration form of its own; it offers "Continue with %2$s", and the accounts from it are connected with %2$s.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_registration_integrated':
+                return __('Check on the page of the plugin whether new accounts from its form are admitted at once or wait for an administrator.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_effect_registration_own':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s has a registration form of its own. Whoever registers there gets an account on your website that is not connected with %2$s at first. When the person later signs in through %2$s, they confirm their e-mail address or wait in the waiting room, depending on your settings.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_registration_own':
+                /* translators: 1: Name of a plugin. */
+                return __('If visitors should not register through %1$s, switch its registration off.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_effect_second_step':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s can add a second sign-in step of its own. While that step is switched on, nobody can sign in through %2$s.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_second_step':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('Set up a second factor or a passkey at %2$s and switch the second step of %1$s off, or deactivate %1$s.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_effect_sign_in_way_past':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s offers a way to sign in that does not go through %2$s, so connected accounts can sign in without %2$s.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_sign_in_way_past':
+                /* translators: 1: Name of a plugin. */
+                return __('Unless you need it, switch this way to sign in off in the settings of %1$s, or deactivate %1$s.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_effect_own_login_form':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s shows a sign-in form of its own that cannot offer the sign-in through %2$s; there the passwords of connected accounts are refused.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_own_login_form':
+                /* translators: 1: Name of a plugin. */
+                return __('Link to the sign-in page of your website instead of the form of %1$s, or remove the form from your pages.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_effect_headers':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s can overwrite the protective settings this plugin sends with its pages.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_headers':
+                /* translators: 1: Name of a plugin. */
+                return __('In the settings of %1$s, keep the protective settings that other plugins send.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_effect_unknown':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s changes how people sign in to WordPress. What that does to the sign-in through %2$s is not known and not tested.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_next_unknown':
+                /* translators: 1: Name of a plugin. */
+                return __('If the sign-in does not work as expected, deactivate %1$s for a test and write to support.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_sign-in':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s takes part in the sign-in to WordPress, for example with a form of its own, a CAPTCHA or lockouts after failed sign-ins.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_second-step':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s can add a second sign-in step of its own. While that step is switched on, nobody can sign in through %2$s.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_own-passkeys':
+                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
+                return __('%1$s offers passkeys of its own, next to those at %2$s.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_own-registration':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s has a registration form of its own.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_sign-in-way-past':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s offers a way to sign in that does not go through the sign-in of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_remote-maintenance':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s allows remote maintenance, which works through an account of your website.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_login-address':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s changes the address of the login page or of other pages of your website.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_sessions':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s changes how people stay signed in.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_headers':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s changes the protective settings that pages send to the browser.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_cache':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s keeps copies of pages to deliver them faster.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'mail_kind_locks-accounts':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s can delete or lock accounts.', 'tuurio-id-passkey-login-sso-2fa');
             case 'version_not_approved':
                 /* translators: 1: Name of a plugin, 2: Its installed version, 3: The approved version, 4: The name of the provider of the sign-in service, Tuurio. */
                 return __('%1$s is installed in version %2$s; together with %4$s it is tested up to version %3$s.', 'tuurio-id-passkey-login-sso-2fa');
@@ -292,7 +378,7 @@ final class HostDiagnosisTexts
                 return __('The installed version of %1$s cannot be read; together with %3$s it is tested up to version %2$s.', 'tuurio-id-passkey-login-sso-2fa');
             case 'version_decide_by':
                 /* translators: 1: A date. */
-                return __('Please decide by %1$s how to go on with it.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Please decide by %1$s what to do about it.', 'tuurio-id-passkey-login-sso-2fa');
             case 'version_decision_overdue':
                 /* translators: 1: A date. */
                 return __('The time to decide ended on %1$s.', 'tuurio-id-passkey-login-sso-2fa');
@@ -307,17 +393,15 @@ final class HostDiagnosisTexts
                 return __('In the settings of %1$s, keep the headers other plugins send, or set the same values there: frame-ancestors \'self\', nosniff and no-referrer.', 'tuurio-id-passkey-login-sso-2fa');
             case 'cache_ignores_cache_control':
                 /* translators: 1: Name of a cache. */
-                return __('%1$s caches pages past the Cache-Control header, so sign-in pages could be served from the cache.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'next_cache_ignores_cache_control':
-                return __('In Cloudflare, add a cache rule that bypasses the cache for wp-login.php, the account pages and every address containing /index.php/tuurio-id/, or turn Automatic Platform Optimization off.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s caches pages and ignores the Cache-Control header, so sign-in pages could be served from the cache.', 'tuurio-id-passkey-login-sso-2fa');
             case 'password_lock_active':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-                return __('The lock of password sign-ins for accounts connected with %1$s is active.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('The lock on password sign-ins for accounts connected with %1$s is active.', 'tuurio-id-passkey-login-sso-2fa');
             case 'password_lock_missing':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-                return __('The lock of password sign-ins is no longer active: another plugin removed it from the sign-in of WordPress. Accounts connected with %1$s may sign in with a password.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('The lock on password sign-ins is no longer active: another plugin removed it from the WordPress sign-in. Accounts connected with %1$s can currently sign in with a password.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_password_lock_missing':
-                return __('Deactivate the plugins that change the sign-in one after another until this message disappears, and keep the plugin that caused it deactivated until its vendor fixes it.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Deactivate the plugins that affect the sign-in one by one until this message disappears, and keep the plugin that caused it deactivated until its vendor fixes it.', 'tuurio-id-passkey-login-sso-2fa');
             case 'password_lock_overridden':
                 /* translators: 1: Date and time. */
                 return __('On %1$s another plugin let a password sign-in through that the lock had refused; it was refused again.', 'tuurio-id-passkey-login-sso-2fa');
@@ -325,10 +409,10 @@ final class HostDiagnosisTexts
                 /* translators: 1: Date and time, 2: Name of a plugin. */
                 return __('On %1$s the plugin %2$s let a password sign-in through that the lock had refused; it was refused again.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_password_lock_overridden':
-                return __('Check the sign-in settings of that plugin; send the support report to the support if you cannot find the cause.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Check the sign-in settings of that plugin; send the support report to support if you cannot find the cause.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_none':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-                return __('No request counted as signed in past %1$s.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('No sign-in that bypassed %1$s was found.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_session':
                 /* translators: 1: Date and time, 2: The name of the provider of the sign-in service, Tuurio. */
                 return __('On %1$s a request arrived with a session that did not begin through %2$s, for an account connected with %2$s. The request was treated as not signed in, and the session was ended.', 'tuurio-id-passkey-login-sso-2fa');
@@ -337,10 +421,10 @@ final class HostDiagnosisTexts
                 return __('On %1$s the plugin %2$s signed in an account connected with %3$s without %3$s. The request was treated as not signed in, and the session was ended.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_request':
                 /* translators: 1: Date and time, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('On %1$s another plugin set an account connected with %2$s as signed in for a request, without a session. The request was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('On %1$s another plugin treated a visit as signed in to an account connected with %2$s, although nobody had signed in. The visit was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_request_by':
                 /* translators: 1: Date and time, 2: Name of a plugin, 3: The name of the provider of the sign-in service, Tuurio. */
-                return __('On %1$s the plugin %2$s set an account connected with %3$s as signed in for a request, without a session. The request was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('On %1$s the plugin %2$s treated a visit as signed in to an account connected with %3$s, although nobody had signed in. The visit was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_session_all':
                 /* translators: 1: Date and time, 2: The name of the provider of the sign-in service, Tuurio. */
                 return __('On %1$s a request arrived with a session that did not begin through %2$s. The sign-in with the password of the website is switched off, so every account must sign in through %2$s. The request was treated as not signed in, and the session was ended.', 'tuurio-id-passkey-login-sso-2fa');
@@ -349,10 +433,10 @@ final class HostDiagnosisTexts
                 return __('On %1$s the plugin %2$s signed in an account without %3$s. The sign-in with the password of the website is switched off, so every account must sign in through %3$s. The request was treated as not signed in, and the session was ended.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_request_all':
                 /* translators: 1: Date and time, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('On %1$s another plugin set an account as signed in for a request, without a session. The sign-in with the password of the website is switched off, so every account must sign in through %2$s. The request was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('On %1$s another plugin treated a visit as signed in to an account, although nobody had signed in. The sign-in with the password of the website is switched off, so every account must sign in through %2$s. The visit was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_request_by_all':
                 /* translators: 1: Date and time, 2: Name of a plugin, 3: The name of the provider of the sign-in service, Tuurio. */
-                return __('On %1$s the plugin %2$s set an account as signed in for a request, without a session. The sign-in with the password of the website is switched off, so every account must sign in through %3$s. The request was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('On %1$s the plugin %2$s treated a visit as signed in to an account, although nobody had signed in. The sign-in with the password of the website is switched off, so every account must sign in through %3$s. The visit was treated as not signed in.', 'tuurio-id-passkey-login-sso-2fa');
             case 'sessions_past_second_step':
                 /* translators: 1: Date and time, 2: Name of a plugin, 3: The name of the provider of the sign-in service, Tuurio. */
                 return __('On %1$s the plugin %2$s signed in an account without %3$s; the request was treated as not signed in. The cause is the second step of %2$s, which this diagnosis reports as a finding of its own.', 'tuurio-id-passkey-login-sso-2fa');
@@ -386,20 +470,20 @@ final class HostDiagnosisTexts
                 return __('The requests come directly or through an upstream server entered in the settings.', 'tuurio-id-passkey-login-sso-2fa');
             case 'proxy_not_entered':
                 /* translators: 1: Names of request headers. */
-                return __('This request came with forwarding headers (%1$s) from a server that is not entered as upstream server; the headers are ignored, and the address of the visitor is taken from the connection.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('This request came with forwarding headers (%1$s) from a server that is not entered as upstream server; the headers are ignored, and the IP address of the visitor is taken from the connection.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_proxy_not_entered':
                 return __('If the website runs behind a proxy, load balancer or CDN, enter its address under trusted upstream servers in the settings; otherwise ask your host where the headers come from.', 'tuurio-id-passkey-login-sso-2fa');
             case 'certificate_check_untouched':
-                return __('No plugin changes the certificate check of calls of this website.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('No plugin changes the certificate check for connections made by this website.', 'tuurio-id-passkey-login-sso-2fa');
             case 'certificate_check_hooked':
                 /* translators: 1: Name of a plugin, 2: Names of hooks of WordPress, 3: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s can change the certificate check of calls of this website (%2$s). Calls to %3$s check certificates anyway.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s can change the certificate check for connections made by this website (%2$s). Connections to %3$s check certificates anyway.', 'tuurio-id-passkey-login-sso-2fa');
             case 'certificate_check_turned_off':
                 /* translators: 1: Name of a plugin, 2: Names of hooks of WordPress, 3: The name of the provider of the sign-in service, Tuurio. */
-                return __('The certificate check of calls of this website is turned off; %1$s hooks into it (%2$s). Calls to %3$s check certificates anyway and fail if that cannot be ensured.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('The certificate check for connections made by this website is turned off; %1$s hooks into it (%2$s). Connections to %3$s check certificates anyway and fail if that cannot be ensured.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_certificate_check':
-                /* translators: 1: Name of a plugin, 2: Names of hooks of WordPress, 3: The name of the provider of the sign-in service, Tuurio. */
-                return __('Turn the certificate check back on in the settings of %1$s; if calls to %3$s fail, deactivate %1$s for a test.', 'tuurio-id-passkey-login-sso-2fa');
+                /* translators: 1: Name of a plugin, 3: The name of the provider of the sign-in service, Tuurio. */
+                return __('Switch the certificate check back on in the settings of %1$s; if calls to %3$s fail, deactivate %1$s for a test.', 'tuurio-id-passkey-login-sso-2fa');
             case 'curl_usable':
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
                 return __('Calls to %1$s go through the cURL extension of PHP, on which the plugin sets TLS 1.2 as the oldest version allowed.', 'tuurio-id-passkey-login-sso-2fa');
@@ -407,9 +491,9 @@ final class HostDiagnosisTexts
                 /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
                 return __('The cURL extension of PHP with TLS support is missing. Without it the plugin sends no call to %1$s, so nobody can sign in through %1$s.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_curl_missing':
-                return __('Ask your host to enable the cURL extension of PHP with TLS support.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Ask your host to enable the PHP cURL extension with TLS support.', 'tuurio-id-passkey-login-sso-2fa');
             case 'periodic_checks_ok':
-                return __('The regular checks run on time on the scheduler of WordPress, which runs only when someone visits the website.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('The regular checks run on time on the WordPress scheduler, which runs only when someone visits the website.', 'tuurio-id-passkey-login-sso-2fa');
             case 'periodic_checks_ok_cron_disabled':
                 return __('The regular checks run on time; the scheduler of WordPress is started by a scheduled task of the server (DISABLE_WP_CRON is set).', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_periodic_checks_server_cron':
@@ -417,174 +501,30 @@ final class HostDiagnosisTexts
             case 'periodic_checks_not_scheduled':
                 return __('The regular checks are not scheduled on the scheduler of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_periodic_checks_not_scheduled':
-                return __('Deactivate and activate the plugin once to schedule the checks again; send the support report to the support if this message stays.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('Deactivate and activate the plugin once to schedule the checks again; send the support report to support if this message stays.', 'tuurio-id-passkey-login-sso-2fa');
             case 'periodic_checks_overdue':
                 /* translators: 1: Number of minutes. */
-                return __('The regular checks are %1$s minutes overdue: the scheduler of WordPress has not run for more than two hours.', 'tuurio-id-passkey-login-sso-2fa');
+                return _n('The regular checks are %1$s minute overdue: the scheduler of WordPress has not run for more than two hours.', 'The regular checks are %1$s minutes overdue: the scheduler of WordPress has not run for more than two hours.', $count, 'tuurio-id-passkey-login-sso-2fa');
             case 'periodic_checks_overdue_cron_disabled':
                 /* translators: 1: Number of minutes. */
-                return __('The regular checks are %1$s minutes overdue: DISABLE_WP_CRON is set, but no scheduled task of the server has started the scheduler of WordPress for more than two hours.', 'tuurio-id-passkey-login-sso-2fa');
+                return _n('The regular checks are %1$s minute overdue: DISABLE_WP_CRON is set, but no scheduled task of the server has started the scheduler of WordPress for more than two hours.', 'The regular checks are %1$s minutes overdue: DISABLE_WP_CRON is set, but no scheduled task of the server has started the scheduler of WordPress for more than two hours.', $count, 'tuurio-id-passkey-login-sso-2fa');
             case 'next_periodic_checks_overdue':
                 return __('Set up a scheduled task on the server (cron job) that calls wp-cron.php every few minutes, or check the one you have; ask your host if you are unsure.', 'tuurio-id-passkey-login-sso-2fa');
+            case 'plugin_not_active':
+                /* translators: 1: Name of a plugin. */
+                return __('%1$s is not active; there is nothing to check.', 'tuurio-id-passkey-login-sso-2fa');
             case 'version_ok':
                 /* translators: 1: Name of a product, 2: Version, 3: Supported versions. */
-                return __('%1$s %2$s lies in the supported range (%3$s).', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s %2$s is within the supported range (%3$s).', 'tuurio-id-passkey-login-sso-2fa');
             case 'version_out_of_range':
                 /* translators: 1: Name of a product, 2: Version, 3: Supported versions. */
-                return __('%1$s %2$s lies outside the supported range (%3$s); the sign-in is not tested with this version.', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s %2$s is outside the supported range (%3$s); the sign-in is not tested with this version.', 'tuurio-id-passkey-login-sso-2fa');
             case 'version_without_security_updates':
                 /* translators: 1: Name of a product, 2: Version, 3: Supported versions. */
-                return __('%1$s %2$s receives no security updates from its vendor any more and lies outside the supported range (%3$s).', 'tuurio-id-passkey-login-sso-2fa');
+                return __('%1$s %2$s no longer receives security updates from its vendor and lies outside the supported range (%3$s).', 'tuurio-id-passkey-login-sso-2fa');
             case 'next_version_out_of_range':
-                /* translators: 1: Name of a product, 2: Version, 3: Supported versions. */
+                /* translators: 1: Name of a product, 3: Supported versions. */
                 return __('Update %1$s to a supported version (%3$s) after a backup.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'woocommerce_templates_ok':
-                /* translators: 1: Name of a theme. */
-                return __('The login forms of WooCommerce in the theme %1$s offer the hooks the two-step sign-in needs.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'woocommerce_templates_without_hooks':
-                /* translators: 1: Name of a theme, 2: Names of template files. */
-                return __('The theme %1$s replaces login templates of WooCommerce without the hooks the two-step sign-in needs (%2$s). There the usual password form appears; passwords of connected accounts are still refused.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'next_woocommerce_templates_without_hooks':
-                /* translators: 1: Name of a theme, 2: Names of template files. */
-                return __('Ask the vendor of the theme %1$s to update the templates (%2$s) to the current templates of WooCommerce, which contain the hooks woocommerce_login_form_start and woocommerce_login_form.', 'tuurio-id-passkey-login-sso-2fa');
-        }
-        return null;
-    }
-    /**
-     * Returns the text of a known plugin: what it influences (`plugin.<slug>`) or what to do
-     * (`plugin_next.<slug>`).
-     *
-     * Placeholder 1 is the plugin's name, 2 the name of the provider.
-     *
-     * @param string $key The key.
-     *
-     * @return string|null The text, or null for an unknown plugin.
-     */
-    private static function plugin_template(string $key): ?string
-    {
-        switch ($key) {
-            case 'plugin.wps-hide-login':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s moves the login page to another address; the two-step sign-in follows it.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.wps-hide-login':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('If the new login address shows the old form or an error page, clear the caches and open it again; otherwise send the support report to the support.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.all-in-one-wp-security':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s can rename the login page, lock out addresses after failed sign-ins and add a CAPTCHA to the login form.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.all-in-one-wp-security':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('If sign-ins through %2$s fail, check the lockouts and blocked paths of %1$s and make sure it does not block addresses containing /index.php/tuurio-id/.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.translatepress':
-            case 'plugin.wpml':
-            case 'plugin.polylang':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s adds language prefixes to the addresses of the website; the addresses of this plugin stay without a prefix.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.translatepress':
-            case 'plugin_next.wpml':
-            case 'plugin_next.polylang':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('If the return from %2$s ends on an error page or in the wrong language, make sure %1$s does not redirect addresses containing /index.php/tuurio-id/.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.litespeed-cache':
-            case 'plugin.wp-rocket':
-            case 'plugin.w3-total-cache':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s caches pages; the sign-in pages are marked as not to be cached, through its interface where it has one.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.litespeed-cache':
-            case 'plugin_next.wp-rocket':
-            case 'plugin_next.w3-total-cache':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('If the sign-in shows an old page or fails after the return, purge the cache of %1$s and exclude wp-login.php, the account pages and addresses containing /index.php/tuurio-id/ from caching.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.cloudflare':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s connects the website with Cloudflare; with Automatic Platform Optimization on, Cloudflare caches pages past the Cache-Control header.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.cloudflare':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Keep Automatic Platform Optimization off, or add a cache rule in Cloudflare that bypasses the cache for wp-login.php, the account pages and addresses containing /index.php/tuurio-id/.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.wordfence':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s adds its own two-factor step, a CAPTCHA and lockouts to the login of WordPress; its two-factor step hangs on the password check, which a sign-in through %2$s does not pass.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.wordfence':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Set up a second factor at %2$s for the accounts that sign in through %2$s; if sign-ins are blocked, check the lockouts of %1$s.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.two-factor':
-            case 'plugin.wp-2fa':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s adds a second step to the login of WordPress; it also appears after a sign-in through %2$s.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.two-factor':
-            case 'plugin_next.wp-2fa':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Set up a second factor at %2$s and turn %1$s off for the accounts that sign in through %2$s; otherwise people are asked twice.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.really-simple-security':
-            case 'plugin.security-optimizer':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s adds security functions to WordPress, among them a two-factor step of its own for the login.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.really-simple-security':
-            case 'plugin_next.security-optimizer':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('If its two-factor step is on, set up a second factor at %2$s and turn the two-factor step of %1$s off.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.cloudflare-turnstile':
-            case 'plugin.recaptcha':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s adds a CAPTCHA to the login form of WordPress; the sign-in through %2$s does not need it.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.cloudflare-turnstile':
-            case 'plugin_next.recaptcha':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('If the login form refuses every attempt or shows no CAPTCHA, turn the CAPTCHA for the login form off in %1$s; %2$s protects its own sign-in.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.ninjafirewall':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s runs ahead of WordPress and can set or overwrite security headers.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.ninjafirewall':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('In the settings of %1$s, keep the headers other plugins send, or set the same values there: frame-ancestors \'self\', nosniff and no-referrer.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.loggedin':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s limits the number of sessions per account; sessions through %2$s count as well.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.loggedin':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('If people are signed out right after a sign-in through %2$s, raise the limit of %1$s.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.buddyboss':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s offers a support access with which the support team of its vendor signs in through a link, past the password check of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.buddyboss':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Turn the support access off in %1$s if you do not need it.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.user-switching':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s lets administrators switch into other accounts without signing in.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.user-switching':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Allow switching only for the people who need it, or deactivate %1$s.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.magic-login':
-            case 'plugin.passwordless-login':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s signs people in with a link sent by e-mail, past the password check of WordPress and past %2$s.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.magic-login':
-            case 'plugin_next.passwordless-login':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Turn the login links off or deactivate %1$s; people with an account connected with %2$s sign in through %2$s.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.temporary-login-without-password':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s creates temporary accesses for support or tests that sign in past the password check of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.temporary-login-without-password':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Delete temporary accesses that are no longer needed, and deactivate %1$s afterwards.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.ultimate-member':
-            case 'plugin.theme-my-login':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s shows login forms of its own on pages of the website.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.ultimate-member':
-            case 'plugin_next.theme-my-login':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Link to the login page of WordPress instead; on the forms of %1$s, passwords of accounts connected with %2$s are refused.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin.nextend-social-login':
-            case 'plugin.openid-connect-generic':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('%1$s offers a sign-in through another service, past the password check of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
-            case 'plugin_next.nextend-social-login':
-            case 'plugin_next.openid-connect-generic':
-                /* translators: 1: Name of a plugin, 2: The name of the provider of the sign-in service, Tuurio. */
-                return __('Decide which sign-in service to keep; with both, people may get two accounts or sign in past %2$s.', 'tuurio-id-passkey-login-sso-2fa');
         }
         return null;
     }

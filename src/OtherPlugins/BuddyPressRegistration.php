@@ -102,14 +102,14 @@ final class BuddyPressRegistration
     public static function facts(): array
     {
         return array(
-            'R1: ' . __('On/off: option users_can_register, or membership requests (bp_get_signup_allowed(), bp_get_membership_requests_required(); bp-members/screens/register.php:48).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R2: ' . __('Role: option default_role at the activation (bp-members/bp-members-functions.php:2170-2187).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R3: ' . __('Marking beside the role: member types, not chosen at the registration.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R4: ' . __('Required fields: user name, address and the required profile fields (bp-members/screens/register.php:144-160).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R5: ' . __('Consents: privacy policy where BuddyPress requires it (bp-members/screens/register.php:124-130).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R6: ' . __('Check and approval: activation mail; membership request approved by an administrator (bp-members/bp-members-membership-requests.php:28-77).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R7: ' . __('Messages: activation mail, off for the way through Tuurio without membership request; mail to the administrators at the activation.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R8: ' . __('Afterwards: the page of the completed registration, replaced by where the outcome leads.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R1: ' . __('On/off: option users_can_register, or membership requests (bp_get_signup_allowed(), bp_get_membership_requests_required()).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R2: ' . __('Role: the WordPress default role, given when the account is activated.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R3: ' . __('Shown beside the role: member types (not chosen during registration).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R4: ' . __('Required fields: user name, e-mail address and the required profile fields.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R5: ' . __('Consents: privacy policy where BuddyPress requires it.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R6: ' . __('Check and approval: activation e-mail; membership request approved by an administrator (bp-members/bp-members-membership-requests.php:28-77).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R7: ' . __('Messages: activation e-mail, not sent when the person registers through Tuurio without membership request; e-mail to the administrators on activation.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R8: ' . __('Afterwards: the "registration complete" page; the plugin replaces it with the page that fits the outcome.', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: %s: The address of the other plugin's settings. */
             sprintf(__('Settings of the plugin: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('options-general.php?page=bp-settings')),
         );
@@ -149,7 +149,7 @@ final class BuddyPressRegistration
      */
     public static function begun(): ?RegistrationBegun
     {
-        return self::registers() && !\TuurioId\WordPress\OtherPlugins\Decisions::suspended(\TuurioId\WordPress\OtherPlugins\Families::FOLDERS['buddypress']) ? KeptSignIn::for_entry(EntryPointList::BUDDYPRESS) : null;
+        return self::registers() && !\TuurioId\WordPress\OtherPlugins\Decisions::suspended(\TuurioId\WordPress\OtherPlugins\Families::FOLDERS['buddypress']) ? KeptSignIn::for_entry(\TuurioId\WordPress\OtherPlugins\Families::BUDDYPRESS_ENTRY) : null;
     }
     /**
      * Keeps the registration page of BuddyPress out of every cache; hooked into `template_redirect`, before
@@ -204,7 +204,7 @@ final class BuddyPressRegistration
     public static function page_markup(CoreServices $core, string $html): string
     {
         $begun = self::begun();
-        return (string) preg_replace_callback(self::FORM, static fn(array $found): string => FormMarkup::transform($core, $found[0], $begun, EntryPointList::BUDDYPRESS, 'signup_email', self::OWN_BUTTONS, 'button', self::PASSWORD_PARTS), $html, 1);
+        return (string) preg_replace_callback(self::FORM, static fn(array $found): string => FormMarkup::transform($core, $found[0], $begun, \TuurioId\WordPress\OtherPlugins\Families::BUDDYPRESS_ENTRY, 'signup_email', self::OWN_BUTTONS, 'button', self::PASSWORD_PARTS), $html, 1);
     }
     /**
      * Leaves the password fields out of the template "nouveau" whenever no password is asked for; hooked

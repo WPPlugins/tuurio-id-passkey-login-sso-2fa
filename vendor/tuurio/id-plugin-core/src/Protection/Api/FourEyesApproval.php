@@ -1,22 +1,23 @@
 <?php
 
 /**
- * The approval of a critical operation by a second administrator, and the confirmation by link while
- * only one administrator is linked.
+ * The approval of a critical operation by another linked administrator.
  *
  * Use case UC-25, steps 2 to 6, errors F1 to F6 and F8; UC-09 F1 and F2; UC-21 F3; UC-02 step 2.
  * Requirements ANF-KERN-423 (a request instead of the operation; the other linked administrators
  * notified; only another account with backend access and another Tuurio account approves, after a
- * renewed sign-in; subject, rights and settings checked before the operation runs exactly as
- * requested; both notified; everything logged), ANF-KERN-424 (expiry after 48 hours, withdrawal, loss
- * of backend access or link; the requester notified; no approval by oneself, also not through a second
- * account with the same Tuurio account; one open request per subject), ANF-KERN-425 (only one
- * administrator: renewed sign-in, then a confirmation link with the properties of ANF-KERN-106 to 108,
- * bound to subject and state; only the confirmation runs the operation; the notice on the settings
- * page), ANF-KERN-140 (the administrators of the area and of the whole installation decide; the
- * administrators of the installation count for every area), ANF-KERN-137 (finished requests deleted at
- * the latest after 24 hours), ANF-KERN-428, ANF-KERN-429 and ANF-KERN-432 (pages, forms, the value of
- * the link out of the address bar); "Fristen Block 4b".
+ * renewed sign-in; with several approvers the first decision counts; subject, rights and settings
+ * checked before the operation runs exactly as requested; both notified; everything logged; what the
+ * settings page says at the switch), ANF-KERN-424 (expiry after 48 hours, withdrawal, loss of backend
+ * access or link, no account left that can approve; the requester notified and shown a hint in the
+ * plugin; no approval by oneself, also not through a second account with the same Tuurio account; one
+ * open request per subject; no way round), ANF-KERN-425 (the approval works only while another account
+ * can approve; otherwise the core switches the setting off, logs it, tells the administrators and the
+ * account that went, and warns; it never switches on again by itself), ANF-KERN-140 (the
+ * administrators of the area and of the whole installation decide; the administrators of the
+ * installation count for every area), ANF-KERN-137 (finished requests and their hints deleted at the
+ * latest after 24 hours), ANF-KERN-428, ANF-KERN-429 and ANF-KERN-432 (pages and forms); "Fristen Block
+ * 4b".
  *
  * @license GPL-2.0-or-later
  */
@@ -30,6 +31,8 @@ use TuurioId\Core\AccountLink\Api\AccountLinks;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountEventListener;
+use TuurioId\Core\Binding\Api\AccountStateListener;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\AuditEntry;
 use TuurioId\Core\Binding\Api\AuditLog;
 use TuurioId\Core\Binding\Api\DurableStore;
@@ -41,12 +44,11 @@ use TuurioId\Core\Binding\Api\PersonalDataItem;
 use TuurioId\Core\Binding\Api\SettingsSource;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Binding\Api\SiteContext;
+use TuurioId\Core\Settings\Api\SettingsWriter;
 use TuurioId\Core\Diagnostics\Api\OpenApprovals;
 use TuurioId\Core\Oidc\Api\OidcFailure;
 use TuurioId\Core\Oidc\Api\VerifiedSignIn;
 use TuurioId\Core\Shared\Api\AccountRef;
-use TuurioId\Core\Shared\Api\AddressQuery;
-use TuurioId\Core\Shared\Api\Base64Url;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
@@ -54,30 +56,38 @@ use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\RandomSource;
+use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Keeps requests for approval, lets the right administrators decide, and runs the approved operation.
  *
  * {@see CriticalOperations} hands every operation that needs the four-eyes approval to
- * {@see self::request()} while the approval is switched on. If another administrator may approve, the
- * core stores a request under its subject (one per subject, through an indivisible add), mails the other
- * linked administrators and answers "waiting for approval". If none may, because only one administrator
- * is linked, it mails a confirmation link to the requester instead (ANF-KERN-425).
+ * {@see self::request()} while the approval is switched on and effective. The core stores a request
+ * under its subject (one per subject, through an indivisible add), mails the other linked
+ * administrators and answers "waiting for approval". If several accounts can approve, the first
+ * approval or rejection counts: it takes the request through compare-and-replace, and the second
+ * decision finds none (ANF-KERN-423).
+ *
+ * The approval works only while another account can approve the installation's operations
+ * ({@see FurtherAdministrators::anotherCanApprove()}). If none can any more, the core switches the
+ * setting off through the one write path of the settings, logs it, tells the linked administrators and
+ * the account whose loss caused it, lets every open request lapse and warns on the settings page
+ * ({@see self::ensureEffective()}, ANF-KERN-425). It checks that when the settings page is read
+ * ({@see self::page()}), before every critical operation ({@see self::applies()}), when the host
+ * reports a deleted or locked account, and at every run of the periodic task, which also catches rights
+ * taken away without a report. The setting never switches on again by itself. There is no way round a
+ * missing approver: the confirmation link of earlier versions is gone; a critical operation then needs
+ * the renewed sign-in alone (ANF-KERN-421).
  *
  * The system binding shows {@see self::page()} in the plugin's settings and sends its forms to
- * {@see self::decide()}; the link opens the binding's confirmation page
- * ({@see \TuurioId\Core\Binding\Api\SiteContext::confirmationPage()}) with the parameter
- * {@see self::LINK_PARAMETER}, which the binding hands to {@see self::openLink()}; the page itself shows
- * {@see self::confirmationPage()} and sends its forms to {@see self::confirm()}. Renewed sign-ins return
- * through {@see CriticalOperations::complete()}. The binding runs this class as a periodic task, which
- * lets expired requests and requests whose requester lost backend access or link lapse and tells the
- * requester.
- *
- * A confirmation link is meant for the case that nobody else can approve; it lapses as soon as a second
- * administrator could approve, and the requester asks again (ANF-KERN-136 (2)). When the host reports a
- * deleted or locked account, its open requests and links are removed at once (ANF-KERN-130); the
- * binding registers this class with {@see \TuurioId\Core\Binding\Api\HostEvents} for that.
+ * {@see self::decide()}. Renewed sign-ins return through {@see CriticalOperations::complete()}. The
+ * binding runs this class as a periodic task, which lets expired requests, requests whose requester
+ * lost backend access or link and requests nobody can approve any more lapse and tells the requester.
+ * After a lapse the requester also sees a hint in the plugin for {@see self::KEEP_SECONDS}: nothing was
+ * carried out, the change is to be asked for again (ANF-KERN-424). When the host reports a deleted or
+ * locked account, its open requests are removed at once (ANF-KERN-130); the binding registers this
+ * class with {@see \TuurioId\Core\Binding\Api\HostEvents} for that.
  *
  * Who may approve is decided in one place ({@see self::mayApprove()}): another account than the
  * requester, existing, unlocked, with backend access, responsible for the area (ANF-KERN-140), for the
@@ -86,18 +96,13 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * well ({@see CriticalOperationRegistry::requesterFailure()}). Right before an operation runs, the rights
  * of both persons are read again for exactly this operation: the approver's through
  * {@see self::mayApprove()}, the requester's through that rule and the link it had when asking. An
- * approval or confirmation takes the request once through compare-and-replace, so two approvals at the
- * same time run the operation once; the operation then runs through {@see OperationRunner}, which
- * compares the state again.
- *
- * An opened confirmation link is remembered for the browser together with the request it belongs to.
- * The confirmation page and its form accept it only for exactly that request, and confirming or
- * rejecting uses it up; a later link for the same subject needs its own mail (ANF-KERN-106,
- * ANF-KERN-425).
+ * approval takes the request once through compare-and-replace, so two approvals at the same time run
+ * the operation once; the operation then runs through {@see OperationRunner}, which compares the state
+ * again.
  *
  * Module description: see {@see ProtectionModule}.
  */
-final class FourEyesApproval implements PeriodicTask, AccountEventListener, OpenApprovals
+final class FourEyesApproval implements PeriodicTask, AccountEventListener, AccountStateListener, OpenApprovals
 {
     /**
      * The setting that switches the four-eyes approval on (ANF-KERN-607; field of the settings).
@@ -108,17 +113,28 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      */
     public const COLLECTION = 'four-eyes';
     /**
-     * Collection of open confirmations by link, one per subject.
+     * Collection of the confirmation links of earlier versions. Nothing is written there any more; what
+     * an earlier version left is removed when the plugin is updated or switched on again
+     * ({@see self::voidAll()}, ANF-KERN-425, ANF-KERN-627).
      */
     public const LINK_COLLECTION = 'four-eyes-link';
+    /**
+     * Collection of the hints "your request lapsed", one per lapsed request, kept for
+     * {@see self::KEEP_SECONDS} (ANF-KERN-424, ANF-KERN-137).
+     */
+    public const LAPSED_COLLECTION = 'four-eyes-lapsed';
+    /**
+     * Collection of the note that the approval switched itself off (ANF-KERN-425).
+     */
+    public const OFF_COLLECTION = 'four-eyes-off';
+    /**
+     * Key of that note.
+     */
+    public const OFF_KEY = 'switched-off';
     /**
      * Deadline of a request for a second administrator: 48 hours ("Fristen Block 4b").
      */
     public const REQUEST_SECONDS = 172800;
-    /**
-     * Deadline of a confirmation link: 60 minutes ("Fristen Block 4b", as in Block 1a).
-     */
-    public const LINK_SECONDS = 3600;
     /**
      * Time a lapsed request stays in the store for the periodic task to tell the requester; within
      * 24 hours (ANF-KERN-137).
@@ -128,10 +144,6 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      * Purpose of the protection value of a decision.
      */
     public const PURPOSE_DECIDE = 'four_eyes_decide';
-    /**
-     * Purpose of the protection value of the confirmation page.
-     */
-    public const PURPOSE_CONFIRM = 'four_eyes_confirm';
     /**
      * Name of the field that carries the decision or the confirmation.
      */
@@ -149,25 +161,9 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      */
     public const CHOICE_WITHDRAW = 'withdraw';
     /**
-     * Answer on the confirmation page: confirm.
-     */
-    public const CHOICE_CONFIRM = 'confirm';
-    /**
-     * Answer on the confirmation page of another browser: sign in again first.
-     */
-    public const CHOICE_SIGN_IN = 'sign_in';
-    /**
-     * Parameter of the confirmation link.
-     */
-    public const LINK_PARAMETER = 'tuurio-id-four-eyes';
-    /**
      * Step of a renewed sign-in that approves a request.
      */
     public const STEP_APPROVE = 'four_eyes_approve';
-    /**
-     * Step of a renewed sign-in that lets another browser confirm.
-     */
-    public const STEP_CONFIRM = 'four_eyes_confirm';
     /**
      * Validity of a form's protection value: 30 minutes.
      */
@@ -193,6 +189,10 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      */
     private const REQUESTER_LAPSED = 'requester lost the rights for the operation or the link';
     /**
+     * Reason in the log when a request lapses because no account can approve it any more.
+     */
+    private const NO_APPROVER = 'no account can approve the request any more';
+    /**
      * The log; a failing log changes nothing ({@see GuardedLogger}).
      */
     private readonly LoggerInterface $logger;
@@ -212,50 +212,189 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      * @param Mailer                    $mailer            Mail to the requester and the approver.
      * @param HostSessions              $sessions          The host's sessions.
      * @param FormTokens                $formTokens        Protection values of the core's forms.
-     * @param BrowserBinding            $binding           Binding of the confirmation to a browser.
      * @param SiteContext               $site              The website and the current request.
      * @param CoreResponses             $responses         Builder of redirects.
-     * @param RandomSource              $random            Source of identifiers and link values.
+     * @param RandomSource              $random            Source of identifiers.
      * @param AuditLog                  $audit             The log store.
      * @param Clock                     $clock             The clock.
      * @param LoggerInterface           $logger            The log.
+     * @param SettingsWriter            $writer            The one write path of the settings, for
+     *                                                     switching the approval off (ANF-KERN-425).
+     * @param FurtherAdministrators     $further           Tells whether another account can approve.
      */
-    public function __construct(private readonly \TuurioId\Core\Protection\Api\CriticalOperationRegistry $registry, private readonly \TuurioId\Core\Protection\Api\OperationRunner $runner, private readonly \TuurioId\Core\Protection\Api\RenewedSignIn $renewed, private readonly DurableStore $durable, private readonly ShortLivedStore $store, private readonly SettingsSource $settings, private readonly AccountDirectory $accounts, private readonly AccountLinks $links, private readonly AdministratorMail $administratorMail, private readonly Mailer $mailer, private readonly HostSessions $sessions, private readonly \TuurioId\Core\Protection\Api\FormTokens $formTokens, private readonly \TuurioId\Core\Protection\Api\BrowserBinding $binding, private readonly SiteContext $site, private readonly \TuurioId\Core\Protection\Api\CoreResponses $responses, private readonly RandomSource $random, private readonly AuditLog $audit, private readonly Clock $clock, LoggerInterface $logger)
+    public function __construct(private readonly \TuurioId\Core\Protection\Api\CriticalOperationRegistry $registry, private readonly \TuurioId\Core\Protection\Api\OperationRunner $runner, private readonly \TuurioId\Core\Protection\Api\RenewedSignIn $renewed, private readonly DurableStore $durable, private readonly ShortLivedStore $store, private readonly SettingsSource $settings, private readonly AccountDirectory $accounts, private readonly AccountLinks $links, private readonly AdministratorMail $administratorMail, private readonly Mailer $mailer, private readonly HostSessions $sessions, private readonly \TuurioId\Core\Protection\Api\FormTokens $formTokens, private readonly SiteContext $site, private readonly \TuurioId\Core\Protection\Api\CoreResponses $responses, private readonly RandomSource $random, private readonly AuditLog $audit, private readonly Clock $clock, LoggerInterface $logger, private readonly SettingsWriter $writer, private readonly \TuurioId\Core\Protection\Api\FurtherAdministrators $further)
     {
         $this->logger = GuardedLogger::around($logger);
     }
     /**
      * Tells whether an operation waits for approval now.
      *
+     * Before it answers, it checks that the approval still works ({@see self::ensureEffective()}): a
+     * critical operation never waits for an approval nobody can give (ANF-KERN-425).
+     *
      * @param string $operation The operation's name.
      *
-     * @return bool True if the operation needs the four-eyes approval and the setting is switched on.
+     * @return bool True if the operation needs the four-eyes approval, the setting is switched on and
+     *              another account can approve.
      *
-     * @throws \RuntimeException If the settings cannot be read.
+     * @throws \RuntimeException If the settings or the accounts cannot be read, or the setting cannot be
+     *                           switched off.
      *
      * @phpstan-impure
      */
     public function applies(string $operation): bool
     {
-        return $this->registry->needsFourEyes($operation) && ($this->settings->read()[self::SETTING] ?? \false) === \true;
+        return $this->ensureEffective() && $this->registry->needsFourEyes($operation);
     }
     /**
-     * Returns the notice for the settings page.
+     * Switches the approval off if it is switched on and no other account can approve any more.
      *
-     * @return UserMessage|null {@see UserMessage::FourEyesOnlyOneAdmin} while the approval is switched
-     *                          on and fewer than two usable administrators are linked; null otherwise
-     *                          (ANF-KERN-425).
+     * Use cases UC-02, UC-09 F1 and F2, UC-21 F3, UC-25 F6 (ANF-KERN-425). The decision and the write
+     * are one step of the settings' write path: the stored setting is read under its lock, the accounts
+     * are read fresh, and only then "off" is written, so two requests at once switch it off once. What
+     * follows happens once as well: the note for the warning, the entry in the log, the lapse of every
+     * open request (ANF-KERN-424), and the e-mails to the linked administrators and to the account whose
+     * loss caused it. The setting is never switched on here.
      *
-     * @throws \RuntimeException If the settings or the links cannot be read.
+     * @param AccountRef|null $gone The account the host reported as deleted or locked, if that report
+     *                              is the occasion; it is told as well.
+     *
+     * @return bool True if the approval is switched on and works; false if it is off, also when this
+     *              call switched it off.
+     *
+     * @throws \RuntimeException If the settings or the accounts cannot be read or the setting cannot
+     *                           be written; then nothing changed.
+     */
+    public function ensureEffective(?AccountRef $gone = null): bool
+    {
+        if (($this->settings->read()[self::SETTING] ?? \false) !== \true) {
+            return \false;
+        }
+        $further = $this->further;
+        $effective = \true;
+        $written = $this->writer->change(static function (array $stored) use ($further, &$effective): array {
+            if (($stored[self::SETTING] ?? \false) !== \true) {
+                $effective = \false;
+                return [];
+            }
+            if ($further->anotherCanApprove()) {
+                return [];
+            }
+            $effective = \false;
+            return [self::SETTING => \false];
+        });
+        if ($written === []) {
+            return $effective;
+        }
+        $now = $this->clock->now();
+        try {
+            $this->durable->put(self::OFF_COLLECTION, self::OFF_KEY, (string) $now, null);
+        } catch (\Throwable $failure) {
+            $this->logger->warning('tuurio-id.four-eyes.delete-failed', ['error' => $failure::class]);
+        }
+        try {
+            $this->audit->append(new AuditEntry($now, 'four_eyes.switched_off', null, $gone, null, null, null, ['reason' => 'no other account can approve', 'setting' => self::SETTING, 'previous' => 'true', 'value' => 'false']));
+        } catch (\Throwable $failure) {
+            $this->logger->error('tuurio-id.four-eyes.audit-failed', ['error' => $failure::class, 'action' => 'four_eyes.switched_off']);
+        }
+        try {
+            $this->lapseAll('no other account can approve');
+        } catch (\Throwable $failure) {
+            $this->logger->error('tuurio-id.four-eyes.unexpected-error', ['error' => $failure::class]);
+        }
+        $home = $this->site->currentSite()->homeUrl;
+        $told = [];
+        $values = [];
+        try {
+            // The e-mail names the account whose loss caused it and leads to the setting and to the
+            // task "further administrator" (ANF-KERN-425).
+            $values = [MessageValues::host($home), $home, $this->administratorMail->pageAddress(AdminPage::SettingsSecurity) ?: $home, $gone === null ? '' : MessageValues::sentence(UserMessage::FourEyesGoneAccount, [$this->administratorMail->accountName($gone)]), $this->administratorMail->pageAddress(AdminPage::YourAccess) ?: $home];
+            $told = $this->administratorMail->recipients(AdministratorMail::LINKED_ADMINISTRATORS, null, null);
+            $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::FourEyesSwitchedOffSubject, UserMessage::FourEyesSwitchedOffBody, $values);
+        } catch (\Throwable $failure) {
+            $this->logger->error('tuurio-id.four-eyes.mail-failed', ['error' => $failure::class]);
+        }
+        $alreadyTold = $gone !== null && array_filter($told, static fn(AccountRef $account): bool => $account->equals($gone)) !== [];
+        if ($gone !== null && !$alreadyTold) {
+            try {
+                if ($values === [] || !$this->mailer->sendToAccount($gone, UserMessage::FourEyesSwitchedOffSubject, UserMessage::FourEyesSwitchedOffBody, $values)) {
+                    $this->logger->warning('tuurio-id.four-eyes.mail-failed', ['account' => $gone->id, 'pool' => $gone->pool, 'message' => UserMessage::FourEyesSwitchedOffSubject->value]);
+                }
+            } catch (\Throwable $failure) {
+                $this->logger->warning('tuurio-id.four-eyes.mail-failed', ['account' => $gone->id, 'pool' => $gone->pool, 'message' => UserMessage::FourEyesSwitchedOffSubject->value]);
+            }
+        }
+        return \false;
+    }
+    /**
+     * Returns the warning for the settings page.
+     *
+     * @return UserMessage|null {@see UserMessage::FourEyesSwitchedOff} from the moment the approval
+     *                          switched itself off until an administrator switches it on again; null
+     *                          otherwise (ANF-KERN-425).
+     *
+     * @throws \RuntimeException If the settings or the durable store cannot be read.
      *
      * @phpstan-impure
      */
     public function notice(): ?UserMessage
     {
-        return ($this->settings->read()[self::SETTING] ?? \false) === \true && count($this->links->usableLinkedBackendAccounts()) < 2 ? UserMessage::FourEyesOnlyOneAdmin : null;
+        if ($this->durable->get(self::OFF_COLLECTION, self::OFF_KEY) === null) {
+            return null;
+        }
+        if (($this->settings->read()[self::SETTING] ?? \false) === \true) {
+            // An administrator switched it on again: the warning has done its work.
+            $this->forget(self::OFF_COLLECTION, self::OFF_KEY);
+            return null;
+        }
+        return UserMessage::FourEyesSwitchedOff;
     }
     /**
-     * Asks a second administrator, or the requester's mailbox, instead of running the operation.
+     * Lists what the settings page says at the switch of the approval (ANF-KERN-423, criterion (5)).
+     *
+     * @return list<UserMessage> Five sentences in their order: the operations; the accounts that can
+     *                           approve a request of the current account
+     *                           ({@see UserMessage::FourEyesFactApprovers}, whose values are the number
+     *                           and the names of {@see self::approversOfCurrent()}) or that none can;
+     *                           that the first decision counts; that the approval switches itself off;
+     *                           the warning for exactly two accounts.
+     *
+     * @throws \RuntimeException If the binding fails.
+     *
+     * @phpstan-impure
+     */
+    public function facts(): array
+    {
+        return [UserMessage::FourEyesFactOperations, $this->approversOfCurrent() === [] ? UserMessage::FourEyesFactNoApprover : UserMessage::FourEyesFactApprovers, UserMessage::FourEyesFactFirstDecision, UserMessage::FourEyesFactSwitchesOff, UserMessage::FourEyesFactTwoAccounts];
+    }
+    /**
+     * Lists the accounts that can approve an operation of the installation the current account asks
+     * for: the other linked administrators of the installation with another Tuurio account.
+     *
+     * @return list<AccountRef> The accounts; empty without a signed-in account or if none can approve.
+     *
+     * @throws \RuntimeException If the binding fails.
+     *
+     * @phpstan-impure
+     */
+    public function approversOfCurrent(): array
+    {
+        $current = $this->sessions->current()?->account;
+        $own = $current === null ? null : $this->links->tuurioAccountFor($current);
+        if ($current === null) {
+            return [];
+        }
+        $approvers = [];
+        foreach ($this->further->administrators() as $administrator) {
+            $link = $this->links->tuurioAccountFor($administrator->account);
+            if (!$administrator->own && $link !== null && ($own === null || !$link->equals($own))) {
+                $approvers[] = $administrator->account;
+            }
+        }
+        return $approvers;
+    }
+    /**
+     * Asks another linked administrator instead of running the operation.
      *
      * @param ServerRequestInterface $browser         The request of the requester's browser.
      * @param OperationRequest       $request         The operation.
@@ -264,8 +403,9 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      * @param TuurioAccountId        $requesterTuurio The Tuurio account of the requester's renewed sign-in.
      * @param string                 $target          The return page.
      *
-     * @return ResponseInterface The redirect with {@see UserMessage::FourEyesWaiting},
-     *                           {@see UserMessage::FourEyesConfirmationSent} or why neither.
+     * @return ResponseInterface The redirect with {@see UserMessage::FourEyesWaiting}, or why nothing
+     *                           was asked: an open request about the same subject, or no account that
+     *                           may approve exactly this request; there is no other way (ANF-KERN-424).
      *
      * @throws \RuntimeException If a store fails.
      */
@@ -274,7 +414,7 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         $now = $this->clock->now();
         $record = new \TuurioId\Core\Protection\Api\FourEyesRequest($this->newId(), $request, $state, $requester, $requesterTuurio, $now, $now + self::REQUEST_SECONDS);
         if ($this->approvers($record) === []) {
-            return $this->sendLink($browser, $record, $target);
+            return $this->withMessage($target, UserMessage::FourEyesNotAllowed, 'no account may approve this request', $record);
         }
         if (!$this->durable->add(self::COLLECTION, self::key($request->subject), $record->encode(), $record->expiresAt + self::KEEP_SECONDS) && !$this->replaceUnreadable(self::key($request->subject), $record)) {
             return $this->withMessage($target, UserMessage::FourEyesRequestOpen, 'an open request has the same subject', $record);
@@ -317,8 +457,8 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         return \true;
     }
     /**
-     * Tells until when a request about a subject is open: one that waits for a second administrator, or
-     * one whose confirmation link was sent (UC-25 steps 3 and F6).
+     * Tells until when a request about a subject is open and waits for another administrator (UC-25
+     * step 3).
      *
      * Only the store is read; a taken, expired or unreadable request counts as none.
      *
@@ -332,19 +472,13 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      */
     public function openUntil(string $subject): ?int
     {
-        $now = $this->clock->now();
-        foreach ([self::COLLECTION, self::LINK_COLLECTION] as $collection) {
-            $entry = $this->durable->get($collection, self::key($subject));
-            try {
-                $record = $entry === null ? null : \TuurioId\Core\Protection\Api\FourEyesRequest::decode($entry->value);
-            } catch (InvalidInput) {
-                $record = null;
-            }
-            if ($record !== null && !$record->taken && !$record->isExpired($now)) {
-                return $record->expiresAt;
-            }
+        $entry = $this->durable->get(self::COLLECTION, self::key($subject));
+        try {
+            $record = $entry === null ? null : \TuurioId\Core\Protection\Api\FourEyesRequest::decode($entry->value);
+        } catch (InvalidInput) {
+            $record = null;
         }
-        return null;
+        return $record !== null && !$record->taken && !$record->isExpired($this->clock->now()) ? $record->expiresAt : null;
     }
     /**
      * Counts the open requests of the whole installation, for the start page (ANF-KERN-638 (b)).
@@ -368,12 +502,17 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      * @param ServerRequestInterface $request The request of the settings page.
      *
      * @return FourEyesPage The requests the account may approve or withdraw, each with the protection
-     *                      value of its form, and the notice for a single administrator.
+     *                      value of its form; the warning after the approval switched itself off; the
+     *                      hints about lapsed requests of the account; what the page says at the switch
+     *                      and who can approve.
      *
      * @throws \RuntimeException If a store fails.
      */
     public function page(ServerRequestInterface $request): \TuurioId\Core\Protection\Api\FourEyesPage
     {
+        // Reading the settings page is one of the moments the core checks whether the approval still
+        // works (ANF-KERN-425).
+        $this->ensureEffective();
         $current = $this->sessions->current();
         $items = [];
         $cookies = [];
@@ -389,7 +528,7 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
                 $items[] = new \TuurioId\Core\Protection\Api\FourEyesItem($record->id, $record->request->summary, $record->request->summaryParameters, $record->requester, $record->createdAt, $record->expiresAt, $mayApprove, $mayWithdraw, $token);
             }
         }
-        return new \TuurioId\Core\Protection\Api\FourEyesPage($items, $this->notice(), array_keys($cookies));
+        return new \TuurioId\Core\Protection\Api\FourEyesPage($items, $this->notice(), array_keys($cookies), $current === null ? [] : $this->lapsedOf($current->account), $this->facts(), $this->approversOfCurrent());
     }
     /**
      * Acts on a decision: approve, reject or withdraw.
@@ -431,7 +570,7 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         }
     }
     /**
-     * Continues a renewed sign-in that returned for an approval or a confirmation in another browser.
+     * Continues a renewed sign-in that returned for an approval.
      *
      * @param VerifiedSignIn $verified The completed flow.
      *
@@ -441,9 +580,6 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
     {
         $context = $verified->context;
         try {
-            if (($context->values['step'] ?? null) === self::STEP_CONFIRM) {
-                return $this->completeConfirmation($verified);
-            }
             $pending = $this->store->take(self::KEY_PREFIX . 'approve:' . ($context->values['pending'] ?? ''));
             $current = $this->sessions->current();
             $parts = explode('|', $pending ?? '', 4);
@@ -461,7 +597,7 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         }
     }
     /**
-     * Answers a renewed sign-in of an approval or a confirmation that failed at Tuurio.
+     * Answers a renewed sign-in of an approval that failed at Tuurio.
      *
      * @param OidcFailure $failure The failure.
      *
@@ -470,106 +606,6 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
     public function failed(OidcFailure $failure): ResponseInterface
     {
         return $this->withMessage($failure->context->target ?? $this->site->currentSite()->homeUrl, \TuurioId\Core\Protection\Api\RenewedSignIn::failure($failure), 'renewed sign-in failed at Tuurio: ' . $failure->kind->value, null);
-    }
-    /**
-     * Takes the value of an opened confirmation link out of the address and binds it to the browser.
-     *
-     * The value never stays in the address bar: the answer is a redirect to the confirmation page
-     * without it, and the browser is remembered on the server for the opened link and the one request it
-     * belongs to (ANF-KERN-432 (3), ANF-KERN-106). Opening changes nothing else (ANF-KERN-107).
-     *
-     * @param ServerRequestInterface $request The request of the confirmation page with the parameter.
-     *
-     * @return ResponseInterface The redirect to the confirmation page, with the binding cookie; with
-     *                           {@see UserMessage::FourEyesLinkInvalid} if the link is unknown, used or
-     *                           expired.
-     */
-    public function openLink(ServerRequestInterface $request): ResponseInterface
-    {
-        $page = $this->site->confirmationPage();
-        try {
-            try {
-                $value = FormFields::read($request->getUri()->getQuery(), [self::LINK_PARAMETER])[self::LINK_PARAMETER] ?? '';
-            } catch (InvalidInput) {
-                $value = '';
-            }
-            $parts = explode('.', $value, 2);
-            $found = count($parts) === 2 && preg_match('/^[0-9a-f]{64}$/D', $parts[0]) === 1 ? $this->findLink($parts[0]) : null;
-            if ($found === null || $found[0]->linkCheck === null || !hash_equals($found[0]->linkCheck, self::linkCheck($parts[1]))) {
-                return $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'confirmation link unknown, used or expired', null);
-            }
-            $bindingValue = $this->binding->valueFor($request);
-            $this->store->put(self::openedKey(\TuurioId\Core\Protection\Api\BrowserBinding::fingerprint($bindingValue)), $parts[0] . '|' . $found[0]->id, max(1, $found[0]->expiresAt - $this->clock->now()));
-            return $this->responses->redirect($page, [\TuurioId\Core\Protection\Api\BrowserBinding::cookieHeader($bindingValue)]);
-        } catch (\Throwable $unexpected) {
-            return $this->unexpected($page, $unexpected);
-        }
-    }
-    /**
-     * Tells the confirmation page what to show for the link opened in this browser.
-     *
-     * @param ServerRequestInterface $request The request of the confirmation page.
-     *
-     * @return FourEyesConfirmationPage The question with the form; in another browser than the
-     *                                  requester's, the form that starts the renewed sign-in first; or
-     *                                  nothing if no link is open in this browser, or if the open link of
-     *                                  its subject belongs to another request than the one opened here.
-     *
-     * @throws \RuntimeException If a store fails.
-     */
-    public function confirmationPage(ServerRequestInterface $request): \TuurioId\Core\Protection\Api\FourEyesConfirmationPage
-    {
-        $opened = $this->openedLink($request);
-        if ($opened === null) {
-            return \TuurioId\Core\Protection\Api\FourEyesConfirmationPage::none();
-        }
-        [$subjectKey, $openedId] = $opened;
-        $found = $this->findLink($subjectKey);
-        if ($found === null || !hash_equals($found[0]->id, $openedId)) {
-            return \TuurioId\Core\Protection\Api\FourEyesConfirmationPage::none();
-        }
-        $record = $found[0];
-        $sameBrowser = $record->browser !== null && \TuurioId\Core\Protection\Api\BrowserBinding::matches($request, $record->browser);
-        $token = $this->formTokens->issue($request, self::PURPOSE_CONFIRM, $subjectKey . '|' . $record->id, self::FORM_SECONDS);
-        return $sameBrowser ? \TuurioId\Core\Protection\Api\FourEyesConfirmationPage::confirm($token, $record->request, $record->requester) : \TuurioId\Core\Protection\Api\FourEyesConfirmationPage::signInFirst($token, $record->request, $record->requester);
-    }
-    /**
-     * Acts on the confirmation page: confirm, reject, or sign in again first in another browser.
-     *
-     * @param ServerRequestInterface $request The submission of the confirmation page's form.
-     *
-     * @return ResponseInterface The redirect with the outcome, or to Tuurio for the renewed sign-in.
-     */
-    public function confirm(ServerRequestInterface $request): ResponseInterface
-    {
-        $page = $this->site->confirmationPage();
-        try {
-            try {
-                $fields = FormFields::fromPost($request, [\TuurioId\Core\Protection\Api\FormTokens::FIELD, self::CHOICE_FIELD], self::MAX_BODY_BYTES);
-            } catch (InvalidInput) {
-                return $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'form malformed', null);
-            }
-            $parts = explode('|', $this->formTokens->redeem($request, self::PURPOSE_CONFIRM, $fields[\TuurioId\Core\Protection\Api\FormTokens::FIELD] ?? '') ?? '', 2);
-            $found = count($parts) === 2 ? $this->findLink($parts[0]) : null;
-            if ($found === null || $found[0]->id !== $parts[1] || $this->openedLink($request) !== $parts) {
-                return $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'protection value missing, used, expired or from another browser, or link gone or not opened here', null);
-            }
-            [$record, $stored] = $found;
-            $sameBrowser = $record->browser !== null && \TuurioId\Core\Protection\Api\BrowserBinding::matches($request, $record->browser);
-            $choice = $fields[self::CHOICE_FIELD] ?? '';
-            if ($choice === self::CHOICE_CONFIRM && $sameBrowser || $choice === self::CHOICE_REJECT) {
-                // Confirming or rejecting uses the opened link up, whatever the outcome.
-                $this->forgetOpened($request);
-            }
-            return match ($choice) {
-                self::CHOICE_CONFIRM => $sameBrowser ? $this->runConfirmed($record, $stored, $parts[0], $page) : $this->withMessage($page, UserMessage::FourEyesConfirmSignInFirst, 'confirmation from another browser without a renewed sign-in', $record),
-                self::CHOICE_SIGN_IN => $this->startConfirmationSignIn($request, $record, $parts[0], $page),
-                self::CHOICE_REJECT => $this->rejectLink($record, $stored, $parts[0], $page),
-                default => $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'unknown answer', $record),
-            };
-        } catch (\Throwable $unexpected) {
-            return $this->unexpected($page, $unexpected);
-        }
     }
     /**
      * {@inheritDoc}
@@ -586,31 +622,59 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         return 900;
     }
     /**
-     * Lets requests lapse that expired or whose requester lost the rights for the operation or the link,
-     * and tells the requester (ANF-KERN-424); confirmation links lapse by their deadline alone.
+     * Checks that the approval still works, and lets requests lapse that expired, whose requester lost
+     * the rights for the operation or the link, or that no account can approve any more; the requester
+     * is told (ANF-KERN-424, ANF-KERN-425).
      *
-     * @throws \RuntimeException If the durable store fails.
+     * @throws \RuntimeException If the binding or the durable store fails.
      */
     public function run(): void
     {
+        $this->ensureEffective();
         foreach ($this->entries(self::COLLECTION) as [$record, $stored]) {
             if ($record->taken) {
                 continue;
             }
-            $reason = $record->isExpired($this->clock->now()) ? 'expired' : ($this->requesterValid($record) ? null : self::REQUESTER_LAPSED);
+            $reason = match (\true) {
+                $record->isExpired($this->clock->now()) => 'expired',
+                !$this->requesterValid($record) => self::REQUESTER_LAPSED,
+                $this->approvers($record) === [] => self::NO_APPROVER,
+                default => null,
+            };
             if ($reason !== null && $this->durable->replace(self::COLLECTION, self::key($record->request->subject), $stored, $record->asTaken()->encode(), $this->clock->now() + self::KEEP_SECONDS)) {
                 $this->lapse($record, $reason);
             }
         }
     }
     /**
-     * Lets every open request and confirmation link lapse, after the plugin was switched on again
-     * (ANF-KERN-630 (1)).
+     * Lets every open request lapse and tells each requester.
+     *
+     * @param string $reason Why, for the log.
+     *
+     * @return int The number of requests that lapsed.
+     *
+     * @throws \RuntimeException If the durable store fails; the requests that lapsed before stay
+     *                           lapsed.
+     */
+    private function lapseAll(string $reason): int
+    {
+        $count = 0;
+        foreach ($this->entries(self::COLLECTION) as [$record, $stored]) {
+            if (!$record->taken && $this->durable->replace(self::COLLECTION, self::key($record->request->subject), $stored, $record->asTaken()->encode(), $this->clock->now() + self::KEEP_SECONDS)) {
+                $this->lapse($record, $reason);
+                $count++;
+            }
+        }
+        return $count;
+    }
+    /**
+     * Lets every open request lapse, after the plugin was switched on again (ANF-KERN-630 (1)), and
+     * removes the confirmation links an earlier version left (ANF-KERN-425, ANF-KERN-627).
      *
      * Nothing asked for before the switch-off may take effect afterwards. Each open request lapses as on
-     * expiry: it is removed, logged, and its requester is told. Each open confirmation link is removed
-     * and logged; its requester is not mailed, as for a link that lapses otherwise. A request or link an
-     * approval or confirmation has taken at this moment is left to that approval.
+     * expiry: it is removed, logged, and its requester is told. A confirmation link of an earlier
+     * version can no longer be redeemed anyway; it is removed and logged, and its requester is not
+     * mailed. A request an approval has taken at this moment is left to that approval.
      *
      * @return int The number of requests and links that lapsed.
      *
@@ -619,39 +683,45 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      */
     public function voidAll(): int
     {
+        return $this->lapseAll('plugin switched on again') + $this->voidLegacyLinks('plugin switched on again');
+    }
+    /**
+     * Removes the confirmation links of earlier versions and logs each one.
+     *
+     * A link that cannot be deleted is not swallowed: the failure reaches the caller, so an update that
+     * removes the links is not reported as done and runs again (ANF-KERN-627, ANF-KERN-142).
+     *
+     * @param string $reason Why, for the log.
+     *
+     * @return int The number of links removed.
+     *
+     * @throws \RuntimeException If the durable store fails; the links removed before stay removed.
+     */
+    public function voidLegacyLinks(string $reason): int
+    {
         $count = 0;
-        foreach ($this->entries(self::COLLECTION) as [$record, $stored]) {
-            if (!$record->taken && $this->durable->replace(self::COLLECTION, self::key($record->request->subject), $stored, $record->asTaken()->encode(), $this->clock->now() + self::KEEP_SECONDS)) {
-                $this->lapse($record, 'plugin switched on again');
-                $count++;
-            }
-        }
-        foreach ($this->entries(self::LINK_COLLECTION) as [$record, $stored]) {
-            if (!$record->taken && $this->durable->replace(self::LINK_COLLECTION, self::key($record->request->subject), $stored, $record->asTaken()->encode(), $this->clock->now() + self::KEEP_SECONDS)) {
-                $this->forget(self::LINK_COLLECTION, self::key($record->request->subject));
-                $this->record('four_eyes.lapsed', $record, null, ['reason' => 'plugin switched on again']);
-                $count++;
-            }
+        foreach ($this->entries(self::LINK_COLLECTION) as [$record]) {
+            $this->durable->delete(self::LINK_COLLECTION, self::key($record->request->subject));
+            $this->record('four_eyes.lapsed', $record, null, ['reason' => $reason]);
+            $count++;
         }
         return $count;
     }
     /**
-     * Lets the open requests and links of a Tuurio account lapse after its logout from Tuurio
+     * Lets the open requests of a Tuurio account lapse after its logout from Tuurio
      * (ANF-KERN-136, UC-14).
      *
      * A logout from Tuurio makes every running operation of the account void: what its renewed
-     * sign-in asked for before must not take effect through a second administrator's approval or a
-     * confirmation link afterwards, also not from another browser. Each open request of that Tuurio
-     * account lapses as on expiry — removed, logged, its requester told — and each open confirmation
-     * link is removed and logged. A request or link an approval or confirmation has taken at this
-     * moment is left to it, as in {@see self::voidAll()}.
+     * sign-in asked for before must not take effect through another administrator's approval
+     * afterwards. Each open request of that Tuurio account lapses as on expiry: removed, logged, its
+     * requester told. A request an approval has taken at this moment is left to it, as in
+     * {@see self::voidAll()}.
      *
      * @param TuurioAccountId $tuurioAccount The Tuurio account the logout names.
      *
-     * @return int The number of requests and links that lapsed.
+     * @return int The number of requests that lapsed.
      *
-     * @throws \RuntimeException If the durable store fails; the requests and links removed before stay
-     *                           removed.
+     * @throws \RuntimeException If the durable store fails; the requests removed before stay removed.
      */
     public function signedOutAtTuurio(TuurioAccountId $tuurioAccount): int
     {
@@ -662,37 +732,71 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
                 $count++;
             }
         }
-        foreach ($this->entries(self::LINK_COLLECTION) as [$record, $stored]) {
-            if (!$record->taken && $record->requesterTuurio->equals($tuurioAccount) && $this->durable->replace(self::LINK_COLLECTION, self::key($record->request->subject), $stored, $record->asTaken()->encode(), $this->clock->now() + self::KEEP_SECONDS)) {
-                $this->forget(self::LINK_COLLECTION, self::key($record->request->subject));
-                $this->record('four_eyes.lapsed', $record, null, ['reason' => 'requester signed out at Tuurio']);
-                $count++;
-            }
-        }
         return $count;
     }
     /**
-     * Removes the open requests and links of a deleted account (ANF-KERN-130).
+     * Removes the open requests of a deleted account (ANF-KERN-130) and switches the approval off if
+     * no other account can approve any more (ANF-KERN-425).
      *
      * @param AccountRef $account The account.
      *
-     * @throws \RuntimeException If the durable store fails.
+     * @throws \RuntimeException If the binding or the durable store fails.
      */
     public function accountDeleted(AccountRef $account): void
     {
         $this->removeRequestsOf($account, 'requester deleted', \true);
+        $this->ensureEffective($account);
     }
     /**
-     * Removes the open requests and links of a locked account; a locked account can neither be asked
-     * nor approve (ANF-KERN-424 F4).
+     * Removes the open requests of a locked account, which can neither ask nor approve (ANF-KERN-424
+     * F4), and switches the approval off if no other account can approve any more (ANF-KERN-425).
      *
      * @param AccountRef $account The account.
      *
-     * @throws \RuntimeException If the durable store fails.
+     * @throws \RuntimeException If the binding or the durable store fails.
      */
     public function accountLocked(AccountRef $account): void
     {
         $this->removeRequestsOf($account, 'requester locked', \true);
+        $this->ensureEffective($account);
+    }
+    /**
+     * Switches the approval off at once if, without the rights of this account, no other account can
+     * approve any more (ANF-KERN-425): the warning before the change says so, and the requests that can
+     * no longer be approved lapse now, not at the next periodic run.
+     *
+     * @param AccountRef $account The account that lost the rights of an administrator.
+     *
+     * @throws \RuntimeException If the binding or the durable store fails.
+     */
+    public function administratorRightsLost(AccountRef $account): void
+    {
+        $this->ensureEffective($account);
+    }
+    /**
+     * Does nothing: a change of the pool changes no open request.
+     *
+     * @param AccountRef $before The account before.
+     * @param AccountRef $after  The account after.
+     */
+    public function accountPoolChanged(AccountRef $before, AccountRef $after): void
+    {
+    }
+    /**
+     * Does nothing: an account usable again changes no open request.
+     *
+     * @param AccountRef $account The account.
+     */
+    public function accountReactivated(AccountRef $account): void
+    {
+    }
+    /**
+     * Does nothing: an unlocked account changes no open request.
+     *
+     * @param AccountRef $account The account.
+     */
+    public function accountUnlocked(AccountRef $account): void
+    {
     }
     /**
      * Does nothing: raised rights change no open request.
@@ -733,6 +837,9 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
                 }
             }
         }
+        foreach ($this->lapsedOf($account) as $lapsed) {
+            $items[] = new PersonalDataItem('four_eyes_lapsed', ['summary' => $lapsed->summary->value, 'lapsed' => gmdate('Y-m-d\TH:i:s\Z', $lapsed->lapsedAt)]);
+        }
         return $items;
     }
     /**
@@ -771,6 +878,73 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
                 }
             }
         }
+        // The hints of the account go with it: nobody is left to read them.
+        $prefix = self::lapsedPrefix($account);
+        foreach ($this->lapsedEntries($prefix) as $key) {
+            $this->durable->delete(self::LAPSED_COLLECTION, $key);
+        }
+    }
+    /**
+     * Lists the hints about lapsed requests of an account, the newest first (ANF-KERN-424).
+     *
+     * @param AccountRef $account The requester.
+     *
+     * @return list<FourEyesLapsed> The hints that are not older than {@see self::KEEP_SECONDS}.
+     *
+     * @throws \RuntimeException If the durable store fails.
+     */
+    private function lapsedOf(AccountRef $account): array
+    {
+        $found = [];
+        foreach ($this->lapsedEntries(self::lapsedPrefix($account)) as $key) {
+            $entry = $this->durable->get(self::LAPSED_COLLECTION, $key);
+            $decoded = $entry === null ? null : json_decode($entry->value, \true);
+            if (!is_array($decoded)) {
+                continue;
+            }
+            $summary = is_string($decoded['summary'] ?? null) ? UserMessage::tryFrom($decoded['summary']) : null;
+            $parameters = is_array($decoded['parameters'] ?? null) ? array_values(array_filter($decoded['parameters'], is_string(...))) : [];
+            if ($summary !== null && is_int($decoded['at'] ?? null)) {
+                $found[] = new \TuurioId\Core\Protection\Api\FourEyesLapsed($summary, $parameters, $decoded['at']);
+            }
+        }
+        usort($found, static fn(\TuurioId\Core\Protection\Api\FourEyesLapsed $a, \TuurioId\Core\Protection\Api\FourEyesLapsed $b): int => $b->lapsedAt <=> $a->lapsedAt);
+        return $found;
+    }
+    /**
+     * Lists the keys of the hints that begin with a prefix.
+     *
+     * @param string $prefix The prefix of an account.
+     *
+     * @return list<string> The keys.
+     *
+     * @throws \RuntimeException If the durable store fails.
+     */
+    private function lapsedEntries(string $prefix): array
+    {
+        $keys = [];
+        $after = null;
+        do {
+            $page = $this->durable->entries(self::LAPSED_COLLECTION, $after, self::PAGE);
+            foreach ($page as $entry) {
+                $after = $entry->key;
+                if (str_starts_with($entry->key, $prefix)) {
+                    $keys[] = $entry->key;
+                }
+            }
+        } while ($page !== []);
+        return $keys;
+    }
+    /**
+     * Returns the prefix of the keys of an account's hints.
+     *
+     * @param AccountRef $account The requester.
+     *
+     * @return string 64 hexadecimal characters and a hyphen.
+     */
+    private static function lapsedPrefix(AccountRef $account): string
+    {
+        return hash('sha256', 'tuurio-id:four-eyes-lapsed:' . $account->pool . '|' . $account->id) . '-';
     }
     /**
      * Starts or completes an approval.
@@ -836,9 +1010,16 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         $outcome = $this->runner->run($record->request, $record->state, new \TuurioId\Core\Protection\Api\OperationActors($record->requester, $record->requesterTuurio, $approver, $approverTuurio));
         $this->forget(self::COLLECTION, $key);
         $this->record('four_eyes.approved', $record, $approver);
-        $body = $outcome === UserMessage::CriticalOperationDone ? UserMessage::FourEyesDoneBody : UserMessage::FourEyesNotDoneBody;
-        $this->mail($record->requester, UserMessage::FourEyesResultSubject, $body, $record);
-        $this->mail($approver, UserMessage::FourEyesResultSubject, $body, $record);
+        [$subject, $body] = $outcome === UserMessage::CriticalOperationDone ? [UserMessage::FourEyesDoneSubject, UserMessage::FourEyesDoneBody] : [UserMessage::FourEyesNotDoneSubject, UserMessage::FourEyesNotDoneBody];
+        $this->mail($record->requester, $subject, $body, $record, $approver);
+        $this->mail($approver, $subject, $body, $record, $approver);
+        // The operation may have taken away the only other account that can approve, for example by
+        // removing its connection: the approval switches itself off at once (ANF-KERN-425).
+        try {
+            $this->ensureEffective();
+        } catch (\Throwable $failure) {
+            $this->logger->error('tuurio-id.four-eyes.unexpected-error', ['error' => $failure::class]);
+        }
         return $this->responses->withMessage($target, $outcome);
     }
     /**
@@ -887,149 +1068,9 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         }
         $this->forget(self::COLLECTION, $key);
         $this->record('four_eyes.rejected', $record, $actor);
-        $this->mail($record->requester, UserMessage::FourEyesResultSubject, UserMessage::FourEyesRejectedBody, $record);
-        $this->mail($actor, UserMessage::FourEyesResultSubject, UserMessage::FourEyesRejectedBody, $record);
+        $this->mail($record->requester, UserMessage::FourEyesRejectedSubject, UserMessage::FourEyesRejectedBody, $record, $actor);
+        $this->mail($actor, UserMessage::FourEyesRejectedSubject, UserMessage::FourEyesRejectedBody, $record, $actor);
         return $this->responses->withMessage($target, UserMessage::FourEyesRejected);
-    }
-    /**
-     * Mails a confirmation link to the only administrator (ANF-KERN-425).
-     *
-     * @param ServerRequestInterface $browser The request of the requester's browser.
-     * @param FourEyesRequest        $record  The request without a link.
-     * @param string                 $target  The return page.
-     *
-     * @return ResponseInterface The redirect with {@see UserMessage::FourEyesConfirmationSent}, with the
-     *                           binding cookie of this browser.
-     *
-     * @throws \RuntimeException If a store fails.
-     */
-    private function sendLink(ServerRequestInterface $browser, \TuurioId\Core\Protection\Api\FourEyesRequest $record, string $target): ResponseInterface
-    {
-        $value = Base64Url::encode($this->random->bytes(32));
-        $bindingValue = $this->binding->valueFor($browser);
-        $now = $this->clock->now();
-        $subjectKey = self::key($record->request->subject);
-        $linked = new \TuurioId\Core\Protection\Api\FourEyesRequest($record->id, $record->request, $record->state, $record->requester, $record->requesterTuurio, $now, $now + self::LINK_SECONDS, self::linkCheck($value), \TuurioId\Core\Protection\Api\BrowserBinding::fingerprint($bindingValue));
-        // A new link for the same subject replaces the open one, so there is never more than one
-        // (ANF-KERN-106).
-        $this->durable->put(self::LINK_COLLECTION, $subjectKey, $linked->encode(), $linked->expiresAt + self::KEEP_SECONDS);
-        $address = AddressQuery::append($this->site->confirmationPage(), [self::LINK_PARAMETER => $subjectKey . '.' . $value]);
-        $sent = $this->mail($record->requester, UserMessage::FourEyesConfirmSubject, UserMessage::FourEyesConfirmBody, $record, $address);
-        $this->record('four_eyes.link_sent', $linked, null);
-        if (!$sent) {
-            return $this->withMessage($target, UserMessage::CriticalOperationFailed, 'confirmation link could not be mailed', $linked);
-        }
-        return $this->responses->redirect(AddressQuery::append($target, [\TuurioId\Core\Protection\Api\CoreResponses::MESSAGE_PARAMETER => UserMessage::FourEyesConfirmationSent->value]), [\TuurioId\Core\Protection\Api\BrowserBinding::cookieHeader($bindingValue)]);
-    }
-    /**
-     * Runs the operation of a confirmed link.
-     *
-     * @param FourEyesRequest $record     The request.
-     * @param string          $stored     The request as stored.
-     * @param string          $subjectKey Its key.
-     * @param string          $page       The confirmation page.
-     *
-     * @return ResponseInterface The redirect with the outcome.
-     *
-     * @throws \RuntimeException If the durable store fails.
-     */
-    private function runConfirmed(\TuurioId\Core\Protection\Api\FourEyesRequest $record, string $stored, string $subjectKey, string $page): ResponseInterface
-    {
-        if (!$this->durable->replace(self::LINK_COLLECTION, $subjectKey, $stored, $record->asTaken()->encode(), $this->clock->now() + self::KEEP_SECONDS)) {
-            return $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'link used by another confirmation', $record);
-        }
-        if (!$this->requesterValid($record)) {
-            $this->forget(self::LINK_COLLECTION, $subjectKey);
-            $this->record('four_eyes.lapsed', $record, null);
-            return $this->responses->withMessage($page, UserMessage::FourEyesExpired);
-        }
-        if ($this->approvers($record) !== []) {
-            // The link stood in for a second administrator; now there is one, so the request goes to
-            // the four-eyes approval instead (ANF-KERN-136 (2)).
-            $this->forget(self::LINK_COLLECTION, $subjectKey);
-            $this->record('four_eyes.lapsed', $record, null, ['reason' => 'a second administrator can approve now']);
-            $this->mail($record->requester, UserMessage::FourEyesResultSubject, UserMessage::FourEyesSecondAdminBody, $record);
-            return $this->responses->withMessage($page, UserMessage::FourEyesSecondAdmin);
-        }
-        $outcome = $this->runner->run($record->request, $record->state, new \TuurioId\Core\Protection\Api\OperationActors($record->requester, $record->requesterTuurio));
-        $this->forget(self::LINK_COLLECTION, $subjectKey);
-        $this->record('four_eyes.confirmed', $record, null);
-        $this->mail($record->requester, UserMessage::FourEyesResultSubject, $outcome === UserMessage::CriticalOperationDone ? UserMessage::FourEyesDoneBody : UserMessage::FourEyesNotDoneBody, $record);
-        return $this->responses->withMessage($page, $outcome);
-    }
-    /**
-     * Rejects a confirmation link.
-     *
-     * @param FourEyesRequest $record     The request.
-     * @param string          $stored     The request as stored.
-     * @param string          $subjectKey Its key.
-     * @param string          $page       The confirmation page.
-     *
-     * @return ResponseInterface The redirect with {@see UserMessage::FourEyesRejected}.
-     *
-     * @throws \RuntimeException If the durable store fails.
-     */
-    private function rejectLink(\TuurioId\Core\Protection\Api\FourEyesRequest $record, string $stored, string $subjectKey, string $page): ResponseInterface
-    {
-        if ($this->durable->replace(self::LINK_COLLECTION, $subjectKey, $stored, $record->asTaken()->encode(), $this->clock->now() + self::KEEP_SECONDS)) {
-            $this->forget(self::LINK_COLLECTION, $subjectKey);
-            $this->record('four_eyes.rejected', $record, null);
-        }
-        return $this->responses->withMessage($page, UserMessage::FourEyesRejected);
-    }
-    /**
-     * Starts the renewed sign-in that lets another browser confirm a link (ANF-KERN-108).
-     *
-     * @param ServerRequestInterface $browser    The request of this browser.
-     * @param FourEyesRequest        $record     The request.
-     * @param string                 $subjectKey Its key.
-     * @param string                 $page       The confirmation page.
-     *
-     * @return ResponseInterface The redirect to Tuurio.
-     *
-     * @throws \RuntimeException If a store fails.
-     */
-    private function startConfirmationSignIn(ServerRequestInterface $browser, \TuurioId\Core\Protection\Api\FourEyesRequest $record, string $subjectKey, string $page): ResponseInterface
-    {
-        $bindingValue = \TuurioId\Core\Protection\Api\BrowserBinding::fromRequest($browser);
-        if ($bindingValue === null) {
-            return $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'browser without binding', $record);
-        }
-        try {
-            $start = $this->renewed->start($browser, $record->requester, $page, ['step' => self::STEP_CONFIRM, 'subject' => $subjectKey, 'id' => $record->id, 'browser' => \TuurioId\Core\Protection\Api\BrowserBinding::fingerprint($bindingValue)]);
-        } catch (OidcFailure $failure) {
-            return $this->withMessage($page, \TuurioId\Core\Protection\Api\RenewedSignIn::failure($failure), 'flow to Tuurio could not start', $record);
-        }
-        return $this->responses->redirect($start->authorizationUrl, [$start->bindingCookie]);
-    }
-    /**
-     * Binds a link to the browser of a renewed sign-in with the requester's Tuurio account.
-     *
-     * @param VerifiedSignIn $verified The completed flow.
-     *
-     * @return ResponseInterface The redirect to the confirmation page.
-     *
-     * @throws \RuntimeException If a store fails.
-     */
-    private function completeConfirmation(VerifiedSignIn $verified): ResponseInterface
-    {
-        $values = $verified->context->values;
-        $page = $verified->context->target;
-        $subjectKey = $values['subject'] ?? '';
-        $browser = $values['browser'] ?? '';
-        $found = $this->findLink($subjectKey);
-        if ($found === null || $found[0]->id !== ($values['id'] ?? null) || preg_match('/^[0-9a-f]{64}$/D', $browser) !== 1) {
-            return $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'link gone during the renewed sign-in', null);
-        }
-        [$record, $stored] = $found;
-        $identity = $verified->identity;
-        if (!$identity->tuurioAccount->equals($record->requesterTuurio) || !\TuurioId\Core\Protection\Api\Reauthentication::isFresh($identity->authTime, $this->clock->now())) {
-            return $this->withMessage($page, UserMessage::CriticalOperationOtherPerson, 'another Tuurio account or an old sign-in confirms the link', $record);
-        }
-        if (!$this->durable->replace(self::LINK_COLLECTION, $subjectKey, $stored, $record->withBrowser($browser)->encode(), $record->expiresAt + self::KEEP_SECONDS)) {
-            return $this->withMessage($page, UserMessage::FourEyesLinkInvalid, 'link changed during the renewed sign-in', $record);
-        }
-        return $this->responses->redirect($page);
     }
     /**
      * Decides whether an account may approve or reject a request: the one definition.
@@ -1109,7 +1150,8 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         return $link !== null && $link->equals($record->requesterTuurio);
     }
     /**
-     * Ends a request that lapsed and tells the requester.
+     * Ends a request that lapsed, tells the requester by e-mail and leaves the hint for the plugin
+     * (ANF-KERN-424).
      *
      * @param FourEyesRequest $record The request, already taken.
      * @param string          $reason Why, for the log.
@@ -1118,7 +1160,24 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
     {
         $this->forget(self::COLLECTION, self::key($record->request->subject));
         $this->record('four_eyes.lapsed', $record, null, ['reason' => $reason]);
-        $this->mail($record->requester, UserMessage::FourEyesResultSubject, UserMessage::FourEyesLapsedBody, $record);
+        // The hint in the plugin: nothing was carried out, the change is to be asked for again. A
+        // withdrawn request needs none, the requester did it.
+        if ($reason !== 'withdrawn') {
+            try {
+                $now = $this->clock->now();
+                $this->durable->put(self::LAPSED_COLLECTION, self::lapsedPrefix($record->requester) . $record->id, StrictJson::encode(['summary' => $record->request->summary->value, 'parameters' => $record->request->summaryParameters, 'at' => $now], \true), $now + self::KEEP_SECONDS);
+            } catch (\Throwable $failure) {
+                $this->logger->warning('tuurio-id.four-eyes.delete-failed', ['error' => $failure::class]);
+            }
+        }
+        // The e-mail says why the request lapsed, in words of the recipient (ANF-KERN-424).
+        $why = match ($reason) {
+            'expired' => UserMessage::FourEyesLapsedExpired,
+            'withdrawn' => UserMessage::FourEyesLapsedWithdrawn,
+            'no other account can approve', 'plugin switched on again' => UserMessage::FourEyesLapsedSwitchedOff,
+            default => UserMessage::FourEyesLapsedAccess,
+        };
+        $this->mail($record->requester, UserMessage::FourEyesLapsedSubject, UserMessage::FourEyesLapsedBody, $record, null, $why);
     }
     /**
      * Finds an open request by its identifier.
@@ -1138,32 +1197,6 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
             }
         }
         return null;
-    }
-    /**
-     * Finds an open confirmation link by the key of its subject.
-     *
-     * @param string $subjectKey The key.
-     *
-     * @return array{FourEyesRequest, string}|null The request and its stored form, or null if it is
-     *                                             unknown, taken, expired or unreadable.
-     *
-     * @throws \RuntimeException If the durable store fails.
-     */
-    private function findLink(string $subjectKey): ?array
-    {
-        if (preg_match('/^[0-9a-f]{64}$/D', $subjectKey) !== 1) {
-            return null;
-        }
-        $entry = $this->durable->get(self::LINK_COLLECTION, $subjectKey);
-        if ($entry === null) {
-            return null;
-        }
-        try {
-            $record = \TuurioId\Core\Protection\Api\FourEyesRequest::decode($entry->value);
-        } catch (InvalidInput) {
-            return null;
-        }
-        return $record->taken || $record->isExpired($this->clock->now()) ? null : [$record, $entry->value];
     }
     /**
      * Lists the readable requests of a collection, read to its end.
@@ -1213,37 +1246,6 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
         return $open;
     }
     /**
-     * Reads the link opened in this browser.
-     *
-     * @param ServerRequestInterface $request The request.
-     *
-     * @return array{string, string}|null The key of the link's subject and the identifier of its request,
-     *                                    or null if this browser opened no link.
-     *
-     * @throws \RuntimeException If the store fails.
-     */
-    private function openedLink(ServerRequestInterface $request): ?array
-    {
-        $bindingValue = \TuurioId\Core\Protection\Api\BrowserBinding::fromRequest($request);
-        $opened = $bindingValue === null ? null : $this->store->get(self::openedKey(\TuurioId\Core\Protection\Api\BrowserBinding::fingerprint($bindingValue)));
-        $parts = explode('|', $opened ?? '', 2);
-        return count($parts) === 2 ? [$parts[0], $parts[1]] : null;
-    }
-    /**
-     * Forgets the link opened in this browser.
-     *
-     * @param ServerRequestInterface $request The request.
-     *
-     * @throws \RuntimeException If the store fails.
-     */
-    private function forgetOpened(ServerRequestInterface $request): void
-    {
-        $bindingValue = \TuurioId\Core\Protection\Api\BrowserBinding::fromRequest($request);
-        if ($bindingValue !== null) {
-            $this->store->delete(self::openedKey(\TuurioId\Core\Protection\Api\BrowserBinding::fingerprint($bindingValue)));
-        }
-    }
-    /**
      * Deletes a finished request; a failing store leaves it to its deadline (ANF-KERN-137).
      *
      * @param string $collection The collection.
@@ -1265,20 +1267,29 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      * address at Tuurio ({@see MessageValues::changeForMail()}): the pages of the administration show
      * the address to whoever decides, the mails do not carry it into mailboxes.
      *
-     * @param UserMessage     $body   The text.
-     * @param FourEyesRequest $record The request.
-     * @param string|null     $link   The confirmation link, or null.
+     * The subject names the website without its scheme; the name of an account is the administrator
+     * the e-mail is about (who asked, approved or rejected); the link leads to the approvals; a
+     * sentence says why a request lapsed.
+     *
+     * @param UserMessage      $body   The text.
+     * @param FourEyesRequest  $record The request.
+     * @param AccountRef|null  $person The administrator the e-mail names; null names who asked.
+     * @param UserMessage|null $why    Why the request lapsed, or null.
      *
      * @return list<string> The values in the order of the text's placeholders.
      */
-    private function mailValues(UserMessage $body, \TuurioId\Core\Protection\Api\FourEyesRequest $record, ?string $link): array
+    private function mailValues(UserMessage $body, \TuurioId\Core\Protection\Api\FourEyesRequest $record, ?AccountRef $person = null, ?UserMessage $why = null): array
     {
+        $home = $this->site->currentSite()->homeUrl;
         $values = [];
         foreach ($body->placeholders() as $placeholder) {
             $values[] = match ($placeholder) {
                 MessagePlaceholder::ChangeSummary => MessageValues::changeForMail($record->request->summary, $record->request->summaryParameters),
-                MessagePlaceholder::Link, MessagePlaceholder::ConfirmationAddress => $link ?? '',
-                default => $this->site->currentSite()->homeUrl,
+                MessagePlaceholder::WebsiteHost => MessageValues::host($home),
+                MessagePlaceholder::AccountName => $this->administratorMail->accountName($person ?? $record->requester),
+                MessagePlaceholder::Link => $this->administratorMail->pageAddress(AdminPage::Approvals) ?: $home,
+                MessagePlaceholder::Sentence => MessageValues::sentence($why),
+                default => $home,
             };
         }
         return $values;
@@ -1291,7 +1302,7 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
     private function mailOthers(\TuurioId\Core\Protection\Api\FourEyesRequest $record): void
     {
         try {
-            $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, $record->request->area, $record->requester, UserMessage::FourEyesRequestSubject, UserMessage::FourEyesRequestBody, $this->mailValues(UserMessage::FourEyesRequestBody, $record, null));
+            $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, $record->request->area, $record->requester, UserMessage::FourEyesRequestSubject, UserMessage::FourEyesRequestBody, $this->mailValues(UserMessage::FourEyesRequestBody, $record));
         } catch (\Throwable $failure) {
             $this->logger->error('tuurio-id.four-eyes.mail-failed', ['error' => $failure::class]);
         }
@@ -1303,13 +1314,14 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
      * @param UserMessage     $subject The subject.
      * @param UserMessage     $body    The text.
      * @param FourEyesRequest $record  The request the mail is about.
-     * @param string|null     $link    The confirmation link, for {@see UserMessage::FourEyesConfirmBody}.
+     * @param AccountRef|null $person  The administrator who decided, or null.
+     * @param UserMessage|null $why    Why the request lapsed, or null.
      *
      * @return bool True if the binding accepted the mail.
      */
-    private function mail(AccountRef $account, UserMessage $subject, UserMessage $body, \TuurioId\Core\Protection\Api\FourEyesRequest $record, ?string $link = null): bool
+    private function mail(AccountRef $account, UserMessage $subject, UserMessage $body, \TuurioId\Core\Protection\Api\FourEyesRequest $record, ?AccountRef $person = null, ?UserMessage $why = null): bool
     {
-        $parameters = $this->mailValues($body, $record, $link);
+        $parameters = $this->mailValues($body, $record, $person, $why);
         try {
             $sent = $this->mailer->sendToAccount($account, $subject, $body, $parameters);
         } catch (\Throwable) {
@@ -1364,31 +1376,6 @@ final class FourEyesApproval implements PeriodicTask, AccountEventListener, Open
     private static function key(string $subject): string
     {
         return hash('sha256', 'tuurio-id:four-eyes-subject:' . $subject);
-    }
-    /**
-     * Returns the check value of a link value; only it is stored (ANF-KERN-106).
-     *
-     * @param string $value The link value.
-     *
-     * @return string 64 hexadecimal characters.
-     */
-    private static function linkCheck(
-        #[\SensitiveParameter]
-        string $value
-    ): string
-    {
-        return hash('sha256', 'tuurio-id:four-eyes-link:' . $value);
-    }
-    /**
-     * Returns the short-lived key of a link opened in a browser.
-     *
-     * @param string $browser The fingerprint of the browser's binding.
-     *
-     * @return string The key.
-     */
-    private static function openedKey(string $browser): string
-    {
-        return self::KEY_PREFIX . 'opened:' . $browser;
     }
     /**
      * Returns a page of the current website to return to.

@@ -19,7 +19,6 @@ namespace TuurioId\WordPress\OtherPlugins;
 
 defined('ABSPATH') || exit;
 use TuurioId\Core\Settings\Api\SetupState;
-use TuurioId\WordPress\Admin\DiagnosisScreen;
 use TuurioId\WordPress\AdminPages;
 use TuurioId\WordPress\CoreServices;
 use TuurioId\WordPress\HostDiagnosisTexts;
@@ -102,16 +101,43 @@ final class VersionWatch
         if (SetupState::Connected !== $core->setup->state() || is_multisite() && !is_main_site()) {
             return array('first' => 0, 'reminded' => 0);
         }
-        $found ??= \TuurioId\WordPress\OtherPlugins\Detection::found();
-        if (isset(array_values($found)[0]['findings']) || array() === $found) {
-            // The same look takes back the decisions the new versions end (ANF-WP-216, ANF-WP-217).
-            \TuurioId\WordPress\OtherPlugins\Decisions::held();
+        if (null === $found) {
+            $detected = \TuurioId\WordPress\OtherPlugins\Detection::found();
+            $found = $detected;
+        } else {
+            $detected = self::detected($found);
         }
+        // The same look takes back the decisions the new versions end (ANF-WP-216, ANF-WP-217); a
+        // version that has a decision which holds needs none, so it is neither mailed nor reminded of.
+        $held = \TuurioId\WordPress\OtherPlugins\Decisions::held($detected);
         $plugins = array();
         foreach ($found as $id => $plugin) {
-            $plugins[$id] = array('version' => $plugin['version'], 'pending' => self::pending($plugin), 'sentence' => self::sentence($plugin));
+            $plugins[$id] = array('version' => $plugin['version'], 'pending' => self::pending($plugin) && !isset($held[(string) $id]), 'name' => $plugin['name'], 'approved' => (string) $plugin['approved']);
         }
-        return $core->extension_versions->look($plugins, home_url('/'), AdminPages::tab(AdminPages::DIAGNOSIS, DiagnosisScreen::TAB_PLUGINS), static fn(int $time): string => self::day($time));
+        return $core->extension_versions->look($plugins, home_url('/'), AdminPages::url(AdminPages::OTHER_PLUGINS), static fn(int $time): string => self::day($time));
+    }
+    /**
+     * Returns plugins handed in as the detection returns them, so that the decisions are read from them
+     * instead of a detection of their own.
+     *
+     * @param array<int|string, array<string, mixed>> $found The plugins handed in.
+     *
+     * @return array<int|string, array{name: string, text: string, findings: list<string>, group: string, version: string, approved: string|null, rule: string, third_part: bool}>|null
+     *         The plugins; null if one of them lacks a value of the detection, so that the decisions
+     *         detect the plugins themselves.
+     */
+    private static function detected(array $found): ?array
+    {
+        $detected = array();
+        foreach ($found as $id => $plugin) {
+            $findings = $plugin['findings'] ?? null;
+            $approved = $plugin['approved'] ?? null;
+            if (!is_array($findings) || !is_string($plugin['name'] ?? null) || !is_string($plugin['text'] ?? null) || !is_string($plugin['group'] ?? null) || !is_string($plugin['version'] ?? null) || !is_string($plugin['rule'] ?? null) || !(null === $approved || is_string($approved))) {
+                return null;
+            }
+            $detected[$id] = array('name' => $plugin['name'], 'text' => $plugin['text'], 'findings' => array_values(array_filter($findings, 'is_string')), 'group' => $plugin['group'], 'version' => $plugin['version'], 'approved' => $approved, 'rule' => $plugin['rule'], 'third_part' => \true === ($plugin['third_part'] ?? \false));
+        }
+        return $detected;
     }
     /**
      * Tells whether the installed version of a detected plugin needs a decision because of its version.
@@ -167,9 +193,15 @@ final class VersionWatch
             return array();
         }
         $known = null;
+        $held = null;
         $notices = array();
         foreach ($found ?? self::with_approval() as $id => $plugin) {
             if (!self::pending($plugin)) {
+                continue;
+            }
+            // A decision that holds for this version ends the notice as it ends the reminder (ANF-WP-216).
+            $held ??= \TuurioId\WordPress\OtherPlugins\Decisions::held(null === $found ? null : self::detected($found));
+            if (isset($held[(string) $id])) {
                 continue;
             }
             $known ??= $core->extension_versions->known();

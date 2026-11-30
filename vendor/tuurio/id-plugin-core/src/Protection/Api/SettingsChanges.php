@@ -22,18 +22,21 @@ use TuurioIdVendor\Psr\Log\LoggerInterface;
 use TuurioId\Core\AccountLink\Api\AccountLinks;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AccountDirectory;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\AuditEntry;
 use TuurioId\Core\Binding\Api\AuditLog;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\SettingsSource;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Settings\Api\CoreSettings;
+use TuurioId\Core\Settings\Api\HostSettings;
 use TuurioId\Core\Settings\Api\SettingsCatalog;
 use TuurioId\Core\Settings\Api\SettingsWriter;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -77,10 +80,47 @@ final class SettingsChanges implements \TuurioId\Core\Protection\Api\CriticalOpe
      * @param CoreResponses      $responses         Builder of redirects.
      * @param Clock              $clock             The clock.
      * @param LoggerInterface    $logger            The log.
+     * @param HostSettings|null  $hostSettings      The settings the binding registered: a change in the
+     *                                              direction their registration names as weakening
+     *                                              goes the way of the weakening ones (ANF-KERN-734);
+     *                                              null for a binding without settings of its own.
      */
-    public function __construct(private readonly \TuurioId\Core\Protection\Api\CriticalOperations $critical, private readonly SettingsWriter $writer, private readonly SettingsSource $source, private readonly AccountDirectory $accounts, private readonly AccountLinks $links, private readonly HostSessions $sessions, private readonly AdministratorMail $administratorMail, private readonly AuditLog $audit, private readonly SiteContext $site, private readonly \TuurioId\Core\Protection\Api\CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger)
+    public function __construct(private readonly \TuurioId\Core\Protection\Api\CriticalOperations $critical, private readonly SettingsWriter $writer, private readonly SettingsSource $source, private readonly AccountDirectory $accounts, private readonly AccountLinks $links, private readonly HostSessions $sessions, private readonly AdministratorMail $administratorMail, private readonly AuditLog $audit, private readonly SiteContext $site, private readonly \TuurioId\Core\Protection\Api\CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger, private readonly ?HostSettings $hostSettings = null)
     {
         $this->logger = GuardedLogger::around($logger);
+    }
+    /**
+     * Creates the entrance and registers it as the handler of {@see CriticalOperation::WeakenSettings}.
+     *
+     * The way a binding builds this class: the core registers the handlers of the operations it runs
+     * itself, so no binding can leave this one out (ANF-KERN-422). Called once while the binding builds
+     * the core's services.
+     *
+     * @param CriticalOperationRegistry $registry          The register of critical operations.
+     * @param CriticalOperations        $critical          The entrance for critical operations.
+     * @param SettingsWriter            $writer            The one write path of the settings.
+     * @param SettingsSource            $source            The stored settings.
+     * @param AccountDirectory          $accounts          The website's accounts.
+     * @param AccountLinks              $links             Lookup of account links.
+     * @param HostSessions              $sessions          The host's sessions.
+     * @param AdministratorMail         $administratorMail The one definition of the recipients of mails
+     *                                                     to administrators.
+     * @param AuditLog                  $audit             The log store.
+     * @param SiteContext               $site              The website and the current request.
+     * @param CoreResponses             $responses         Builder of redirects.
+     * @param Clock                     $clock             The clock.
+     * @param LoggerInterface           $logger            The log.
+     * @param HostSettings|null         $hostSettings      The settings the binding registered, or null.
+     *
+     * @return self The entrance of the settings page.
+     *
+     * @throws \LogicException If the operation has a handler already.
+     */
+    public static function register(\TuurioId\Core\Protection\Api\CriticalOperationRegistry $registry, \TuurioId\Core\Protection\Api\CriticalOperations $critical, SettingsWriter $writer, SettingsSource $source, AccountDirectory $accounts, AccountLinks $links, HostSessions $sessions, AdministratorMail $administratorMail, AuditLog $audit, SiteContext $site, \TuurioId\Core\Protection\Api\CoreResponses $responses, Clock $clock, LoggerInterface $logger, ?HostSettings $hostSettings = null): self
+    {
+        $changes = new self($critical, $writer, $source, $accounts, $links, $sessions, $administratorMail, $audit, $site, $responses, $clock, $logger, $hostSettings);
+        $registry->registerCore(\TuurioId\Core\Protection\Api\CriticalOperation::WeakenSettings, $changes);
+        return $changes;
     }
     /**
      * Applies the changes of the settings page.
@@ -114,7 +154,12 @@ final class SettingsChanges implements \TuurioId\Core\Protection\Api\CriticalOpe
             $weakening = $this->writeSafe($changes, $actor, $stored);
             $areas = [];
             foreach ($weakening as $name => $value) {
-                $areas = array_merge($areas, in_array($name, \TuurioId\Core\Protection\Api\SettingsChangeRules::AREA_SETTINGS, \true) ? \TuurioId\Core\Protection\Api\SettingsChangeRules::weakerAreas($name, $stored, $value) : [\TuurioId\Core\Protection\Api\SettingsChangeRules::OTHER_AREAS]);
+                $host = $this->hostSettings;
+                $areas = array_merge($areas, match (\true) {
+                    $host !== null && $host->find($name) !== null => $host->weakerAreas($name, $stored, $value),
+                    in_array($name, \TuurioId\Core\Protection\Api\SettingsChangeRules::AREA_SETTINGS, \true) => \TuurioId\Core\Protection\Api\SettingsChangeRules::weakerAreas($name, $stored, $value),
+                    default => [\TuurioId\Core\Protection\Api\SettingsChangeRules::OTHER_AREAS],
+                });
             }
             // A change that weakens exactly one named area concerns that area (ANF-KERN-140); every
             // other weakening change concerns the whole installation.
@@ -123,7 +168,7 @@ final class SettingsChanges implements \TuurioId\Core\Protection\Api\CriticalOpe
             if ($weakening === []) {
                 return $this->responses->withMessage($target, UserMessage::SettingsSaved);
             }
-            return $this->critical->begin($browser, new \TuurioId\Core\Protection\Api\OperationRequest(\TuurioId\Core\Protection\Api\CriticalOperation::WeakenSettings->value, 'settings', [self::PAYLOAD => StrictJson::encode($weakening)], UserMessage::SettingsWeakenSummary, [SettingsCatalog::describe($weakening)], $area), $target);
+            return $this->critical->begin($browser, new \TuurioId\Core\Protection\Api\OperationRequest(\TuurioId\Core\Protection\Api\CriticalOperation::WeakenSettings->value, 'settings', [self::PAYLOAD => StrictJson::encode($weakening)], UserMessage::SettingsWeakenSummary, [SettingsCatalog::describe($weakening, $this->hostSettings)], $area), $target);
         } catch (InvalidInput $invalid) {
             return $this->refused($target, UserMessage::SettingsInvalid, $invalid->getMessage());
         } catch (\Throwable $unexpected) {
@@ -149,7 +194,9 @@ final class SettingsChanges implements \TuurioId\Core\Protection\Api\CriticalOpe
             return \false;
         }
         try {
-            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SettingsWeakenedSubject, UserMessage::SettingsWeakenedBody, [$this->site->currentSite()->homeUrl, SettingsCatalog::describe($written)]);
+            // The e-mail names who weakened which setting and leads to the security rules (ANF-KERN-130).
+            $home = $this->site->currentSite()->homeUrl;
+            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SettingsWeakenedSubject, UserMessage::SettingsWeakenedBody, [MessageValues::host($home), $this->administratorMail->accountName($actors->requester), $home, SettingsCatalog::describe($written, $this->hostSettings), $this->administratorMail->pageAddress(AdminPage::SettingsSecurity) ?: $home]);
         } catch (\Throwable $failure) {
             $this->logger->error('tuurio-id.settings.mail-failed', ['error' => $failure::class]);
         }
@@ -175,12 +222,13 @@ final class SettingsChanges implements \TuurioId\Core\Protection\Api\CriticalOpe
     private function writeSafe(array $changes, AccountRef $actor, array &$stored): array
     {
         $weakening = [];
-        $written = $this->writer->change(static function (array $current) use ($changes, &$stored, &$weakening): array {
+        $hostSettings = $this->hostSettings;
+        $written = $this->writer->change(static function (array $current) use ($changes, $hostSettings, &$stored, &$weakening): array {
             $stored = $current;
             $weakening = [];
             $safe = [];
             foreach ($changes as $name => $value) {
-                if (\TuurioId\Core\Protection\Api\SettingsChangeRules::weakens($name, $current, $value)) {
+                if (\TuurioId\Core\Protection\Api\SettingsChangeRules::weakens($name, $current, $value) || ($hostSettings?->weakens($name, $current, $value) ?? \false)) {
                     $weakening[$name] = $value;
                 } else {
                     $safe[$name] = $value;

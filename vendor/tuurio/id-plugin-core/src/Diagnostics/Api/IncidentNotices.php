@@ -17,12 +17,14 @@ namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioIdVendor\Psr\Log\LoggerInterface;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Keeps one entry per open disruption in the durable store and sends the e-mails it allows.
@@ -74,8 +76,12 @@ final class IncidentNotices
      *                                         guided setup named one.
      * @param Clock              $clock        The current time.
      * @param LoggerInterface    $logger       The binding's log; not a {@see SignInWatch}.
+     * @param string|null        $supportAddress The support address of the plugin, which its binding
+     *                                         defines (ANF-KERN-711); the e-mails about a disruption
+     *                                         name it. Null, or a value that is no e-mail address,
+     *                                         names the core's fallback (ANF-KERN-741).
      */
-    public function __construct(private readonly DurableStore $durable, private readonly AdministratorMail $mail, private readonly SiteContext $site, private readonly \TuurioId\Core\Diagnostics\Api\RegistrationRecord $registration, private readonly Clock $clock, LoggerInterface $logger)
+    public function __construct(private readonly DurableStore $durable, private readonly AdministratorMail $mail, private readonly SiteContext $site, private readonly \TuurioId\Core\Diagnostics\Api\RegistrationRecord $registration, private readonly Clock $clock, LoggerInterface $logger, private readonly ?string $supportAddress = null)
     {
         $this->logger = GuardedLogger::around($logger);
     }
@@ -111,7 +117,7 @@ final class IncidentNotices
         }
         if (!$state->reminded && $now - $state->mailedAt >= self::REMINDER_SECONDS) {
             if ($this->durable->replace(self::COLLECTION, $incident->value, $entry->value, $state->withReminder()->encode(), null)) {
-                $this->send($incident, UserMessage::IncidentReminderSubject, $incident->body($this->tenantLink() !== null), 'reminder');
+                $this->send($incident, UserMessage::IncidentReminderSubject, $incident->body($this->tenantLink() !== null), 'reminder', $state->since);
             }
         }
     }
@@ -199,9 +205,9 @@ final class IncidentNotices
      *
      * @return bool True if it reached at least one administrator.
      */
-    private function send(\TuurioId\Core\Diagnostics\Api\Incident $incident, UserMessage $subject, UserMessage $body, string $kind): bool
+    private function send(\TuurioId\Core\Diagnostics\Api\Incident $incident, UserMessage $subject, UserMessage $body, string $kind, ?int $since = null): bool
     {
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $this->parameters($incident, $body));
+        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $this->parameters($incident, $body, $since));
         $this->logger->notice('tuurio-id.incident.mail', ['incident' => $incident->value, 'kind' => $kind] + $result);
         return $result['sent'] > 0;
     }
@@ -213,18 +219,22 @@ final class IncidentNotices
      *
      * @return list<string> The website's address, the provider's name and the links the text names.
      */
-    private function parameters(\TuurioId\Core\Diagnostics\Api\Incident $incident, UserMessage $body): array
+    private function parameters(\TuurioId\Core\Diagnostics\Api\Incident $incident, UserMessage $body, ?int $since = null): array
     {
-        $links = match ($incident->nextStepAt()) {
-            'tuurio' => [\TuurioId\Core\Diagnostics\Api\Incident::STATUS_PAGE, \TuurioId\Core\Diagnostics\Api\Incident::SUPPORT_ADDRESS],
+        $base = $this->site->currentSite()->baseUrl;
+        // The first link is the diagnosis, the button of the e-mail; the places of the cause follow.
+        $links = [$this->mail->pageAddress(AdminPage::Diagnosis) ?: $base, ...match ($incident->nextStepAt()) {
+            'tuurio' => [\TuurioId\Core\Diagnostics\Api\Incident::STATUS_PAGE, \TuurioId\Core\Diagnostics\Api\Incident::supportAddress($this->supportAddress)],
             'tenant' => [(string) $this->tenantLink()],
             default => [],
-        };
+        }];
         $values = [];
         foreach ($body->placeholders() as $placeholder) {
             $values[] = match ($placeholder) {
-                MessagePlaceholder::WebsiteAddress => $this->site->currentSite()->baseUrl,
+                MessagePlaceholder::WebsiteHost => MessageValues::host($base),
+                MessagePlaceholder::WebsiteAddress => $base,
                 MessagePlaceholder::Link => array_shift($links) ?? '',
+                MessagePlaceholder::Sentence => $since === null ? '' : MessageValues::sentence(UserMessage::IncidentReminderSince, [gmdate('Y-m-d', $since)]),
                 default => $placeholder->fixedValue() ?? '',
             };
         }

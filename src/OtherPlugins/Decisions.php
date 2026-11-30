@@ -76,7 +76,9 @@ final class Decisions
     {
     }
     /**
-     * Returns the detected plugins that need a decision: those of the groups (b) and (c).
+     * Returns the detected plugins that need a decision: those of the groups (b) and (c), and a plugin
+     * of group (a) whose registration is taken over now, until an administrator confirmed its entry
+     * points (ANF-WP-502 (g), ANF-WP-217).
      *
      * @param array<int|string, array<string, mixed>>|null $found The detected plugins as
      *        {@see Detection::found()} returns them, or null to detect them now.
@@ -89,11 +91,26 @@ final class Decisions
     {
         $needing = array();
         foreach ($found ?? \TuurioId\WordPress\OtherPlugins\Detection::found() as $id => $plugin) {
-            if (\TuurioId\WordPress\OtherPlugins\Detection::GROUP_APPROVED !== $plugin['group']) {
+            if (self::needs((string) $id, $plugin['group'])) {
                 $needing[(string) $id] = $plugin;
             }
         }
         return $needing;
+    }
+    /**
+     * Tells whether a detected plugin needs a decision: the one definition behind the lists, the page
+     * of the plugin, the e-mail and the review of the setup (ANF-WP-217, ANF-WP-502 (g)). A plugin of
+     * the groups (b) and (c) needs one; a plugin of group (a) only while its registration is taken over
+     * and an administrator has not confirmed its entry points ({@see Families::needs_confirmation()}).
+     *
+     * @param string $id    The identifier of the plugin.
+     * @param string $group Its group, one of the groups of {@see Detection}.
+     *
+     * @return bool True if it needs a decision, whether or not one is held.
+     */
+    public static function needs(string $id, string $group): bool
+    {
+        return \TuurioId\WordPress\OtherPlugins\Detection::GROUP_APPROVED !== $group || \TuurioId\WordPress\OtherPlugins\Families::needs_confirmation($id);
     }
     /**
      * Returns the decisions that hold now, by plugin; a decision that no longer holds is taken back
@@ -175,7 +192,7 @@ final class Decisions
      */
     public static function ways(string $id): array
     {
-        if (str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER) && CoreServices::instance()->paths->passwordSignInIsOn()) {
+        if (null !== \TuurioId\WordPress\OtherPlugins\Families::family_of($id) && CoreServices::instance()->paths->passwordSignInIsOn()) {
             return array(...self::WAYS, ExtensionDecision::WAY_SUSPEND);
         }
         return self::WAYS;
@@ -207,8 +224,7 @@ final class Decisions
             $core = CoreServices::instance();
             if (SetupState::Connected === $core->setup->state() && $core->paths->passwordSignInIsOn()) {
                 foreach (self::held() as $id => $decision) {
-                    $folder = str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER) ? substr($id, strlen(\TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER)) : '';
-                    if (ExtensionDecision::WAY_SUSPEND === $decision->way && (\TuurioId\WordPress\OtherPlugins\Families::FOLDERS[$folder] ?? null) === $family) {
+                    if (ExtensionDecision::WAY_SUSPEND === $decision->way && \TuurioId\WordPress\OtherPlugins\Families::family_of((string) $id) === $family) {
                         $found = \true;
                     }
                 }
@@ -266,7 +282,7 @@ final class Decisions
     {
         $kinds = \TuurioId\WordPress\OtherPlugins\KnownPlugins::entries()[$id]['kinds'] ?? array();
         $unknown = str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::UNKNOWN);
-        $registration = str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER) || in_array(RegistrationsCheck::ID, $plugin['findings'], \true) || in_array(\TuurioId\WordPress\OtherPlugins\KnownPlugins::KIND_OWN_REGISTRATION, $kinds, \true);
+        $registration = null !== \TuurioId\WordPress\OtherPlugins\Families::family_of($id) || in_array(RegistrationsCheck::ID, $plugin['findings'], \true) || in_array(\TuurioId\WordPress\OtherPlugins\KnownPlugins::KIND_OWN_REGISTRATION, $kinds, \true);
         $sign_in = $unknown || in_array(SessionsPastCheck::ID, $plugin['findings'], \true) || array() !== array_intersect(self::SIGN_IN_KINDS, $kinds);
         return array_values(array_filter(array($registration ? self::WARNING_REGISTRATION : null, $sign_in ? self::WARNING_SIGN_IN : null)));
     }

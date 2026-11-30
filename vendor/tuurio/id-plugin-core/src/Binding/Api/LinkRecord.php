@@ -27,8 +27,13 @@ final class LinkRecord
      * @param string|null     $details       The core's text stored with the link
      *                                       ({@see LinkStore::updateDetails()}), or null if none was
      *                                       stored yet.
+     * @param int|null        $linkedAt      When the link was stored (UTC seconds), where the binding's
+     *                                       store keeps that time; null where it does not. The page of
+     *                                       the linked accounts shows administrators in the order of
+     *                                       their links, and an administrator who never signed in
+     *                                       counts as last seen at this time (ANF-KERN-426 (d)).
      */
-    public function __construct(public readonly AccountRef $account, public readonly TuurioAccountId $tuurioAccount, public readonly ?string $details)
+    public function __construct(public readonly AccountRef $account, public readonly TuurioAccountId $tuurioAccount, public readonly ?string $details, public readonly ?int $linkedAt = null)
     {
     }
 }

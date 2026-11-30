@@ -19,6 +19,7 @@ use TuurioId\Core\Diagnostics\Api\DiagnosisStatus;
 use TuurioId\Core\Diagnostics\Api\HostCheckOutcome;
 use TuurioId\Core\Diagnostics\Api\HostDiagnosisCheck;
 use TuurioId\WordPress\OtherPlugins\Families;
+use TuurioId\WordPress\OtherPlugins\KnownPlugins;
 use TuurioId\WordPress\Registrations\RegistrationsSeen;
 /**
  * Names per plugin outside the taken-over families the hooks of a registration it hangs on and the
@@ -98,13 +99,12 @@ final class RegistrationsCheck implements HostDiagnosisCheck
      *
      * @param string $folder The plugin folder.
      *
-     * @return bool True if a plugin of the folder is active.
+     * @return bool True if a plugin of the folder is active on this site or in the whole network.
      */
     private static function active(string $folder): bool
     {
-        $active = (array) get_option('active_plugins', array());
-        foreach ($active as $file) {
-            if (is_string($file) && str_starts_with($file, $folder . '/')) {
+        foreach (KnownPlugins::active_files() as $file) {
+            if (str_starts_with($file, $folder . '/')) {
                 return \true;
             }
         }

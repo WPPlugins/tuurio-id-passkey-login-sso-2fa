@@ -130,7 +130,7 @@ final class SetupScreen implements Screen
      * The points of the checklist "Protect your access" on each of the two pages that secure the
      * access; each point stands on exactly one of them (ANF-KERN-637 criterion (2)).
      */
-    public const SECURE_POINTS = array(self::STEP_SECURE_TUURIO => array('sign_in', 'recovery'), self::STEP_SECURE_HERE => array('emergency_access', 'second_admin'));
+    public const SECURE_POINTS = array(self::STEP_SECURE_TUURIO => array('sign_in', 'recovery'), self::STEP_SECURE_HERE => array('emergency_access', 'further_admin'));
     /**
      * The messages the core's forms of the setup send back; every other key in an address is ignored.
      */

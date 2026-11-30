@@ -103,6 +103,28 @@ final class SecondStepLock implements SignInBlock
         }
     }
     /**
+     * Returns what the e-mail about the block names per locking plugin: its name and installed version
+     * (ANF-WP-210); the core writes the e-mail's sentences and leads to the page of the plugin.
+     *
+     * @return array<string, array{name: string, version: string}> By slug; the version is an empty text
+     *                                                            if it cannot be read.
+     */
+    public static function mailed(): array
+    {
+        $mailed = array();
+        try {
+            $active = KnownPlugins::active();
+            $versions = \TuurioId\WordPress\OtherPlugins\Detection::installed_versions();
+        } catch (\Throwable) {
+            $active = array();
+            $versions = array();
+        }
+        foreach (self::plugins() as $slug => $name) {
+            $mailed[$slug] = array('name' => $name, 'version' => (string) ($versions[(string) strtok($active[$slug] ?? '', '/')] ?? ''));
+        }
+        return $mailed;
+    }
+    /**
      * Returns the sentence for the administrators, per locking plugin: what is locked, why, and what
      * to do.
      *
@@ -129,6 +151,6 @@ final class SecondStepLock implements SignInBlock
         if (SetupState::Connected !== $core->setup->state() || is_multisite() && !is_main_site()) {
             return 0;
         }
-        return $core->sign_in_block_notices->report(self::sentences(), home_url('/'), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::DIAGNOSIS, \TuurioId\WordPress\Admin\DiagnosisScreen::TAB_PLUGINS));
+        return $core->sign_in_block_notices->report(self::mailed(), home_url('/'), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::OTHER_PLUGINS));
     }
 }

@@ -2,9 +2,9 @@
 Contributors: tuurio
 Tags: passkey, sso, oidc, webauthn, mfa
 Requires at least: 7.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 1.0.0
+Stable tag: 1.1.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,7 +14,7 @@ Passwordless WordPress login with passkeys, SSO and 2FA. Free for up to 1,000 mo
 
 Give your WordPress website a modern, secure sign-in – without building or maintaining your own identity infrastructure.
 
-Tuurio ID brings passkeys, single sign-on (SSO) and two-factor authentication (2FA, also called MFA) to WordPress. Your website connects to Tuurio ID through OpenID Connect. Your WordPress users, roles and content stay on your website.
+Tuurio ID brings passkeys, single sign-on (SSO) and two-factor authentication (2FA, also called MFA) to WordPress. Your WordPress users, roles and content stay on your website.
 
 Two things set it apart. **Single sign-on:** one Tuurio ID works on all the websites and applications you connect; people sign in once, use one set of credentials and keep their account in one place. **Hosted passkeys at enterprise level:** Tuurio runs the passkeys and every process around them, from registration and recovery to protection against attacks and audit logs.
 
@@ -24,7 +24,7 @@ A guided setup connects your website in five steps.
 
 * **Single sign-on across your sites and apps:** connect several WordPress websites, shops and your own applications to the same Tuurio ID.
 * **Hosted passkeys, fully managed:** passkeys (WebAuthn/FIDO2) and 2FA run centrally at Tuurio, with recovery, brute-force protection and complete audit logs. Your website stores no passkeys.
-* **Free to start:** the free Personal plan covers up to 1,000 monthly active users, with passkeys and two-factor authentication included.
+* **Free to start:** the Personal plan is free for up to 1,000 monthly active users, passkeys and 2FA included.
 * **Hosted in Germany:** Tuurio ID is operated by Tuurio GmbH and runs at STACKIT in Germany; all tenant data stay in the EU.
 * **Open standards:** OpenID Connect and OAuth 2.0 with PKCE, signed tokens and TOTP.
 
@@ -32,7 +32,7 @@ A guided setup connects your website in five steps.
 
 * **Website owners with several sites:** one sign-in for all of them, managed in one place.
 * **WooCommerce shops:** customers sign in, register and reach "My account" through Tuurio ID.
-* **Communities and member sites:** registration forms of WooCommerce and BuddyPress are connected with Tuurio ID.
+* **Communities and member sites:** BuddyPress registration through Tuurio ID.
 * **Agencies:** set up the same sign-in for every client website.
 * **Organisations with other web applications:** connect them to the same Tuurio ID through OpenID Connect.
 
@@ -45,31 +45,25 @@ A guided setup connects your website in five steps.
 
 **Control and recovery**
 
-* Protect your access: a passkey and recovery at Tuurio, emergency access and a second administrator.
-* Optional two-person approval of critical changes by a second administrator.
+* Protect your access: a passkey and recovery at Tuurio, emergency access and a further connected administrator.
+* Optional two-person approval of critical changes by another connected administrator; it switches itself off while nobody else can approve.
 * Sign-in approvals: if the website cannot safely match a person to an account, the person waits for your decision.
 
 **WordPress integration**
 
-* Existing users, roles and content stay as they are.
-* WooCommerce (compatible with HPOS) and BuddyPress registration.
+* Registration of WooCommerce (compatible with HPOS), Dokan and BuddyPress.
 * Multisite: activate it once for the whole network.
 
 **Easy setup and operation**
 
-* Guided setup in five steps.
-* Recognises 27 plugins that affect signing in, such as Wordfence, WP 2FA, Really Simple Security, Nextend Social Login and Ultimate Member, explains each one and lets you decide. Full list in the FAQ.
+* Recognises 30 plugins that affect signing in, explains each one and lets you decide (list in the FAQ).
 * Diagnosis with cause and next step, a test sign-in, a test e-mail and a log.
-
-= Hosting and data protection =
-
-* Before you give your consent in the setup, the plugin connects to nothing outside your website.
-* When a person signs in, the browser is sent to Tuurio with the address of your website, random protection values and the language of the page. Tuurio returns the identifier of the person's Tuurio account and the e-mail address.
-* Under Settings → Privacy the plugin suggests a text for your privacy policy.
 
 = Tested with =
 
-WordPress 7.0 and 7.1, PHP 8.2 to 8.5, and WooCommerce 10.0 to 11.2. WooCommerce is not required.
+WordPress 7.0 to 7.2, PHP 8.2 to 8.5 and, in operation, these plugins (none required):
+
+* WooCommerce 11.2
 
 = External service =
 
@@ -92,13 +86,13 @@ Report a suspected vulnerability privately to wpsupport@tuurio.com or through pl
 
 = Credits =
 
-Shield icon: "shield-lock-fill" of Bootstrap Icons (https://icons.getbootstrap.com/), MIT licence, see assets/LICENSE-bootstrap-icons.txt.
+Shield icon: "shield-lock-fill" of Bootstrap Icons, MIT licence (assets/LICENSE-bootstrap-icons.txt).
 
 == Installation ==
 
 1. Install and activate the plugin. In a network, use "Network Activate".
 2. Open Tuurio ID → Setup and follow the five steps.
-3. Finish the remaining tasks later under Tuurio ID → Settings ("Your access" and "Second administrator") and under Tuurio ID → Other plugins. The dashboard shows what is still open.
+3. Finish the remaining tasks later; the dashboard shows what is still open.
 4. Recommended: a cron job on the server, so that the regular checks also run when nobody visits the website. The diagnosis tells you whether you need one.
 
 You need https://, PHP 8.2 or newer with cURL, and a Tuurio ID account that may add websites.
@@ -111,7 +105,7 @@ Yes. The sign-in happens at Tuurio ID. The free Personal plan is fully usable wi
 
 = Which personal data does Tuurio receive? =
 
-As the sign-in service, Tuurio holds each person's Tuurio account, including the e-mail address. From your website it receives only the address of the website, random protection values and the language of the page. Orders, profiles and content are not sent.
+As the sign-in service, Tuurio holds each person's Tuurio account, including the e-mail address. From your website it receives only the address of the website, random protection values and the language of the page, and it returns the account identifier and the e-mail address. Orders, profiles and content are not sent. Under Settings → Privacy the plugin suggests a text for your privacy policy.
 
 = What happens if Tuurio cannot be reached? =
 
@@ -119,7 +113,7 @@ New sign-ins through Tuurio ID are not possible until it is reachable again. The
 
 = Can people still sign in with a WordPress password? =
 
-Connected accounts always sign in through Tuurio ID. Accounts that are not connected can keep their password; you can switch that off under Settings → Security rules.
+Connected accounts always sign in through Tuurio ID; when an account is connected, its other sessions end. Accounts that are not connected can keep their password; you can switch that off under Settings → Security rules.
 
 = I use another two-factor or sign-in plugin. What happens? =
 
@@ -127,10 +121,11 @@ The plugin shows it under Tuurio ID → Other plugins with the next step. While 
 
 = Which plugins does it recognise? =
 
-Each entry was checked against the source code of the version named; none is confirmed in live operation yet.
+WooCommerce 11.2 is tested in operation. Every other entry was checked against the source code of the version named.
 
-* Own second step – sign-in through Tuurio ID pauses while it is on: Wordfence 9.1.0, WP 2FA 4.3.0, Two Factor 0.17.0, Really Simple Security 9.8.4, Security Optimizer 1.7.0.
-* Other ways to sign in – notice with the next step: User Switching 1.12.2, Magic Login 2.8.1, Passwordless Login 1.1.4, Temporary Login Without Password 1.9.10, Ultimate Member 2.14.1, Theme My Login 7.3.1, Nextend Social Login 3.1.26, OpenID Connect Generic Client 3.11.3, BuddyBoss Platform 3.7.0.
+* Registration through Tuurio ID: WooCommerce 11.2, Dokan 5.3.4, BuddyPress 14.5.4.
+* Own second step (sign-in through Tuurio ID pauses while it is on): Wordfence 9.1.0, WP 2FA 4.3.0, Two Factor 0.17.0, Really Simple Security 9.8.4, Security Optimizer 1.7.0.
+* Other ways to sign in (notice with the next step): User Switching 1.12.2, Magic Login 2.8.1, Passwordless Login 1.1.4, Temporary Login Without Password 1.9.10, Ultimate Member 2.14.1, Theme My Login 7.3.1, Nextend Social Login 3.1.26, OpenID Connect Generic Client 3.11.3, BuddyBoss Platform 3.7.0.
 * Notice: Cloudflare 4.14.5, NinjaFirewall 4.9.2.
 * Shown in the diagnosis: WPS Hide Login 1.9.19, All-In-One Security 5.5.1, Simple Cloudflare Turnstile 1.44.5, reCAPTCHA 5.42, Loggedin 3.3.1, TranslatePress 3.3.8, WPML 5.6.3, Polylang 3.9.1, LiteSpeed Cache 7.9.2, WP Rocket 3.24, W3 Total Cache 2.11.0.
 
@@ -146,26 +141,34 @@ Every session that began through Tuurio ends, and the administrators get an e-ma
 
 == Screenshots ==
 
-1. The sign-in page of WordPress: e-mail address first, or sign in with Tuurio ID directly.
+1. The WordPress sign-in page: e-mail address first, or Tuurio ID directly.
 2. The sign-in at Tuurio ID, with password or passkey.
-3. The dashboard shows at a glance whether the sign-in through Tuurio ID is running and what is still open.
-4. Setup, step 1: other plugins that affect signing in, before anything is connected.
-5. Setup, step 2: connect automatically (recommended) or with a client you created yourself.
-6. Setup, step 2: the page waits for your approval at Tuurio ID and shows the code of this setup.
+3. The dashboard: is the sign-in through Tuurio ID running, and what is still open?
+4. Setup, step 1: other plugins that affect signing in.
+5. Setup, step 2: connect automatically (recommended) or with your own client.
+6. Setup, step 2: waiting for your approval at Tuurio ID, with the setup code.
 7. At Tuurio ID: you confirm which website is connected.
 8. Setup, step 4: two precautions at Tuurio ID that protect your access.
 9. Setup complete: the recommended next steps.
-10. Protect your access: four precautions, each with its own button.
-11. The second administrator can act for you when you are unavailable.
-12. Other plugins that affect signing in, each with what it does and what to do.
-13. The diagnosis checks the connection, the keys and the protection, with cause and next step.
+10. Protect your access: four precautions.
+11. Connected accounts: the administrators, with the next step for those not connected.
+12. Other plugins: what each one does and what to do.
+13. The diagnosis: connection, keys and protection, with cause and next step.
 
 == Changelog ==
+
+= 1.1.0 =
+* No "second administrator" to choose: the plugin counts the administrators connected with Tuurio ID.
+* The two-person approval switches off and warns while nobody else can approve; no more confirmation links by e-mail.
+* Connecting an account ends its other sessions.
+* WooCommerce, Dokan and BuddyPress are recognised like any other plugin. An untested WooCommerce version needs your decision.
+* Decisions on other plugins apply only to the version shown.
+* WordPress 7.2 is supported.
 
 = 1.0.0 =
 * First release on WordPress.org.
 
 == Upgrade Notice ==
 
-= 1.0.0 =
-First release on WordPress.org.
+= 1.1.0 =
+Security update: plugin decisions apply only to the version shown. The tab "Second administrator" is removed; accounts, roles and connections stay. With only one connected administrator, the two-person approval switches off; you get an e-mail.

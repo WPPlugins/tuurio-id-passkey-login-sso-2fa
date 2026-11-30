@@ -29,6 +29,7 @@ use TuurioId\Core\Binding\Api\SettingsSource;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Binding\Api\TlsCertificates;
+use TuurioId\Core\Session\Api\SessionEndingLinks;
 use TuurioId\Core\Shared\Api\Clock;
 /**
  * Holds one implementation per interface of the core's binding.
@@ -79,6 +80,10 @@ final class Parts
     public static function from_wordpress(Clock $clock, ?\TuurioId\WordPress\ClientSecret $client_secret = null): self
     {
         $psr17 = new Psr17Factory();
-        return new self($clock, new \TuurioId\WordPress\ShortLivedTable($clock), new \TuurioId\WordPress\DurableTable($clock), new \TuurioId\WordPress\AuditTable(), new \TuurioId\WordPress\LinkTable($clock), new \TuurioId\WordPress\SessionTable($clock), new \TuurioId\WordPress\Settings(), $client_secret ?? \TuurioId\WordPress\ClientSecret::from_constants(), new \TuurioId\WordPress\Accounts(), new \TuurioId\WordPress\NewAccounts(), new \TuurioId\WordPress\Roles(), new \TuurioId\WordPress\AccountLock(), new \TuurioId\WordPress\Areas(), new \TuurioId\WordPress\Site(), new \TuurioId\WordPress\System(), new \TuurioId\WordPress\Mail(), new \TuurioId\WordPress\HttpClient($psr17, $psr17), new \TuurioId\WordPress\Certificates(), new \TuurioId\WordPress\DataRemoval(), new \TuurioId\WordPress\HttpClient($psr17, $psr17, \TuurioId\WordPress\HttpClient::PROVISIONING_TIMEOUT));
+        $sessions = new \TuurioId\WordPress\SessionTable($clock);
+        // The core ends every session of an account whenever its link is stored, at the one place every
+        // way of linking passes (ANF-KERN-729).
+        $links = new SessionEndingLinks(new \TuurioId\WordPress\LinkTable($clock), $sessions, new \TuurioId\WordPress\AccountSessions());
+        return new self($clock, new \TuurioId\WordPress\ShortLivedTable($clock), new \TuurioId\WordPress\DurableTable($clock), new \TuurioId\WordPress\AuditTable(), $links, $sessions, new \TuurioId\WordPress\Settings(), $client_secret ?? \TuurioId\WordPress\ClientSecret::from_constants(), new \TuurioId\WordPress\Accounts(), new \TuurioId\WordPress\NewAccounts(), new \TuurioId\WordPress\Roles(), new \TuurioId\WordPress\AccountLock(), new \TuurioId\WordPress\Areas(), new \TuurioId\WordPress\Site(), new \TuurioId\WordPress\System(), new \TuurioId\WordPress\Mail(), new \TuurioId\WordPress\HttpClient($psr17, $psr17), new \TuurioId\WordPress\Certificates(), new \TuurioId\WordPress\DataRemoval(), new \TuurioId\WordPress\HttpClient($psr17, $psr17, \TuurioId\WordPress\HttpClient::PROVISIONING_TIMEOUT));
     }
 }

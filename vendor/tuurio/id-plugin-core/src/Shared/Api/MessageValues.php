@@ -42,6 +42,11 @@ final class MessageValues
      */
     private const MAX_DEPTH = 2;
     /**
+     * Form of the name of a setting a binding registered; the same form the settings module asks for
+     * (`Settings\Api\HostSetting::NAME_PATTERN`), repeated here because this module depends on no other.
+     */
+    private const HOST_SETTING_PATTERN = '/^host_[a-z][a-z0-9_]{0,57}$/D';
+    /**
      * Prevents instances; the class offers static helpers only.
      */
     private function __construct()
@@ -58,6 +63,42 @@ final class MessageValues
     public static function change(\TuurioId\Core\Shared\Api\UserMessage $summary, array $parameters): string
     {
         return \TuurioId\Core\Shared\Api\StrictJson::encode(['m' => $summary->value, 'p' => $parameters]);
+    }
+    /**
+     * Writes a sentence that depends on the case as the value of a {@see MessagePlaceholder::Sentence},
+     * so that it is translated with the e-mail into the recipient's language.
+     *
+     * @param UserMessage|null $sentence   The sentence, or null for a case without one: the value is
+     *                                     then empty.
+     * @param list<string>     $parameters The values of its placeholders that are not fixed.
+     *
+     * @return string Compact JSON as {@see self::change()} writes it; empty without a sentence.
+     */
+    public static function sentence(?\TuurioId\Core\Shared\Api\UserMessage $sentence, array $parameters = []): string
+    {
+        return $sentence === null ? '' : self::change($sentence, $parameters);
+    }
+    /**
+     * Returns the value of a {@see MessagePlaceholder::ProviderName}: no text spells the name of the
+     * provider itself (ANF-KERN-610).
+     *
+     * @return string The name of the provider, Tuurio.
+     */
+    public static function provider(): string
+    {
+        return (string) \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName->fixedValue();
+    }
+    /**
+     * Returns the address of a website as the subject of an e-mail names it: without its scheme and
+     * its closing slash, for example `www.example.org` or `example.org/shop`.
+     *
+     * @param string $address The address of the website.
+     *
+     * @return string The address as it is shown; the address itself if it has no scheme.
+     */
+    public static function host(string $address): string
+    {
+        return rtrim((string) preg_replace('#^[a-z][a-z0-9+.-]*://#i', '', $address), '/');
     }
     /**
      * Writes the reference to the summary of a change for an e-mail: in its form without e-mail
@@ -85,10 +126,11 @@ final class MessageValues
     /**
      * Writes changed settings as the value of a {@see MessagePlaceholder::SettingNames}.
      *
-     * @param list<array{0: UserMessage, 1: UserMessage|string|list<array{0: string, 1: UserMessage|string}>}> $changes
+     * @param list<array{0: UserMessage|string, 1: UserMessage|string|list<array{0: string, 1: UserMessage|string}>}> $changes
      *        Each setting's label and its new value: a text such as {@see UserMessage::SettingValueOff},
      *        the value as written, or, for a setting whose areas get different values, each area with
-     *        its value.
+     *        its value. The label is a text of the core, or, for a setting a binding registered, the
+     *        name of the setting, which the binding translates when the text is shown (ANF-KERN-734).
      *
      * @return string Compact JSON, an object with the list under `s`.
      */
@@ -96,15 +138,16 @@ final class MessageValues
     {
         $list = [];
         foreach ($changes as [$label, $value]) {
+            $name = $label instanceof \TuurioId\Core\Shared\Api\UserMessage ? ['l' => $label->value] : ['n' => $label];
             if (is_array($value)) {
                 $areas = [];
                 foreach ($value as [$area, $areaValue]) {
                     $areas[] = ['k' => $area] + self::encodedValue($areaValue);
                 }
-                $list[] = ['l' => $label->value, 'a' => $areas];
+                $list[] = $name + ['a' => $areas];
                 continue;
             }
-            $list[] = ['l' => $label->value] + self::encodedValue($value);
+            $list[] = $name + self::encodedValue($value);
         }
         return \TuurioId\Core\Shared\Api\StrictJson::encode(['s' => $list]);
     }
@@ -143,12 +186,15 @@ final class MessageValues
      *                                                             placeholders, as the text gets them.
      * @param \Closure(UserMessage, list<string>): string $format  The binding's translation of a text with
      *                                                             values that are ready for display.
+     * @param (\Closure(string): string)|null         $settingName The binding's translation of the name
+     *                                                             of a setting it registered
+     *                                                             (ANF-KERN-734); null shows the name.
      *
      * @return list<string> The values ready for display, in the same order.
      */
-    public static function fill(\TuurioId\Core\Shared\Api\UserMessage $message, array $values, \Closure $format): array
+    public static function fill(\TuurioId\Core\Shared\Api\UserMessage $message, array $values, \Closure $format, ?\Closure $settingName = null): array
     {
-        return self::filled($message, $values, $format, 0);
+        return self::filled($message, $values, $format, 0, $settingName);
     }
     /**
      * Fills in the values of a text, at a depth of nesting.
@@ -157,16 +203,19 @@ final class MessageValues
      * @param list<string>                                $values  The values.
      * @param \Closure(UserMessage, list<string>): string $format  The binding's translation.
      * @param int                                         $depth   How deep the text lies inside values.
+     * @param (\Closure(string): string)|null         $settingName The binding's translation of the name of
+     *                                                             a setting it registered.
      *
      * @return list<string> The values ready for display.
      */
-    private static function filled(\TuurioId\Core\Shared\Api\UserMessage $message, array $values, \Closure $format, int $depth): array
+    private static function filled(\TuurioId\Core\Shared\Api\UserMessage $message, array $values, \Closure $format, int $depth, ?\Closure $settingName): array
     {
         $placeholders = $message->placeholders();
         foreach ($values as $index => $value) {
             $values[$index] = match ($placeholders[$index] ?? null) {
-                \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary => self::summary($value, $format, $depth),
-                \TuurioId\Core\Shared\Api\MessagePlaceholder::SettingNames => self::settingList($value, $format),
+                \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary => self::summary($value, $format, $depth, $settingName),
+                \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence => $value === '' ? '' : self::summary($value, $format, $depth, $settingName, \false),
+                \TuurioId\Core\Shared\Api\MessagePlaceholder::SettingNames => self::settingList($value, $format, $settingName),
                 default => $value,
             };
         }
@@ -178,10 +227,15 @@ final class MessageValues
      * @param string                                      $value  The value of {@see self::change()}.
      * @param \Closure(UserMessage, list<string>): string $format The binding's translation.
      * @param int                                         $depth  How deep the value lies.
+     * @param (\Closure(string): string)|null         $settingName The binding's translation of the name of a
+     *                                                            setting it registered.
+     * @param bool                                        $withoutStop True for a summary, which stands
+     *                                                            inside a sentence; false for a sentence
+     *                                                            of its own ({@see MessagePlaceholder::Sentence}).
      *
      * @return string The summary's text without its full stop; an unreadable value gives an empty text.
      */
-    private static function summary(string $value, \Closure $format, int $depth): string
+    private static function summary(string $value, \Closure $format, int $depth, ?\Closure $settingName, bool $withoutStop = \true): string
     {
         try {
             $fields = \TuurioId\Core\Shared\Api\StrictJson::decodeObject($value);
@@ -206,7 +260,8 @@ final class MessageValues
         if ($parameters !== []) {
             return '';
         }
-        return rtrim($format($summary, self::filled($summary, $all, $format, $depth + 1)), '.');
+        $text = $format($summary, self::filled($summary, $all, $format, $depth + 1, $settingName));
+        return $withoutStop ? rtrim($text, '.') : $text;
     }
     /**
      * Writes the changed settings a value describes.
@@ -214,10 +269,12 @@ final class MessageValues
      * @param string                                      $value  The value of {@see self::settings()}, or
      *                                                            the plain names of an older form.
      * @param \Closure(UserMessage, list<string>): string $format The binding's translation.
+     * @param (\Closure(string): string)|null         $settingName The binding's translation of the name of a
+     *                                                            setting it registered; null shows the name.
      *
      * @return string Each setting as "label: value", separated by semicolons; an older form as it is.
      */
-    private static function settingList(string $value, \Closure $format): string
+    private static function settingList(string $value, \Closure $format, ?\Closure $settingName): string
     {
         try {
             $list = \TuurioId\Core\Shared\Api\StrictJson::isObjectAt($value) ? \TuurioId\Core\Shared\Api\StrictJson::decodeObject($value)['s'] ?? null : null;
@@ -229,9 +286,22 @@ final class MessageValues
         }
         $parts = [];
         foreach ($list as $entry) {
-            $label = is_array($entry) && is_string($entry['l'] ?? null) ? \TuurioId\Core\Shared\Api\UserMessage::tryFrom($entry['l']) : null;
-            if ($label === null || $label->placeholders() !== []) {
+            if (!is_array($entry)) {
                 continue;
+            }
+            // A setting a binding registered carries its name, which the binding translates
+            // (ANF-KERN-734, ANF-KERN-613); a setting of the core the key of its label.
+            if (is_string($entry['n'] ?? null) && !isset($entry['l'])) {
+                if (preg_match(self::HOST_SETTING_PATTERN, $entry['n']) !== 1) {
+                    continue;
+                }
+                $shownLabel = $settingName === null ? $entry['n'] : $settingName($entry['n']);
+            } else {
+                $label = is_string($entry['l'] ?? null) ? \TuurioId\Core\Shared\Api\UserMessage::tryFrom($entry['l']) : null;
+                if ($label === null || $label->placeholders() !== []) {
+                    continue;
+                }
+                $shownLabel = $format($label, []);
             }
             if (is_array($entry['a'] ?? null)) {
                 $areas = [];
@@ -240,10 +310,10 @@ final class MessageValues
                         $areas[] = $area['k'] . ': ' . self::shownValue($area, $format);
                     }
                 }
-                $parts[] = $format($label, []) . ': ' . implode(', ', $areas);
+                $parts[] = $shownLabel . ': ' . implode(', ', $areas);
                 continue;
             }
-            $parts[] = $format($label, []) . ': ' . self::shownValue($entry, $format);
+            $parts[] = $shownLabel . ': ' . self::shownValue($entry, $format);
         }
         return implode('; ', $parts);
     }

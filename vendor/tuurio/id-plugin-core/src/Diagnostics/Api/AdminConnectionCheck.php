@@ -16,7 +16,7 @@ namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioId\Core\AccountLink\Api\AccountLinks;
 use TuurioId\Core\Protection\Api\HardeningChecklist;
-use TuurioId\Core\Protection\Api\HardeningItem;
+use TuurioId\Core\Protection\Api\FurtherAdministratorsState;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -57,19 +57,30 @@ final class AdminConnectionCheck implements \TuurioId\Core\Diagnostics\Api\Diagn
      * Runs the check.
      *
      * @return DiagnosisResult State, sentence and details: the number of usable linked accounts with
-     *                         backend access and the open points of the checklist.
+     *                         backend access, which the sentence names as its value, the open points of
+     *                         the checklist and the state of the point "further linked administrator". A
+     *                         linked administrator who has not signed in for a long time makes the check
+     *                         a hint, never an error (ANF-KERN-426 (d), criterion (8)).
      */
     public function run(): \TuurioId\Core\Diagnostics\Api\DiagnosisResult
     {
         $initialSetup = $this->links->isInitialSetup();
         $administrators = count($this->links->usableLinkedBackendAccounts());
-        $open = array_map(static fn(HardeningItem $item): string => $item->value, $this->hardening->openItems());
-        [$status, $message] = match (\true) {
-            $initialSetup => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Error, UserMessage::DiagnosisSetupIncomplete],
-            $administrators === 0 => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Error, UserMessage::DiagnosisNoAdminConnected],
-            $open !== [] => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint, UserMessage::DiagnosisHardeningOpen],
-            default => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Ok, UserMessage::DiagnosisAdminConnected],
+        $open = [];
+        $further = null;
+        foreach ($this->hardening->points() as $point) {
+            if ($point->isOpen()) {
+                $open[] = $point->item->value;
+            }
+            $further = $point->state ?? $further;
+        }
+        [$status, $message, $values] = match (\true) {
+            $initialSetup => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Error, UserMessage::DiagnosisSetupIncomplete, []],
+            $administrators === 0 => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Error, UserMessage::DiagnosisNoAdminConnected, []],
+            $open !== [] => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint, UserMessage::DiagnosisHardeningOpen, [(string) $administrators]],
+            $further === FurtherAdministratorsState::Attention => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint, UserMessage::DiagnosisAdminLongUnseen, [(string) $administrators]],
+            default => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Ok, UserMessage::DiagnosisAdminConnected, [(string) $administrators]],
         };
-        return new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, $status, $message, ['usable_linked_backend_accounts' => $administrators, 'open_hardening_points' => $open], $this->clock->now(), 'links, accounts and settings of the website');
+        return new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, $status, $message, ['usable_linked_backend_accounts' => $administrators, 'open_hardening_points' => $open, 'further_administrators' => $further === null ? 'open' : $further->value], $this->clock->now(), 'links, accounts and settings of the website', $values);
     }
 }

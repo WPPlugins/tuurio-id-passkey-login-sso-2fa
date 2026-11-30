@@ -31,6 +31,7 @@ use TuurioId\Core\AccountLink\Internal\Pages;
 use TuurioId\Core\AccountLink\Internal\WaitingEntry;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountProfile;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\AreaMembership;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\HostSession;
@@ -49,6 +50,7 @@ use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -167,12 +169,15 @@ final class WaitingRoom
      * @param WaitingReason   $reason        Why it waits.
      * @param string|null     $entry         The entry point the sign-in began at, or null; a decision
      *                                       creates the account with its settings (ANF-KERN-144).
+     * @param AccountRef|null $account       The website account whose address the sign-in used, for
+     *                                       {@see WaitingReason::BackendAccess}: the e-mail to the
+     *                                       administrators names it (ANF-KERN-114 (3)).
      *
      * @return bool True if an entry exists now; false if a refusal or the limit kept it out.
      *
      * @throws \RuntimeException If the store fails.
      */
-    public function enter(TuurioAccountId $tuurioAccount, ?string $email, string $pool, string $area, \TuurioId\Core\AccountLink\Api\WaitingReason $reason, ?string $entry = null): bool
+    public function enter(TuurioAccountId $tuurioAccount, ?string $email, string $pool, string $area, \TuurioId\Core\AccountLink\Api\WaitingReason $reason, ?string $entry = null, ?AccountRef $account = null): bool
     {
         $entry = new WaitingEntry($tuurioAccount, $email, $this->clock->now(), $reason, $pool, $area, $entry);
         $key = $entry->key();
@@ -188,7 +193,8 @@ final class WaitingRoom
         if ($count > $limit) {
             if ($count === $limit + 1) {
                 $this->audit->record('tuurio-id.waiting.limit-reached', null, null, null, ['limit' => (string) $limit]);
-                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::WaitingLimitSubject, UserMessage::WaitingLimitBody, [$this->site->currentSite()->homeUrl]);
+                $home = $this->site->currentSite()->homeUrl;
+                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::WaitingLimitSubject, UserMessage::WaitingLimitBody, [MessageValues::host($home), (string) $limit, $home, $this->administrators->pageAddress(AdminPage::WaitingRoom) ?: $home, MessageValues::provider()]);
             }
             return \false;
         }
@@ -197,7 +203,11 @@ final class WaitingRoom
         }
         $this->audit->record('tuurio-id.waiting.entered', null, null, $tuurioAccount, ['reason' => $reason->value, 'pool' => $pool, 'area' => $area]);
         if ($reason === \TuurioId\Core\AccountLink\Api\WaitingReason::BackendAccess) {
-            $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::WaitingBackendSubject, UserMessage::WaitingBackendBody, [$this->site->currentSite()->homeUrl]);
+            $home = $this->site->currentSite()->homeUrl;
+            // The e-mail names the account and leads to the waiting room and to the account (ANF-KERN-114 (3)).
+            $name = $account === null ? '' : $this->profiles->profile($account)?->label($account->id) ?? $account->id;
+            $accountPage = $account === null ? '' : $this->administrators->accountAddress($account);
+            $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::WaitingBackendSubject, UserMessage::WaitingBackendBody, [MessageValues::host($home), $name, $home, $this->administrators->pageAddress(AdminPage::WaitingRoom) ?: $home, $accountPage ?: $home, MessageValues::provider()]);
         }
         return \true;
     }
@@ -357,8 +367,8 @@ final class WaitingRoom
                 $this->audit->record('tuurio-id.waiting.decision-refused', $current->account, null, $entry->tuurioAccount, ['reason' => 'not responsible for the area']);
                 return UserMessage::WaitingNotAllowed;
             }
-            // While a decision about the entry waits for a second administrator or for its confirmation
-            // link, a further "link" or "create" would only ask again or decide past it: the open
+            // While a decision about the entry waits for the approval of another administrator, a
+            // further "link" or "create" would only ask again or decide past it: the open
             // request is named instead, before any renewed sign-in (ANF-KERN-424, one open request per
             // subject). Rejecting stays possible, as it gives nobody access; the waiting request then
             // finds its entry gone and is not carried out (operationState(), executeOperation()).
@@ -591,8 +601,8 @@ final class WaitingRoom
      */
     private function item(WaitingEntry $entry): \TuurioId\Core\AccountLink\Api\WaitingItem
     {
-        // A decision that waits for a second administrator or for its confirmation link leaves no
-        // further way to start one (UC-25 steps 3 and F6): the entry offers only "reject" meanwhile.
+        // A decision that waits for the approval of another administrator leaves no further way to
+        // start one (UC-25 step 3): the entry offers only "reject" meanwhile.
         $pendingUntil = $this->critical->openUntil(self::SUBJECT_PREFIX . $entry->key());
         $candidates = [];
         $warnings = [];

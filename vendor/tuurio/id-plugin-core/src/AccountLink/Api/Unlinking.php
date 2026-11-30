@@ -140,7 +140,8 @@ final class Unlinking
             if (!$this->leavesAccessPath($account)) {
                 return new \TuurioId\Core\AccountLink\Api\UnlinkQuestion($account, \false, [UserMessage::UnlinkRefusedLastPath], $backend, null);
             }
-            $texts[] = UserMessage::UnlinkLastPathWarning;
+            // One linked administrator would be left: the warning says that itself (ANF-KERN-123).
+            $texts[] = $this->links->soleAdministratorWithout($account) === null ? UserMessage::UnlinkLastPathWarning : UserMessage::UnlinkSoleAdminWarning;
         }
         return new \TuurioId\Core\AccountLink\Api\UnlinkQuestion($account, \true, $texts, $backend, $this->formTokens->issue($request, self::PURPOSE, $current->id, self::FORM_SECONDS));
     }
@@ -258,7 +259,7 @@ final class Unlinking
                 return UserMessage::UnlinkRefusedLastPath;
             }
             if (($fields[self::WARNED_FIELD] ?? '') !== '1') {
-                return UserMessage::UnlinkLastPathWarning;
+                return $this->links->soleAdministratorWithout($account) === null ? UserMessage::UnlinkLastPathWarning : UserMessage::UnlinkSoleAdminWarning;
             }
         }
         if ($this->writer->hasBackendAccess($account)) {

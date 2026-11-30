@@ -83,6 +83,32 @@ final class LinkOverview
         return array_map(fn(LinkRecord $link): \TuurioId\Core\AccountLink\Api\LinkOverviewRow => $this->row($link), $this->store->listLinks($after, $limit));
     }
     /**
+     * Lists the links of the accounts that administer the whole installation: the filter of the page of
+     * the linked accounts (ANF-KERN-426 (d)).
+     *
+     * The rights are read now, for every link, so an account that lost them is not listed.
+     *
+     * @return list<LinkOverviewRow> The rows in the order of their links, the earliest first; rows
+     *                               without a stored time follow in the order of the store.
+     *
+     * @throws \RuntimeException If the binding fails.
+     *
+     * @phpstan-impure
+     */
+    public function administrators(): array
+    {
+        $found = [];
+        foreach (Pages::links($this->store) as $link) {
+            $row = $this->row($link);
+            if ($row->administers) {
+                $found[] = $row;
+            }
+        }
+        $order = array_keys($found);
+        usort($order, static fn(int $a, int $b): int => [$found[$a]->linkedAt ?? \PHP_INT_MAX, $a] <=> [$found[$b]->linkedAt ?? \PHP_INT_MAX, $b]);
+        return array_map(static fn(int $index): \TuurioId\Core\AccountLink\Api\LinkOverviewRow => $found[$index], $order);
+    }
+    /**
      * Lists the links to accounts the website no longer has, without changing anything.
      *
      * @return list<LinkOverviewRow> The orphaned links.
@@ -160,6 +186,7 @@ final class LinkOverview
     private function row(LinkRecord $link): \TuurioId\Core\AccountLink\Api\LinkOverviewRow
     {
         $details = LinkDetails::decode($link->details);
-        return new \TuurioId\Core\AccountLink\Api\LinkOverviewRow($link->account, $link->tuurioAccount, $details->email, $details->lastSignIn, $this->states->isUnverified($link->account), $this->states->isConflict($link->account), $this->email->pendingEmail($link->account), !$this->accounts->status($link->account)->exists);
+        $status = $this->accounts->status($link->account);
+        return new \TuurioId\Core\AccountLink\Api\LinkOverviewRow($link->account, $link->tuurioAccount, $details->email, $details->lastSignIn, $this->states->isUnverified($link->account), $this->states->isConflict($link->account), $this->email->pendingEmail($link->account), !$status->exists, $status->isUsable() && $status->administersInstallation(), $link->linkedAt);
     }
 }

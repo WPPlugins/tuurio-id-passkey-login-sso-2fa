@@ -6,8 +6,8 @@
  * Use case UC-20 steps 1 to 3. Requirements ANF-KERN-112 (address at Tuurio, time, the reason in one
  * sentence and the matching accounts), ANF-KERN-113 (the warning for an account linked to another
  * Tuurio account, and that a confirmation link to its address proves nothing), ANF-KERN-114 (the three
- * decisions; a decision already handed to a second administrator or to a confirmation link is shown
- * as waiting, UC-25), ANF-KERN-116 (no "create" while an account with the address exists) and
+ * decisions; a decision already handed to another administrator for approval is shown as waiting,
+ * UC-25), ANF-KERN-116 (no "create" while an account with the address exists) and
  * ANF-KERN-141 (3) (no "create" in a pool whose accounts always have backend access).
  *
  * @license GPL-2.0-or-later
@@ -39,8 +39,8 @@ final class WaitingItem
      * @param list<UserMessage>      $warnings      Warnings to show prominently, for example
      *                                              {@see UserMessage::WaitingWarningOtherPerson}.
      * @param int|null               $pendingUntil  Until when a decision about this entry waits for
-     *                                              a second administrator or a confirmation link
-     *                                              (UTC seconds), or null if none waits.
+     *                                              the approval of another administrator (UTC
+     *                                              seconds), or null if none waits.
      */
     public function __construct(public readonly string $key, public readonly TuurioAccountId $tuurioAccount, public readonly ?string $email, public readonly int $at, public readonly \TuurioId\Core\AccountLink\Api\WaitingReason $reason, public readonly string $pool, public readonly string $area, public readonly array $candidates, public readonly bool $canCreate, public readonly array $warnings, public readonly ?int $pendingUntil = null)
     {

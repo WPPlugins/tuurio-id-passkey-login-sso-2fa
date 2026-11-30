@@ -51,7 +51,7 @@ final class ShopRegistrationCheck implements HostDiagnosisCheck
         if (!class_exists(\WooCommerce::class, \false)) {
             return new HostCheckOutcome(DiagnosisStatus::Ok, 'shop_none');
         }
-        if (!CoreServices::instance()->accounts->settings->autoCreate((string) get_current_blog_id(), EntryPointList::WOOCOMMERCE)) {
+        if (!CoreServices::instance()->accounts->settings->autoCreate((string) get_current_blog_id(), \TuurioId\WordPress\OtherPlugins\Families::WOOCOMMERCE_ENTRY)) {
             return new HostCheckOutcome(DiagnosisStatus::Hint, 'shop_entry_waiting_room');
         }
         return new HostCheckOutcome(DiagnosisStatus::NotChecked, 'shop_self_registration');

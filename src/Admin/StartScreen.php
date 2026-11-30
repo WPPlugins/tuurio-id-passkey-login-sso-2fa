@@ -249,9 +249,9 @@ final class StartScreen implements \TuurioId\WordPress\Admin\Screen
      * Writes the box "Help" (ANF-KERN-638 (e)): the status page of the sign-in service, the support
      * address of the product and the way to the report for support.
      *
-     * The addresses are the fixed ones of the core ({@see Incident::STATUS_PAGE},
-     * {@see Incident::SUPPORT_ADDRESS}), the same the e-mails about a disruption name (ANF-KERN-505);
-     * they carry nothing about the website or the administrator. The report is downloaded in the
+     * The status page is the fixed one of the core ({@see Incident::STATUS_PAGE}), the same the e-mails
+     * about a disruption name (ANF-KERN-505); the support address is the one of this plugin
+     * ({@see \TuurioId\WordPress\Plugin::SUPPORT_ADDRESS}, ANF-KERN-711). They carry nothing about the website or the administrator. The report is downloaded in the
      * diagnosis, because a download is a form with a protection value and this page has no form. The
      * box offers nothing and names no plan (ANF-WP-417, STD-803 guidelines 7 and 11).
      */
@@ -260,7 +260,7 @@ final class StartScreen implements \TuurioId\WordPress\Admin\Screen
         echo '<aside class="card tuurio-id-help" aria-labelledby="tuurio-id-help-heading"><h2 id="tuurio-id-help-heading">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help')) . '</h2><ul>';
         echo '<li><span class="dashicons dashicons-chart-line" aria-hidden="true"></span><div><a href="' . esc_url(Incident::STATUS_PAGE) . '" target="_blank" rel="noopener noreferrer">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_status', $this->service)) . ' <span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist('new_tab', $this->service)) . '</span><span class="dashicons dashicons-external" aria-hidden="true"></span></a>';
         echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_status_text', $this->service)) . '</p></div></li>';
-        echo '<li><span class="dashicons dashicons-email" aria-hidden="true"></span><div><strong>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_support')) . '</strong> <a href="' . esc_url('mailto:' . Incident::SUPPORT_ADDRESS) . '">' . esc_html(Incident::SUPPORT_ADDRESS) . '</a>';
+        echo '<li><span class="dashicons dashicons-email" aria-hidden="true"></span><div><strong>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_support')) . '</strong> <a href="' . esc_url('mailto:' . \TuurioId\WordPress\Plugin::SUPPORT_ADDRESS) . '">' . esc_html(\TuurioId\WordPress\Plugin::SUPPORT_ADDRESS) . '</a>';
         echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_support_text')) . '</p></div></li>';
         echo '<li><span class="dashicons dashicons-download" aria-hidden="true"></span><div><strong>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_report')) . '</strong>';
         echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_report_text')) . '</p><a href="' . esc_url(AdminPages::url(AdminPages::DIAGNOSIS) . '#' . self::DOWNLOADS_ANCHOR) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::start('help_report_link')) . '</a></div></li>';

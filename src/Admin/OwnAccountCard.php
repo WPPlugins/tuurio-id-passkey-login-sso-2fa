@@ -7,8 +7,10 @@
  * after the emergency access). Requirements ANF-KERN-117 and 118 (the own account first; both
  * accounts shown before the confirmation, with the warning), ANF-KERN-404 (the preset of the own
  * password sign-in takes effect after linking), ANF-KERN-408 (connect again after the emergency
- * access), ANF-KERN-421, ANF-KERN-426 (the checklist with its four points and links, ticked through the
- * one write path; (d) the second administrator, guided: {@see SecondAdminCard}), ANF-KERN-427 (the sentence on what the plugin cannot check), ANF-WP-505 (3), (4)
+ * access), ANF-KERN-421, ANF-KERN-426 (the checklist with its four points and links;
+ * (a) to (c) ticked through the one write path; (d) the further administrator, which nobody ticks: the
+ * core reads the accounts and their connections on every call, and one administrator may confirm to
+ * administer alone), ANF-KERN-427 (the sentence on what the plugin cannot check), ANF-WP-505 (3), (4)
  * (the warning about application passwords and keys before linking), ANF-KERN-433 and ANF-WP-413.
  *
  * @package TuurioId\WordPress
@@ -22,8 +24,9 @@ use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\AccountLink\Api\OwnAdminLink;
 use TuurioId\Core\AccountLink\Api\OwnAdminLinkPage;
 use TuurioId\Core\Protection\Api\FormToken;
+use TuurioId\Core\Protection\Api\FurtherAdministrators;
+use TuurioId\Core\Protection\Api\FurtherAdministratorsState;
 use TuurioId\Core\Protection\Api\HardeningChecklist;
-use TuurioId\Core\Protection\Api\HardeningItem;
 use TuurioId\Core\Protection\Api\HardeningLink;
 use TuurioId\Core\Protection\Api\HardeningPoint;
 use TuurioId\Core\Settings\Api\Connection;
@@ -58,12 +61,14 @@ final class OwnAccountCard
      *                                    session of the emergency access.
      * @param Connection|null  $connection The stored connection, for the links to Tuurio.
      * @param string           $handbook  The address of the handbook page on the emergency access.
-     * @param SecondAdminCard  $second    The guided setup of a second administrator.
+     * @param FormToken|null   $alone     The protection value of "I administer this website alone", while
+     *                                    no further administrator is connected.
+     * @param string           $accounts  The address of the page of the connected accounts.
      * @param string           $warning   The warning about application passwords and keys, or an
      *                                    empty string.
      * @param bool             $password_off True if the own password sign-in is off.
      */
-    private function __construct(public readonly OwnAdminLinkPage $page, private readonly array $points, private readonly ?FormToken $hardening, private readonly ?FormToken $relink, private readonly ?Connection $connection, private readonly string $handbook, private readonly \TuurioId\WordPress\Admin\SecondAdminCard $second, private readonly string $warning, private readonly bool $password_off)
+    private function __construct(public readonly OwnAdminLinkPage $page, private readonly array $points, private readonly ?FormToken $hardening, private readonly ?FormToken $relink, private readonly ?Connection $connection, private readonly string $handbook, private readonly ?FormToken $alone, private readonly string $accounts, private readonly string $warning, private readonly bool $password_off)
     {
     }
     /**
@@ -84,8 +89,9 @@ final class OwnAccountCard
         $request = \TuurioId\WordPress\Admin\Html::same_browser($request, $page->setCookies());
         $linked = OwnAdminLinkPage::STATE_LINKED === $page->state;
         $tick = $linked ? $core->hardening->form($request) : null;
-        $second = \TuurioId\WordPress\Admin\SecondAdminCard::prepare($core, \TuurioId\WordPress\Admin\Html::same_browser($request, null === $tick ? array() : array($tick->bindingCookie)));
-        return new self($page, $linked ? $core->hardening->points() : array(), $tick, $relink, $core->settings->connection(), $core->parts->system->handbookPage(), $second, OwnAdminLinkPage::STATE_OFFER === $page->state || OwnAdminLinkPage::STATE_CONFIRM === $page->state ? self::guard_warning() : '', !$core->settings->passwordLoginForUnlinked());
+        // Offered only while no further administrator is connected; the core decides (ANF-KERN-426 (d)).
+        $alone = $linked ? $core->further->aloneForm(\TuurioId\WordPress\Admin\Html::same_browser($request, null === $tick ? array() : array($tick->bindingCookie))) : null;
+        return new self($page, $linked ? $core->hardening->points() : array(), $tick, $relink, $core->settings->connection(), $core->parts->system->handbookPage(), $alone, $core->parts->system->linkedAccountsPage(), OwnAdminLinkPage::STATE_OFFER === $page->state || OwnAdminLinkPage::STATE_CONFIRM === $page->state ? self::guard_warning() : '', !$core->settings->passwordLoginForUnlinked());
     }
     /**
      * Returns how many tasks of the checklist "Protect your access" are still open, for the end of
@@ -128,7 +134,7 @@ final class OwnAccountCard
      */
     public function set_cookies(): array
     {
-        return \TuurioId\WordPress\Admin\Html::cookies($this->page->setCookies(), null === $this->hardening ? array() : array($this->hardening->bindingCookie), null === $this->relink ? array() : array($this->relink->bindingCookie), $this->second->set_cookies());
+        return \TuurioId\WordPress\Admin\Html::cookies($this->page->setCookies(), null === $this->hardening ? array() : array($this->hardening->bindingCookie), null === $this->relink ? array() : array($this->relink->bindingCookie), null === $this->alone ? array() : array($this->alone->bindingCookie));
     }
     /**
      * Writes the card.
@@ -140,10 +146,9 @@ final class OwnAccountCard
      * @param string                $service The name of the sign-in service.
      * @param array<string, string> $query   Values of the forms' address: the tab to lead back to.
      * @param UserMessage|null      $message The message of the previous form.
-     * @param list<string>|null     $part    The values of the points of the checklist to show, with the
-     *                                       second administrator's card if `second_admin` is among
-     *                                       them; an empty list for none; null for the whole checklist
-     *                                       with its heading.
+     * @param list<string>|null     $part    The values of the points of the checklist to show; an empty
+     *                                       list for none; null for the whole checklist with its
+     *                                       heading.
      */
     public function render(string $service, array $query, ?UserMessage $message, ?array $part = null): void
     {
@@ -155,9 +160,6 @@ final class OwnAccountCard
             \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\Html::say(UserMessage::EmergencyRelinkButton, $service), \true);
             echo '</p></form></div>';
         }
-        // The person chosen as the second administrator accepts the office here, whatever the state of
-        // the own link (ANF-KERN-426 (d)).
-        $this->second->acceptance($service, $query);
         if (UserMessage::OwnLinkCompleted === $message && $this->password_off) {
             \TuurioId\WordPress\Admin\Html::notice('info', \TuurioId\WordPress\Admin\AdminTexts::password_now_off($service));
         }
@@ -278,13 +280,68 @@ final class OwnAccountCard
         echo '</ol>';
         echo '<p class="description"><span class="dashicons dashicons-info-outline" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist('limit', $service)) . '</p>';
         echo '</div>';
-        // On the page of the own account the second administrator is one sentence with the way to its own
-        // tab; the step of the setup keeps the card itself (ANF-KERN-426 (d), criterion (7)).
-        if (null === $part) {
-            $this->second->summary();
-        } elseif (in_array(HardeningItem::SecondAdmin->value, $part, \true)) {
-            $this->second->render($service, $query);
+    }
+    /**
+     * Writes the task "further administrator" (ANF-KERN-426 (d)).
+     *
+     * Nobody ticks it. The tile says the state the core read on this call: fulfilled, open, attention
+     * (a connected administrator has not signed in for long) or decided ("I administer alone"). While it
+     * is open, it says in plain words that a second person has to be connected in WordPress, names the
+     * way in three steps, and offers the confirmation for a website one person administers alone. It
+     * always says that administrators can take each other's rights, that the plugin counts accounts,
+     * not people, and that the tenant should have a second manager as well.
+     *
+     * @param HardeningPoint             $point   The task.
+     * @param FurtherAdministratorsState $state   Its state.
+     * @param bool                       $primary True for the next open task.
+     * @param array<string, string>      $query   Values of the forms' address.
+     * @param string                     $service The name of the sign-in service (ANF-KERN-610).
+     */
+    private function further_task(HardeningPoint $point, FurtherAdministratorsState $state, bool $primary, array $query, string $service): void
+    {
+        $item = $point->item->value;
+        $open = FurtherAdministratorsState::Open === $state;
+        $class = match ($state) {
+            FurtherAdministratorsState::Open => $primary ? 'is-open is-next' : 'is-open',
+            FurtherAdministratorsState::Attention => 'is-open is-attention',
+            default => 'is-done',
+        };
+        $word = match ($state) {
+            FurtherAdministratorsState::Open => \TuurioId\WordPress\Admin\AdminTexts::point_open(),
+            FurtherAdministratorsState::Attention => \TuurioId\WordPress\Admin\AdminTexts::further_admin('attention'),
+            FurtherAdministratorsState::Decided => \TuurioId\WordPress\Admin\AdminTexts::further_admin('decided'),
+            default => \TuurioId\WordPress\Admin\AdminTexts::point_done(),
+        };
+        $icon = match ($state) {
+            FurtherAdministratorsState::Fulfilled => 'dashicons-yes-alt',
+            FurtherAdministratorsState::Decided => 'dashicons-marker',
+            default => 'dashicons-warning',
+        };
+        echo '<li class="' . esc_attr($class) . '" id="tuurio-id-further-administrator">';
+        echo '<p class="tuurio-id-case">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'case', $service)) . '</p>';
+        echo '<h3><span class="dashicons ' . esc_attr(self::icon($item)) . '" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'title', $service)) . '</h3>';
+        echo '<p class="tuurio-id-state"><span class="dashicons ' . esc_attr($icon) . '" aria-hidden="true"></span> <strong>' . esc_html($word) . ':</strong> ' . esc_html(\TuurioId\WordPress\Admin\Html::say($state->message(), $service)) . '</p>';
+        if ($open) {
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'how', $service)) . '</p>';
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::FurtherAdminWay, $service)) . ' ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin(is_multisite() ? 'way_network' : 'way_site')) . '</p>';
         }
+        echo '<p class="description">' . esc_html(Texts::text(UserMessage::FurtherAdminSystemMeans)) . ' ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'tick', $service)) . '</p>';
+        $tenant = $this->address(HardeningLink::TuurioAdministration);
+        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::FurtherAdminTenant, $service)) . ' ';
+        if (null !== $tenant) {
+            self::link($tenant, \TuurioId\WordPress\Admin\AdminTexts::further_admin('tenant_link', $service), '', $service);
+        }
+        echo '</p><div class="tuurio-id-actions">';
+        self::link($this->accounts, \TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'button', $service), $open && $primary ? 'button button-primary' : 'button', $service);
+        echo '</div>';
+        if ($open && null !== $this->alone) {
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('alone_lead')) . '</p>';
+            \TuurioId\WordPress\Admin\Html::form('administer_alone', $this->alone, array(), $query);
+            echo '<p><label><input type="checkbox" name="' . esc_attr(FurtherAdministrators::ALONE_FIELD) . '" value="' . esc_attr(FurtherAdministrators::ALONE_YES) . '" required> ' . esc_html(Texts::text(UserMessage::FurtherAdminAlone)) . '</label></p><p>';
+            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\AdminTexts::further_admin('alone_button'));
+            echo '</p></form>';
+        }
+        echo '</li>';
     }
     /**
      * Writes one task of the checklist as a tile: the case it protects against, its title, what to do,
@@ -303,6 +360,11 @@ final class OwnAccountCard
      */
     private function task(HardeningPoint $point, bool $primary, array $query, string $service, bool $own): void
     {
+        unset($own);
+        if (null !== $point->state) {
+            $this->further_task($point, $point->state, $primary, $query, $service);
+            return;
+        }
         $item = $point->item->value;
         $open = $point->isOpen();
         echo '<li class="' . esc_attr($open ? $primary ? 'is-open is-next' : 'is-open' : 'is-done') . '">';
@@ -314,16 +376,15 @@ final class OwnAccountCard
         }
         echo '<p><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::point_open()) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'how', $service)) . '</p>';
         $links = $point->item->links();
-        $main = null === ($links[0] ?? null) ? null : $this->address($links[0], $own);
-        $extra = null === ($links[1] ?? null) ? null : $this->address($links[1], $own);
+        $main = null === ($links[0] ?? null) ? null : $this->address($links[0]);
+        $extra = null === ($links[1] ?? null) ? null : $this->address($links[1]);
         if (null !== $extra) {
             echo '<p>';
             self::link($extra, \TuurioId\WordPress\Admin\AdminTexts::checklist('admin_link', $service), '', $service);
             echo '</p>';
         }
-        // The second administrator is not confirmed by a tick: the plugin reads it (ANF-KERN-426 (d)).
-        $token = HardeningItem::SecondAdmin === $point->item ? null : $this->hardening;
-        if (null !== $this->hardening) {
+        $token = $this->hardening;
+        if (null !== $token) {
             echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'tick', $service)) . '</p>';
         }
         echo '<div class="tuurio-id-actions">';
@@ -367,7 +428,7 @@ final class OwnAccountCard
             'sign_in' => 'dashicons-admin-network',
             'recovery' => 'dashicons-backup',
             'emergency_access' => 'dashicons-sos',
-            'second_admin' => 'dashicons-groups',
+            'further_admin' => 'dashicons-groups',
             default => 'dashicons-shield',
         };
     }
@@ -400,15 +461,14 @@ final class OwnAccountCard
      * Returns where a link of the checklist leads.
      *
      * @param HardeningLink $link The link.
-     * @param bool          $own  True on the page of the own account: the second administrator has its own tab there.
      *
      * @return string|null The address, or null if none is known.
      */
-    private function address(HardeningLink $link, bool $own): ?string
+    private function address(HardeningLink $link): ?string
     {
         return match ($link) {
             HardeningLink::Handbook => $this->handbook,
-            HardeningLink::SecondAdmin => $own ? \TuurioId\WordPress\Admin\SecondAdminCard::page() : '#' . \TuurioId\WordPress\Admin\SecondAdminCard::ANCHOR,
+            HardeningLink::LinkedAccounts => $this->accounts,
             default => null === $this->connection ? null : $link->tuurioUrl($this->connection->issuer),
         };
     }

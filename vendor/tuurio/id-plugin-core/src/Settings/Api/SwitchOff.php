@@ -29,6 +29,7 @@ use TuurioId\Core\Binding\Api\HostSession;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkStore;
 use TuurioId\Core\Binding\Api\PluginDataRemoval;
+use TuurioId\Core\Binding\Api\RemovalDelay;
 use TuurioId\Core\Binding\Api\SessionsLeftCheck;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Protection\Api\CoreResponses;
@@ -123,8 +124,11 @@ final class SwitchOff
      *                                                    passes `AddressStates::accounts(...)` of the
      *                                                    accounts module (ANF-KERN-628 (1)). Required,
      *                                                    so that no binding forgets these accounts.
+     * @param RemovalDelay|null $removalDelay The host's word on whether the data may be deleted yet, on
+     *                                        a host that cannot forget an ended session at once
+     *                                        (ANF-KERN-739); null where ended sessions are gone at once.
      */
-    public function __construct(private readonly \TuurioId\Core\Settings\Api\Lifecycle $lifecycle, private readonly \TuurioId\Core\Settings\Api\CoreSettings $settings, private readonly AccountDirectory $accounts, private readonly AccountProfile $profiles, private readonly AccountLocks $locks, private readonly LinkStore $links, private readonly DurableStore $durable, private readonly PluginDataRemoval $removal, private readonly HostSessions $sessions, private readonly FormTokens $formTokens, private readonly SiteContext $site, private readonly CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger, private readonly \Closure $addressAccounts)
+    public function __construct(private readonly \TuurioId\Core\Settings\Api\Lifecycle $lifecycle, private readonly \TuurioId\Core\Settings\Api\CoreSettings $settings, private readonly AccountDirectory $accounts, private readonly AccountProfile $profiles, private readonly AccountLocks $locks, private readonly LinkStore $links, private readonly DurableStore $durable, private readonly PluginDataRemoval $removal, private readonly HostSessions $sessions, private readonly FormTokens $formTokens, private readonly SiteContext $site, private readonly CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger, private readonly \Closure $addressAccounts, private readonly ?RemovalDelay $removalDelay = null)
     {
         $this->logger = GuardedLogger::around($logger);
     }
@@ -237,6 +241,10 @@ final class SwitchOff
             // Read before the deletion: the link to the tenant's administration that Tuurio named.
             $adminUrl = \TuurioId\Core\Settings\Api\CoreSettings::tenantAdministrationIn($this->settings->snapshot());
             $this->lifecycle->endSignIn(SessionsLeftCheck::REMOVED);
+            $wait = $this->waitBeforeDeletion($current->account);
+            if ($wait > 0) {
+                return \TuurioId\Core\Settings\Api\RemovalOutcome::postponed($this->responses->withMessage($target, UserMessage::RemovalFailed), $wait);
+            }
             $this->removal->removeAllData();
             $this->logger->info('tuurio-id.lifecycle.data-removed', ['account' => $current->account->id, 'pool' => $current->account->pool]);
             return \TuurioId\Core\Settings\Api\RemovalOutcome::removed($adminUrl);
@@ -244,6 +252,156 @@ final class SwitchOff
             $this->logger->error('tuurio-id.lifecycle.unexpected-error', ['error' => $unexpected::class]);
             return \TuurioId\Core\Settings\Api\RemovalOutcome::refused($this->responses->withMessage($target, UserMessage::RemovalFailed));
         }
+    }
+    /**
+     * Reads the form "remove all data of the plugin" for the critical operation, without removing
+     * anything.
+     *
+     * Use case UC-05 step 3 (ANF-KERN-422, ANF-KERN-629). {@see PluginRemoval::ask()} calls it and hands
+     * the choice to the critical operations; the removal itself runs only in
+     * {@see self::removeChosen()}, after their checks.
+     *
+     * @param ServerRequestInterface $request The submission of the form that removes.
+     *
+     * @return RemovalChoice|UserMessage The requester and their choice; or why the form is refused:
+     *                                   {@see UserMessage::SetupExpired} for a form that is not of this
+     *                                   session or not of an administrator of the installation,
+     *                                   {@see UserMessage::SwitchOffListChanged} if the lock list is no
+     *                                   longer the one shown.
+     *
+     * @throws \RuntimeException If the binding or a store fails.
+     */
+    public function removalChoice(ServerRequestInterface $request): \TuurioId\Core\Settings\Api\RemovalChoice|UserMessage
+    {
+        $current = $this->formOf($request, self::PURPOSE_REMOVE, $fields, $lockable);
+        if ($current === null) {
+            return UserMessage::SetupExpired;
+        }
+        if ($lockable === null) {
+            return UserMessage::SwitchOffListChanged;
+        }
+        $kept = [];
+        foreach (array_keys($lockable) as $index) {
+            if (($fields[self::keepField($index)] ?? '') === self::KEEP_YES) {
+                $kept[] = $index;
+            }
+        }
+        return new \TuurioId\Core\Settings\Api\RemovalChoice($current->account, self::fingerprint($lockable), $kept);
+    }
+    /**
+     * Describes the state a removal relies on, whoever runs it later.
+     *
+     * The lock list as the requester sees it (an account linked meanwhile must not stay unlocked
+     * unasked), the address of the tenant's administration the final notice names, and the connection,
+     * which is gone once the data are deleted, so a second run finds another state (ANF-KERN-423 (2)).
+     *
+     * @param AccountRef $requester The administrator who asked for the removal.
+     *
+     * @return string SHA-256 of these values.
+     *
+     * @throws \RuntimeException If the links or the settings cannot be read.
+     */
+    public function removalState(AccountRef $requester): string
+    {
+        $stored = $this->settings->snapshot();
+        return hash('sha256', implode("\n", [self::fingerprint($this->lockable($requester)), (string) \TuurioId\Core\Settings\Api\CoreSettings::tenantAdministrationIn($stored), (string) \TuurioId\Core\Settings\Api\CoreSettings::connectionIn($stored)?->issuer->value]));
+    }
+    /**
+     * Removes the plugin's data for a checked critical operation: locks, end of every session through
+     * Tuurio, deletion, in this order.
+     *
+     * Use case UC-05, steps 3, 5 and 6 (ANF-KERN-629, ANF-KERN-422). Unlike {@see self::remove()} it
+     * takes no form: the critical operations carried the choice through the renewed sign-in and, where
+     * switched on, the approval, and the session that runs it may be another one than the session that
+     * asked. The places the requester kept unlocked are positions in the list the requester saw; they
+     * are read only against that very list, checked by its fingerprint immediately before the effect
+     * (ANF-KERN-136). The list that is locked is the acting administrator's: neither the acting
+     * administrator nor the requester is ever locked (ANF-KERN-628).
+     *
+     * @param AccountRef $requester       The administrator who asked.
+     * @param AccountRef $acting          The administrator in whose request it runs: the approver after
+     *                                    an approval, otherwise the requester.
+     * @param string     $listFingerprint The fingerprint of the list the requester saw
+     *                                    ({@see RemovalChoice::$listFingerprint}).
+     * @param list<int>  $kept            The places of that list that stay unlocked.
+     *
+     * @return RemovalOutcome|null The final notice with its link; an outcome with
+     *                             {@see RemovalOutcome::$waitSeconds} if the host asks to wait, after
+     *                             the accounts were locked and the sessions ended, with the data kept
+     *                             (ANF-KERN-739); null if the list is no longer the one the requester
+     *                             saw and nothing changed.
+     *
+     * @throws \RuntimeException If the acting account is no administrator of the installation, an
+     *                           account could not be locked, a session through Tuurio is left or the
+     *                           data could not be removed; the data stay unless the removal itself
+     *                           failed part-way.
+     */
+    public function removeChosen(AccountRef $requester, AccountRef $acting, string $listFingerprint, array $kept): ?\TuurioId\Core\Settings\Api\RemovalOutcome
+    {
+        if (!$this->accounts->status($acting)->administersInstallation()) {
+            throw new \RuntimeException('Removing the plugin data needs an administrator of the installation');
+        }
+        $shown = $this->lockable($requester);
+        if (!hash_equals(self::fingerprint($shown), $listFingerprint)) {
+            return null;
+        }
+        $stay = [self::key($requester) => \true];
+        foreach ($kept as $index) {
+            if (isset($shown[$index])) {
+                $stay[self::key($shown[$index])] = \true;
+            }
+        }
+        $list = $this->lockable($acting);
+        $fields = [];
+        foreach ($list as $index => $account) {
+            if (isset($stay[self::key($account)])) {
+                $fields[self::keepField($index)] = self::KEEP_YES;
+            }
+        }
+        if ($this->lockChosen($list, $fields, $acting, 'page') > 0) {
+            throw new \RuntimeException('An account could not be locked; the plugin data stay');
+        }
+        // Read before the deletion: the link to the tenant's administration that Tuurio named.
+        $adminUrl = \TuurioId\Core\Settings\Api\CoreSettings::tenantAdministrationIn($this->settings->snapshot());
+        $this->lifecycle->endSignIn(SessionsLeftCheck::REMOVED);
+        $wait = $this->waitBeforeDeletion($acting);
+        if ($wait > 0) {
+            return \TuurioId\Core\Settings\Api\RemovalOutcome::postponed($this->responses->withMessage($this->site->currentSite()->homeUrl, UserMessage::RemovalFailed), $wait);
+        }
+        $this->removal->removeAllData();
+        $this->logger->info('tuurio-id.lifecycle.data-removed', ['account' => $acting->id, 'pool' => $acting->pool]);
+        return \TuurioId\Core\Settings\Api\RemovalOutcome::removed($adminUrl);
+    }
+    /**
+     * Asks the host how long the data must still stay, after every session through Tuurio was ended.
+     *
+     * @param AccountRef $acting The acting administrator, for the log.
+     *
+     * @return int Seconds to wait; 0 without such a host or if the data may go now. A host that cannot
+     *             tell makes the removal fail instead.
+     *
+     * @throws \RuntimeException If the host cannot tell; then nothing is deleted.
+     */
+    private function waitBeforeDeletion(AccountRef $acting): int
+    {
+        $wait = $this->removalDelay?->secondsUntilDataMayGo() ?? 0;
+        if ($wait > 0) {
+            $this->logger->notice('tuurio-id.lifecycle.removal-postponed', ['account' => $acting->id, 'pool' => $acting->pool, 'wait_seconds' => $wait]);
+        }
+        return max(0, $wait);
+    }
+    /**
+     * Builds the answer of a refusal: the redirect to a page of this website with a message.
+     *
+     * @param string      $page    A page the binding named; another website's address leads to the
+     *                             start page (ANF-KERN-312).
+     * @param UserMessage $message The message.
+     *
+     * @return ResponseInterface The redirect.
+     */
+    public function refusal(string $page, UserMessage $message): ResponseInterface
+    {
+        return $this->responses->withMessage($this->target($page), $message);
     }
     /**
      * Locks every account of the lock list after the host switched the plugin off past its page.
@@ -287,12 +445,20 @@ final class SwitchOff
             $current = $this->formOf($request, self::PURPOSE_UNLOCK, $fields, $lockable, [self::ACCOUNT_FIELD]);
             $name = $fields[self::ACCOUNT_FIELD] ?? '';
             $entry = $current === null || preg_match('/^[0-9a-f]{64}$/D', $name) !== 1 ? null : $this->durable->get(\TuurioId\Core\Settings\Api\Lifecycle::LOCKED_COLLECTION, $name);
-            $account = $entry === null ? null : self::account($entry->value);
+            $account = $entry === null ? null : self::lockedAccount($entry->value);
             if ($current === null || $account === null) {
                 return $this->responses->withMessage($target, UserMessage::SetupExpired);
             }
-            $this->locks->unlock($account);
+            // The record goes first: while it exists, a lock lifted past this page is set again
+            // ({@see LockKeeper}), and the host may report its own unlocking while it runs. If the host
+            // cannot unlock, the record is put back, so the account stays listed (ANF-KERN-142).
             $this->durable->delete(\TuurioId\Core\Settings\Api\Lifecycle::LOCKED_COLLECTION, $name);
+            try {
+                $this->locks->unlock($account);
+            } catch (\Throwable $failure) {
+                $this->durable->put(\TuurioId\Core\Settings\Api\Lifecycle::LOCKED_COLLECTION, $name, $entry->value, null);
+                throw $failure;
+            }
             $this->logger->info('tuurio-id.lifecycle.unlocked', ['account' => $account->id, 'pool' => $account->pool, 'actor' => $current->account->id, 'actor_pool' => $current->account->pool, 'at' => gmdate('Y-m-d\TH:i:s\Z', $this->clock->now())]);
             return $this->responses->withMessage($target, UserMessage::AccountUnlocked);
         } catch (\Throwable $unexpected) {
@@ -315,7 +481,7 @@ final class SwitchOff
             $page = $this->durable->entries(\TuurioId\Core\Settings\Api\Lifecycle::LOCKED_COLLECTION, $after, self::PAGE);
             foreach ($page as $entry) {
                 $after = $entry->key;
-                $account = self::account($entry->value);
+                $account = self::lockedAccount($entry->value);
                 if ($account !== null && $this->accounts->status($account)->locked) {
                     $locked[] = $account;
                 }
@@ -354,7 +520,7 @@ final class SwitchOff
             }
             try {
                 $this->locks->lock($account);
-                $this->durable->put(\TuurioId\Core\Settings\Api\Lifecycle::LOCKED_COLLECTION, self::lockKey($account), self::record($account), null);
+                $this->durable->put(\TuurioId\Core\Settings\Api\Lifecycle::LOCKED_COLLECTION, self::lockKey($account), self::lockRecord($account), null);
                 $locked++;
             } catch (\Throwable) {
                 $failed++;
@@ -495,24 +661,26 @@ final class SwitchOff
         return hash('sha256', self::key($account));
     }
     /**
-     * Encodes the record of a locked account.
+     * Encodes the record of a locked account; the one definition of its form, also for
+     * {@see LockKeeper}.
      *
      * @param AccountRef $account The account.
      *
      * @return string The JSON text with pool and identifier.
      */
-    private static function record(AccountRef $account): string
+    public static function lockRecord(AccountRef $account): string
     {
         return (string) json_encode(['pool' => $account->pool, 'id' => $account->id], \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE);
     }
     /**
-     * Reads the record of a locked account.
+     * Reads the record of a locked account; the one definition of its form, also for
+     * {@see LockKeeper}.
      *
      * @param string $record The stored record.
      *
      * @return AccountRef|null The account, or null if the record is damaged.
      */
-    private static function account(string $record): ?AccountRef
+    public static function lockedAccount(string $record): ?AccountRef
     {
         $decoded = json_decode($record, \true);
         if (!is_array($decoded) || !is_string($decoded['id'] ?? null) || !is_string($decoded['pool'] ?? null)) {

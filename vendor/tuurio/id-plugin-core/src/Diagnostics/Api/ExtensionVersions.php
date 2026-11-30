@@ -19,6 +19,7 @@ use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Stores the version of every extension the binding detects at its first detection, notes a new
@@ -97,14 +98,17 @@ final class ExtensionVersions
     /**
      * Takes the extensions detected now, stores and compares their versions and sends what is due.
      *
-     * @param array<int|string, array{version: string, pending: bool, sentence: string}> $extensions     By
+     * Each extension due gets an e-mail of its own: its name and version in the subject, the version
+     * tested with the sign-in service, the day to decide by and its page as the button.
+     *
+     * @param array<int|string, array{version: string, pending: bool, name: string, approved: string}> $extensions By
      *                                               the binding's identifier of an extension (PHP keeps
      *                                               one made of digits as a number): the installed
      *                                               version (an empty text if it cannot be read),
-     *                                               whether this version needs a decision now, and the
-     *                                               sentence of the binding that names the extension,
-     *                                               its version and what that means. All detected
-     *                                               extensions, not only the changed ones.
+     *                                               whether this version needs a decision now, the
+     *                                               extension's name and the version tested with the
+     *                                               sign-in service. All detected extensions, not only
+     *                                               the changed ones.
      * @param string                                                                     $websiteAddress The
      *                                               website's address for the e-mails.
      * @param string                                                                     $listAddress    The
@@ -176,13 +180,13 @@ final class ExtensionVersions
                 continue;
             }
             if ($kind === 'first') {
-                $first[$key] = ['sentence' => $extension['sentence'], 'after' => $after, 'before' => $before];
+                $first[$key] = ['parameters' => $this->values($id, $extension, \true, $date($now + self::DEADLINE), $websiteAddress, $listAddress), 'after' => $after, 'before' => $before];
             } elseif ($kind === 'reminder') {
-                $reminders[$key] = ['sentence' => $extension['sentence'], 'after' => $after, 'before' => $before];
+                $reminders[$key] = ['parameters' => $this->values($id, $extension, \false, $date((int) $next['noticed'] + self::DEADLINE), $websiteAddress, $listAddress), 'after' => $after, 'before' => $before];
             }
         }
         $this->forgetAllBut($keys);
-        return ['first' => $this->send($first, 'first', UserMessage::ExtensionVersionMailSubject, UserMessage::ExtensionVersionMailBody, [$websiteAddress, self::sentences($first), $date($now + self::DEADLINE), $listAddress]), 'reminded' => $this->send($reminders, 'reminder', UserMessage::ExtensionVersionReminderSubject, UserMessage::ExtensionVersionReminderBody, [$websiteAddress, self::sentences($reminders), $listAddress])];
+        return ['first' => $this->send($first, 'first', UserMessage::ExtensionVersionMailSubject, UserMessage::ExtensionVersionMailBody), 'reminded' => $this->send($reminders, 'reminder', UserMessage::ExtensionVersionReminderSubject, UserMessage::ExtensionVersionReminderBody)];
     }
     /**
      * Returns what is stored about every extension, for the binding's pages and notices.
@@ -212,49 +216,57 @@ final class ExtensionVersions
         return $known;
     }
     /**
-     * Sends one e-mail about the extensions of one kind and takes their step back if it reached nobody.
+     * Sends one e-mail per extension of one kind and takes the step of an extension back if its
+     * e-mail reached nobody; one e-mail per extension and version, as before.
      *
-     * @param array<string, array{sentence: string, after: string, before: string}> $due        By key of
-     *                                                      the store: the sentence, the entry as
-     *                                                      written and the entry to go back to.
+     * @param array<string, array{parameters: list<string>, after: string, before: string}> $due By key of
+     *                                                      the store: the values of the e-mail, the
+     *                                                      entry as written and the entry to go back to.
      * @param string                                                                $kind       `first`
      *                                                      or `reminder`, for the log.
      * @param UserMessage                                                           $subject    The
      *                                                      subject.
      * @param UserMessage                                                           $body       The text.
-     * @param list<string>                                                          $parameters The
-     *                                                      values of the text's placeholders.
      *
-     * @return int How many extensions the e-mail was about; 0 if none was due or nobody got it.
+     * @return int How many extensions were mailed; 0 if none was due or nobody got an e-mail.
      *
      * @throws \RuntimeException If the binding's store fails.
      */
-    private function send(array $due, string $kind, UserMessage $subject, UserMessage $body, array $parameters): int
+    private function send(array $due, string $kind, UserMessage $subject, UserMessage $body): int
     {
-        if ($due === []) {
-            return 0;
-        }
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $parameters);
-        $this->logger->warning('tuurio-id.extension-version.reported', ['kind' => $kind, 'extensions' => count($due), 'sent' => $result['sent'], 'failed' => $result['failed']]);
-        if ($result['sent'] > 0) {
-            return count($due);
-        }
-        // No administrator got it: the next look tries again.
+        $mailed = 0;
         foreach ($due as $key => $step) {
+            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $step['parameters']);
+            $this->logger->warning('tuurio-id.extension-version.reported', ['kind' => $kind, 'extensions' => 1, 'sent' => $result['sent'], 'failed' => $result['failed']]);
+            if ($result['sent'] > 0) {
+                $mailed++;
+                continue;
+            }
+            // No administrator got it: the next look tries again.
             $this->durable->replace(self::COLLECTION, (string) $key, $step['after'], $step['before'], null);
         }
-        return 0;
+        return $mailed;
     }
     /**
-     * Joins the sentences of the extensions of one e-mail.
+     * Returns the values of the e-mail about one extension: its name and version, what was tested,
+     * the day to decide by and its page (ANF-WP-216).
      *
-     * @param array<string, array{sentence: string, after: string, before: string}> $due The extensions.
+     * @param string                                                                     $id             The binding's identifier.
+     * @param array{version: string, pending: bool, name: string, approved: string} $extension      The extension.
+     * @param bool                                                                       $first          True for the first e-mail, false for the reminder.
+     * @param string                                                                     $day            The day to decide by, as the website writes it.
+     * @param string                                                                     $websiteAddress The website's address.
+     * @param string                                                                     $listAddress    The address of the binding's page with the extensions.
      *
-     * @return string The sentences, separated by a space.
+     * @return list<string> The values in the order of the text's placeholders.
      */
-    private static function sentences(array $due): string
+    private function values(string $id, array $extension, bool $first, string $day, string $websiteAddress, string $listAddress): array
     {
-        return implode(' ', array_map(static fn(array $step): string => $step['sentence'], $due));
+        $tested = $extension['version'] === '' ? MessageValues::sentence(UserMessage::ExtensionVersionUnreadable, [$extension['name'], $extension['approved']]) : MessageValues::sentence(UserMessage::ExtensionVersionInstalled, [$extension['name'], $extension['version'], $extension['approved']]);
+        $named = \TuurioId\Core\Diagnostics\Api\ExtensionNotices::named($extension);
+        $page = $this->mail->extensionAddress($id) ?: $listAddress;
+        $host = MessageValues::host($websiteAddress);
+        return $first ? [$host, $named, MessageValues::provider(), $websiteAddress, $tested, $day, $page, $listAddress] : [$host, $named, $websiteAddress, $day, $tested, $page, $listAddress, MessageValues::provider()];
     }
     /**
      * Forgets every extension that is no longer detected.

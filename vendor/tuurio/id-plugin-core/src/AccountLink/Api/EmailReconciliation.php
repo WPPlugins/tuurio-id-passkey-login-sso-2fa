@@ -31,6 +31,7 @@ use TuurioId\Core\AccountLink\Internal\AuditTrail;
 use TuurioId\Core\AccountLink\Internal\LinkDetails;
 use TuurioId\Core\AccountLink\Internal\LinkWriter;
 use TuurioId\Core\Binding\Api\AccountProfile;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkStore;
@@ -49,6 +50,7 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -170,7 +172,8 @@ final class EmailReconciliation implements CriticalOperationHandler
         $this->audit->record('tuurio-id.account.rights-raised', $actor, $account, $tuurioAccount, $actor === null ? ['by' => 'system'] : []);
         // The mail names the account, so the administrators know whose rights to check (ANF-KERN-124).
         $name = $this->profiles->profile($account)?->label($account->id) ?? $account->id;
-        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::RightsRaisedSubject, UserMessage::RightsRaisedBody, [$this->site->currentSite()->homeUrl, $name]);
+        $home = $this->site->currentSite()->homeUrl;
+        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::RightsRaisedSubject, UserMessage::RightsRaisedBody, [MessageValues::host($home), $name, $home, $this->administrators->accountAddress($account) ?: $home]);
     }
     /**
      * Builds the question about a pending address for the owner of the current session.
@@ -299,8 +302,10 @@ final class EmailReconciliation implements CriticalOperationHandler
         $choice = $fields[self::CHOICE_FIELD] ?? '';
         if ($choice === self::REJECT) {
             $this->durable->delete(AccountKeys::PENDING_EMAIL, AccountKeys::account($account));
+            // The rejected address is remembered as a digest: reported again, it starts nothing new.
+            $this->durable->put(AccountKeys::REJECTED_EMAIL, AccountKeys::account($account), StrictJson::encode(['digest' => self::addressDigest($pending), 'at' => $this->clock->now()]), null);
             $this->audit->record('tuurio-id.address.rejected', $account, $account, $tuurioAccount);
-            $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::EmailRejectedAdminsSubject, UserMessage::EmailRejectedAdminsBody, [$this->site->currentSite()->homeUrl]);
+            $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::EmailRejectedAdminsSubject, UserMessage::EmailRejectedAdminsBody, $this->accountValues($account));
             return UserMessage::EmailRejected;
         }
         if ($choice !== self::CONFIRM) {
@@ -345,6 +350,38 @@ final class EmailReconciliation implements CriticalOperationHandler
         }
     }
     /**
+     * Returns the digest of the address the owner of an account rejected last.
+     *
+     * @param AccountRef $account The account.
+     *
+     * @return string|null The digest, or null if none was rejected or the entry cannot be read.
+     *
+     * @throws \RuntimeException If the durable store fails.
+     */
+    private function rejected(AccountRef $account): ?string
+    {
+        $stored = $this->durable->get(AccountKeys::REJECTED_EMAIL, AccountKeys::account($account));
+        if ($stored === null) {
+            return null;
+        }
+        try {
+            return StrictJson::requiredString(StrictJson::decodeObject($stored->value), 'digest');
+        } catch (InvalidInput) {
+            return null;
+        }
+    }
+    /**
+     * Returns the digest of an address, the same for every spelling of its letters.
+     *
+     * @param string $email The address.
+     *
+     * @return string 64 hexadecimal digits.
+     */
+    private static function addressDigest(string $email): string
+    {
+        return hash('sha256', 'rejected-address|' . strtolower($email));
+    }
+    /**
      * Keeps a new address of an account with backend access for its owner and warns at once.
      *
      * @param AccountRef      $account       The account.
@@ -357,11 +394,17 @@ final class EmailReconciliation implements CriticalOperationHandler
         if ($known !== null && strcasecmp($known, $email) === 0) {
             return;
         }
+        // The owner rejected exactly this address before: it is no new deviation, so neither a new
+        // request nor a new warning (ANF-KERN-126; one e-mail per case). Another address starts anew.
+        if ($this->rejected($account) === self::addressDigest($email)) {
+            return;
+        }
         $this->durable->put(AccountKeys::PENDING_EMAIL, AccountKeys::account($account), StrictJson::encode(['email' => $email, 'at' => $this->clock->now()]), null);
         $this->audit->record('tuurio-id.address.pending', null, $account, $tuurioAccount);
-        $home = $this->site->currentSite()->homeUrl;
-        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::EmailPendingAdminsSubject, UserMessage::EmailPendingAdminsBody, [$home]);
-        $this->mail($account, null, UserMessage::EmailPendingOldSubject, UserMessage::EmailPendingOldBody, [$home]);
+        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::EmailPendingAdminsSubject, UserMessage::EmailPendingAdminsBody, $this->accountValues($account));
+        // The owner is led to the sign-in page, where the confirmation waits (ANF-KERN-126).
+        $site = $this->site->currentSite();
+        $this->mail($account, null, UserMessage::EmailPendingOldSubject, UserMessage::EmailPendingOldBody, [MessageValues::host($site->homeUrl), $this->accountValues($account)[1], $site->homeUrl, $site->signInPageUrl, MessageValues::provider()]);
     }
     /**
      * Takes a new address over, or marks the reconciliation open if another account holds it.
@@ -382,7 +425,7 @@ final class EmailReconciliation implements CriticalOperationHandler
             if (!$this->states->isConflict($account)) {
                 $this->states->markConflict($account);
                 $this->audit->record('tuurio-id.address.conflict', null, $account, $tuurioAccount);
-                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::EmailConflictAdminsSubject, UserMessage::EmailConflictAdminsBody, [$this->site->currentSite()->homeUrl]);
+                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::EmailConflictAdminsSubject, UserMessage::EmailConflictAdminsBody, $this->accountValues($account));
             }
             return null;
         }
@@ -392,11 +435,25 @@ final class EmailReconciliation implements CriticalOperationHandler
         $this->states->clearConflict($account);
         $this->audit->record('tuurio-id.address.taken-over', null, $account, $tuurioAccount, [], $previous);
         $home = $this->site->currentSite()->homeUrl;
-        $this->mail($account, null, UserMessage::EmailTakenOverNewSubject, UserMessage::EmailTakenOverNewBody, [$home]);
+        $this->mail($account, null, UserMessage::EmailTakenOverNewSubject, UserMessage::EmailTakenOverNewBody, [MessageValues::host($home), $home]);
         if ($previous !== null) {
-            $this->mail($account, $previous, UserMessage::EmailTakenOverOldSubject, UserMessage::EmailTakenOverOldBody, [$home]);
+            $this->mail($account, $previous, UserMessage::EmailTakenOverOldSubject, UserMessage::EmailTakenOverOldBody, [MessageValues::host($home), $home]);
         }
         return $this->clock->now();
+    }
+    /**
+     * Returns the values of an e-mail to the administrators about the address of one account: the
+     * website as the subject names it, the account, the website and the page of the connected
+     * accounts, so that the e-mail names its case and leads to it (ANF-KERN-126, ANF-KERN-127).
+     *
+     * @param AccountRef $account The account.
+     *
+     * @return list<string> The values in the order of the texts' placeholders.
+     */
+    private function accountValues(AccountRef $account): array
+    {
+        $home = $this->site->currentSite()->homeUrl;
+        return [MessageValues::host($home), $this->profiles->profile($account)?->label($account->id) ?? $account->id, $home, $this->administrators->pageAddress(AdminPage::LinkedAccounts) ?: $home, MessageValues::provider()];
     }
     /**
      * Sends one e-mail and logs a failure.

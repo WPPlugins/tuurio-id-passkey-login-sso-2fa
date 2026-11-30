@@ -26,6 +26,7 @@ use TuurioId\Core\Binding\Api\Mailer;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -229,7 +230,8 @@ final class LinkWriter
     private function notify(AccountRef $account, TuurioAccountId $tuurioAccount): void
     {
         try {
-            $sent = $this->mailer->sendToAccount($account, UserMessage::OwnLinkNoticeSubject, UserMessage::OwnLinkNoticeBody, [$this->site->currentSite()->homeUrl, $tuurioAccount->issuer->value]);
+            $home = $this->site->currentSite()->homeUrl;
+            $sent = $this->mailer->sendToAccount($account, UserMessage::OwnLinkNoticeSubject, UserMessage::OwnLinkNoticeBody, [MessageValues::host($home), $tuurioAccount->issuer->value, $home]);
         } catch (\Throwable) {
             $sent = \false;
         }

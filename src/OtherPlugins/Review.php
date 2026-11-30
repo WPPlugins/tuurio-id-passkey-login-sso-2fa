@@ -43,7 +43,7 @@ final class Review implements ExtensionReview
                 $extensions[] = new ReviewedExtension($id, $plugin['name'], ExtensionState::Prevents);
                 continue;
             }
-            $extensions[] = new ReviewedExtension($id, $plugin['name'], \TuurioId\WordPress\OtherPlugins\Detection::GROUP_APPROVED === $plugin['group'] ? ExtensionState::Compatible : ExtensionState::NeedsDecision);
+            $extensions[] = new ReviewedExtension($id, $plugin['name'], \TuurioId\WordPress\OtherPlugins\Decisions::needs((string) $id, $plugin['group']) ? ExtensionState::NeedsDecision : ExtensionState::Compatible);
         }
         return $extensions;
     }

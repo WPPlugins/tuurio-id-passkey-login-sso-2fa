@@ -44,10 +44,9 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * settings, so that it needs no field of the settings' write path; without a durable store (a binding
  * that has no emergency access) nothing is reopened.
  *
- * With a {@see SecondAdministrator} the point (d) is not ticked: it is done while the chosen person
- * administers the installation, is linked and has accepted the office, read fresh at each call, and
- * a submission that ticks it is refused (ANF-KERN-426 (d)). A binding without the guided setup of a
- * second administrator hands in none; there the point is ticked like the others.
+ * Point (d) is never ticked: its state comes from {@see FurtherAdministrators}, read fresh at each
+ * call from the accounts and their links, and a submission that ticks it is refused (ANF-KERN-426
+ * (d)). A binding that hands in no such service shows the point as open.
  *
  * Module description: see {@see ProtectionModule}.
  */
@@ -93,10 +92,10 @@ final class HardeningChecklist
      * @param LoggerInterface  $logger     The log.
      * @param DurableStore|null $durable   Holds the moment of the last reopening; null if the binding
      *                                     offers no emergency access.
-     * @param SecondAdministrator|null $second The guided setup of a second administrator; null if
-     *                                         the binding offers none.
+     * @param FurtherAdministrators|null $further The accounts that administer the installation and
+     *                                         are linked, for point (d); null leaves the point open.
      */
-    public function __construct(private readonly CoreSettings $settings, private readonly SettingsWriter $writer, private readonly \TuurioId\Core\Protection\Api\FormTokens $formTokens, private readonly HostSessions $sessions, private readonly AccountDirectory $accounts, private readonly Clock $clock, LoggerInterface $logger, private readonly ?DurableStore $durable = null, private readonly ?\TuurioId\Core\Protection\Api\SecondAdministrator $second = null)
+    public function __construct(private readonly CoreSettings $settings, private readonly SettingsWriter $writer, private readonly \TuurioId\Core\Protection\Api\FormTokens $formTokens, private readonly HostSessions $sessions, private readonly AccountDirectory $accounts, private readonly Clock $clock, LoggerInterface $logger, private readonly ?DurableStore $durable = null, private readonly ?\TuurioId\Core\Protection\Api\FurtherAdministrators $further = null)
     {
         $this->logger = GuardedLogger::around($logger);
     }
@@ -105,18 +104,17 @@ final class HardeningChecklist
      *
      * @return list<HardeningPoint> The four points in the order (a) to (d).
      *
-     * @throws \RuntimeException If the binding's stores fail while the state of the second
-     *                           administrator is read.
+     * @throws \RuntimeException If the binding fails while the state of point (d) is read.
      */
     public function points(): array
     {
         $reopenedAt = $this->reopenedAt();
         return array_map(function (\TuurioId\Core\Protection\Api\HardeningItem $item) use ($reopenedAt): \TuurioId\Core\Protection\Api\HardeningPoint {
-            if ($item === \TuurioId\Core\Protection\Api\HardeningItem::SecondAdmin && $this->second !== null) {
-                $state = $this->second->state();
-                return new \TuurioId\Core\Protection\Api\HardeningPoint($item, $state->isDone() ? $state->acceptedAt : null);
+            $setting = $item->setting();
+            if ($setting === null) {
+                return new \TuurioId\Core\Protection\Api\HardeningPoint($item, null, $this->further?->state() ?? \TuurioId\Core\Protection\Api\FurtherAdministratorsState::Open);
             }
-            $tickedAt = $this->settings->hardeningTickedAt($item->setting());
+            $tickedAt = $this->settings->hardeningTickedAt($setting);
             return new \TuurioId\Core\Protection\Api\HardeningPoint($item, $tickedAt !== null && $tickedAt > $reopenedAt ? $tickedAt : null);
         }, \TuurioId\Core\Protection\Api\HardeningItem::cases());
     }
@@ -165,7 +163,7 @@ final class HardeningChecklist
      *
      * @return bool True if the point is ticked now or was already; false if the form is malformed, its
      *              protection value is missing, used, expired or from another browser, the point is
-     *              unknown or is the second administrator of a binding with the guided setup, or the acting account is no usable administrator of the whole installation.
+     *              unknown or is point (d), which is not ticked, or the acting account is no usable administrator of the whole installation.
      *
      * @throws \RuntimeException If the settings cannot be stored.
      */
@@ -183,14 +181,14 @@ final class HardeningChecklist
         if ($item === null) {
             return $this->refused('unknown point');
         }
-        if ($item === \TuurioId\Core\Protection\Api\HardeningItem::SecondAdmin && $this->second !== null) {
-            return $this->refused('the second administrator is not ticked: the chosen person links the account and accepts the office');
+        $setting = $item->setting();
+        if ($setting === null) {
+            return $this->refused('the further administrator is not ticked: the point follows the accounts and their links');
         }
         $current = $this->sessions->current();
         if ($current === null || !$this->accounts->status($current->account)->administersInstallation()) {
             return $this->refused('acting account is no administrator of the installation');
         }
-        $setting = $item->setting();
         $reopenedAt = $this->reopenedAt();
         $now = max($this->clock->now(), $reopenedAt + 1);
         $written = $this->writer->change(static fn(array $stored): array => is_int($stored[$setting] ?? null) && $stored[$setting] > $reopenedAt ? [] : [$setting => $now]);

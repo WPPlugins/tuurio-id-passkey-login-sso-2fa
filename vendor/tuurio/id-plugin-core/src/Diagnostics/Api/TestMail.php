@@ -15,12 +15,15 @@ declare (strict_types=1);
 namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioIdVendor\Psr\Log\LoggerInterface;
+use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AccountDirectory;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\Mailer;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Sends the e-mail to the account of the current session through {@see Mailer::sendToAccount()}, so
@@ -48,8 +51,10 @@ final class TestMail
      * @param SiteContext      $site     The website's address, named in the e-mail.
      * @param Clock            $clock    The current time.
      * @param LoggerInterface  $logger   The binding's log.
+     * @param AdministratorMail|null $pages The pages an e-mail leads to; without it the e-mail leads
+     *                                      to the website.
      */
-    public function __construct(private readonly HostSessions $sessions, private readonly AccountDirectory $accounts, private readonly Mailer $mailer, private readonly SiteContext $site, private readonly Clock $clock, LoggerInterface $logger)
+    public function __construct(private readonly HostSessions $sessions, private readonly AccountDirectory $accounts, private readonly Mailer $mailer, private readonly SiteContext $site, private readonly Clock $clock, LoggerInterface $logger, private readonly ?AdministratorMail $pages = null)
     {
         $this->logger = GuardedLogger::around($logger);
     }
@@ -68,7 +73,7 @@ final class TestMail
         }
         $address = $this->site->currentSite()->baseUrl;
         try {
-            $sent = $this->mailer->sendToAccount($account, UserMessage::TestMailSubject, UserMessage::TestMailBody, [$address]);
+            $sent = $this->mailer->sendToAccount($account, UserMessage::TestMailSubject, UserMessage::TestMailBody, [MessageValues::host($address), $address, $this->pages?->pageAddress(AdminPage::Diagnosis) ?? '' ?: $address]);
         } catch (\Throwable) {
             $sent = \false;
         }

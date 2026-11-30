@@ -127,24 +127,59 @@ final class AccountSettings
      */
     public function defaultRole(string $area, string $pool, ?string $entry = null): ?string
     {
+        return $this->resolveDefaultRole($area, $pool, $entry)[0];
+    }
+    /**
+     * Names the setting that gives the default role of a pool in an area: the entry point's own setting
+     * or preset, or the setting of the area.
+     *
+     * Two sign-ins whose role comes from the same setting share it; a role from another setting is
+     * another case, for example for the e-mail once per case (ANF-KERN-116).
+     *
+     * @param string      $area  The area.
+     * @param string      $pool  The account pool.
+     * @param string|null $entry The entry point of the sign-in, or null.
+     *
+     * @return string `entry|<identifier>` or `area`.
+     *
+     * @phpstan-impure
+     */
+    public function defaultRoleSetting(string $area, string $pool, ?string $entry = null): string
+    {
+        return $this->resolveDefaultRole($area, $pool, $entry)[1];
+    }
+    /**
+     * Resolves the default role and the setting it comes from.
+     *
+     * @param string      $area  The area.
+     * @param string      $pool  The account pool.
+     * @param string|null $entry The entry point of the sign-in, or null.
+     *
+     * @return array{0: string|null, 1: string} The role, or null; and the setting, as in
+     *                                          {@see self::defaultRoleSetting()}.
+     *
+     * @phpstan-impure
+     */
+    private function resolveDefaultRole(string $area, string $pool, ?string $entry): array
+    {
         // The role of the entry point first, then its preset, then that of the area (ANF-KERN-144); the
         // creation checks every role for backend access before it uses it (ANF-KERN-116).
         $point = $this->entryPoint($entry);
         if ($point !== null && $point->pool === $pool) {
             $stored = $this->entryValue(self::ENTRY_DEFAULT_ROLE, $area, $point->id);
             if (is_string($stored) && $stored !== '') {
-                return $stored;
+                return [$stored, 'entry|' . $point->id];
             }
             if ($point->presetRole !== null && $point->presetRole !== '') {
-                return $point->presetRole;
+                return [$point->presetRole, 'entry|' . $point->id];
             }
         }
         $roles = $this->source->read()[self::DEFAULT_ROLE] ?? null;
         if (!is_array($roles)) {
-            return null;
+            return [null, 'area'];
         }
         $role = $roles[$area . '|' . $pool] ?? $roles[$pool] ?? null;
-        return is_string($role) && $role !== '' ? $role : null;
+        return [is_string($role) && $role !== '' ? $role : null, 'area'];
     }
     /**
      * Returns the limit of new waiting-room entries per hour.

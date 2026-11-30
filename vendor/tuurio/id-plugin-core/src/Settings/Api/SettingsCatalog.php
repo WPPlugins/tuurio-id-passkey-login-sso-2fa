@@ -88,12 +88,15 @@ final class SettingsCatalog
      * "on" or "off"; a list is written with commas; an area setting whose areas all get the same value
      * shows that value, otherwise each area with its value. Unknown names are left out.
      *
-     * @param array<string, mixed> $changes The changed settings in their stored form.
+     * @param array<string, mixed> $changes      The changed settings in their stored form.
+     * @param HostSettings|null    $hostSettings The settings the binding registered; their changes follow
+     *                                           the core's, each with the label of its registration
+     *                                           (ANF-KERN-734).
      *
      * @return string The value of a {@see MessagePlaceholder::SettingNames}, as
      *                {@see MessageValues::settings()} writes it.
      */
-    public static function describe(array $changes): string
+    public static function describe(array $changes, ?\TuurioId\Core\Settings\Api\HostSettings $hostSettings = null): string
     {
         $list = [];
         foreach ($changes as $name => $value) {
@@ -102,7 +105,7 @@ final class SettingsCatalog
                 $list[] = [$setting->label, self::valueText($value ?? $setting->default)];
             }
         }
-        return MessageValues::settings($list);
+        return MessageValues::settings([...$list, ...$hostSettings?->describe($changes) ?? []]);
     }
     /**
      * Writes one value of a setting for {@see self::describe()}.

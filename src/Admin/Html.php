@@ -40,11 +40,11 @@ final class Html
      * The messages a critical operation leads back with, on whichever page it began (ANF-KERN-421 to
      * ANF-KERN-425).
      */
-    public const OPERATION_MESSAGES = array(UserMessage::CriticalOperationSignInAgain, UserMessage::CriticalOperationDone, UserMessage::CriticalOperationNotAllowed, UserMessage::CriticalOperationNeedsLink, UserMessage::CriticalOperationExpired, UserMessage::CriticalOperationOtherPerson, UserMessage::CriticalOperationCancelled, UserMessage::CriticalOperationStateChanged, UserMessage::CriticalOperationFailed, UserMessage::FourEyesWaiting, UserMessage::FourEyesRequestOpen, UserMessage::FourEyesConfirmationSent, UserMessage::SetupExpired, UserMessage::SetupSaveFailed);
+    public const OPERATION_MESSAGES = array(UserMessage::CriticalOperationSignInAgain, UserMessage::CriticalOperationDone, UserMessage::CriticalOperationNotAllowed, UserMessage::CriticalOperationNeedsLink, UserMessage::CriticalOperationExpired, UserMessage::CriticalOperationOtherPerson, UserMessage::CriticalOperationCancelled, UserMessage::CriticalOperationStateChanged, UserMessage::CriticalOperationFailed, UserMessage::FourEyesWaiting, UserMessage::FourEyesRequestOpen, UserMessage::SetupExpired, UserMessage::SetupSaveFailed);
     /**
      * The messages that report success; every other message is shown as an error.
      */
-    public const SUCCESS_MESSAGES = array(UserMessage::CriticalOperationDone, UserMessage::GuidedConnected, UserMessage::GuidedConnectedReplaced, UserMessage::FourEyesWaiting, UserMessage::FourEyesConfirmationSent, UserMessage::SettingsSaved, UserMessage::WaitingRejected, UserMessage::WaitingRefusalRevoked, UserMessage::WaitingLinked, UserMessage::WaitingCreated, UserMessage::Unlinked, UserMessage::AddressConfirmed, UserMessage::OwnLinkCompleted, UserMessage::FourEyesWithdrawn, UserMessage::FourEyesRejected, UserMessage::AccountUnlocked, UserMessage::DiagnosisTestMailSent, UserMessage::CriticalOperationSignInAgain);
+    public const SUCCESS_MESSAGES = array(UserMessage::CriticalOperationDone, UserMessage::GuidedConnected, UserMessage::GuidedConnectedReplaced, UserMessage::FourEyesWaiting, UserMessage::SettingsSaved, UserMessage::WaitingRejected, UserMessage::WaitingRefusalRevoked, UserMessage::WaitingLinked, UserMessage::WaitingCreated, UserMessage::Unlinked, UserMessage::AddressConfirmed, UserMessage::OwnLinkCompleted, UserMessage::FourEyesWithdrawn, UserMessage::FourEyesRejected, UserMessage::AccountUnlocked, UserMessage::DiagnosisTestMailSent, UserMessage::CriticalOperationSignInAgain);
     /**
      * Messages that report a state to wait for, not a fault: shown as information.
      */

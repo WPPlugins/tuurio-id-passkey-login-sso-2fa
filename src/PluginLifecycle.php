@@ -25,7 +25,6 @@ use TuurioId\Core\Binding\Api\SessionsLeftCheck;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\UserMessage;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 /**
  * Reports the plugin's life in WordPress to the core through {@see HostEvents}.
  *
@@ -44,7 +43,7 @@ final class PluginLifecycle
      */
     public const VERSION_OPTION = 'tuurio_id_version';
     /**
-     * File name of the main file, which WordPress and WooCommerce know the plugin by.
+     * File name of the main file, which WordPress and other plugins know the plugin by.
      */
     public const MAIN_FILE_NAME = 'tuurio-id-passkey-login-sso-2fa.php';
     /**
@@ -160,7 +159,7 @@ final class PluginLifecycle
         }
         if (!$finished) {
             \TuurioId\WordPress\Cron::unschedule();
-            self::refuse(array(__('Not every step of activating the plugin could be completed, so it was not activated. Please try again; if it happens again, contact support@tuurio.com.', 'tuurio-id-passkey-login-sso-2fa')));
+            self::refuse(array(__('Not every step of activating the plugin could be completed, so it was not activated. Please try again; if it happens again, contact wpsupport@tuurio.com.', 'tuurio-id-passkey-login-sso-2fa')));
         }
     }
     /**
@@ -185,7 +184,7 @@ final class PluginLifecycle
             $objections = $events->objectionsToActivation();
         } catch (\RuntimeException $failure) {
             unset($failure);
-            return array(__('The plugin could not check whether it may run on this server, so it was not activated. Please try again; if it happens again, contact support@tuurio.com.', 'tuurio-id-passkey-login-sso-2fa'));
+            return array(__('The plugin could not check whether it may run on this server, so it was not activated. Please try again; if it happens again, contact wpsupport@tuurio.com.', 'tuurio-id-passkey-login-sso-2fa'));
         }
         return array_map(static fn(UserMessage $message): string => \TuurioId\WordPress\Wording::text($message), $objections);
     }
@@ -266,7 +265,7 @@ final class PluginLifecycle
         }
         $updated = \false;
         try {
-            $updated = $events->updated($previous);
+            $updated = self::carry_over() && $events->updated($previous) && self::discard_office();
             if ($updated) {
                 update_site_option(self::VERSION_OPTION, \TuurioId\WordPress\Plugin::VERSION);
             }
@@ -283,6 +282,46 @@ final class PluginLifecycle
             }
         }
         return $updated;
+    }
+    /**
+     * Discards what version 1.0.0 stored for the chosen second administrator and for the confirmation
+     * link of a single administrator, and checks whether the four-eyes approval still works
+     * (ANF-KERN-627, ANF-KERN-426 (d), ANF-KERN-425).
+     *
+     * Nothing is carried over: the point "further administrator" follows the accounts and their
+     * connections. The tick of the former point is removed with the update's one write of the settings;
+     * this step removes the stored entry and the links. An approval that is switched on while no other
+     * account can approve is switched off here with its log entry, e-mails and warning.
+     *
+     * @return bool False if a store failed, so that the update runs again; calling it again is safe.
+     */
+    private static function discard_office(): bool
+    {
+        try {
+            \TuurioId\WordPress\CoreServices::instance()->administrators_update->run();
+            return \true;
+        } catch (\RuntimeException $failure) {
+            unset($failure);
+            return \false;
+        }
+    }
+    /**
+     * Carries the decisions about other plugins that an earlier version stored under another identifier
+     * to the identifier used now (ANF-KERN-627, ANF-WP-217): a decision of an administrator survives the
+     * update. It runs before the plugin reports the active plugins again, which forgets every identifier
+     * it does not report ({@see OtherPluginNotices::report()} waits for the recorded version).
+     *
+     * @return bool False if the store failed, so that the update runs again; calling it again is safe.
+     */
+    private static function carry_over(): bool
+    {
+        try {
+            \TuurioId\WordPress\CoreServices::instance()->extension_notices->carryOver(\TuurioId\WordPress\OtherPlugins\Families::earlier_identifiers());
+        } catch (\RuntimeException $failure) {
+            unset($failure);
+            return \false;
+        }
+        return \true;
     }
     /**
      * Writes the notice of a failed update; hooked into `admin_notices` and `network_admin_notices`.

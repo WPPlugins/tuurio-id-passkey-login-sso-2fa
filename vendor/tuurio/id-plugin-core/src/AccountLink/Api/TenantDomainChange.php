@@ -29,6 +29,7 @@ use TuurioId\Core\AccountLink\Internal\AuditTrail;
 use TuurioId\Core\AccountLink\Internal\LinkDetails;
 use TuurioId\Core\AccountLink\Internal\Pages;
 use TuurioId\Core\Binding\Api\AccountDirectory;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkStore;
 use TuurioId\Core\Binding\Api\Mailer;
@@ -55,6 +56,7 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\Issuer;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -305,10 +307,10 @@ final class TenantDomainChange implements CriticalOperationHandler
         $this->audit->record('tuurio-id.link.transferred', $actors->requester, null, null, $details);
         $this->audit->record('tuurio-id.tenant-domain.changed', $actors->requester, null, null, $details);
         $home = $this->site->currentSite()->homeUrl;
-        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::TenantChangedAdminsSubject, UserMessage::TenantChangedAdminsBody, [$home, $new->value]);
+        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::TenantChangedAdminsSubject, UserMessage::TenantChangedAdminsBody, [MessageValues::host($home), $new->value, $home, $this->administrators->accountName($actors->requester), $old->value, $this->administrators->pageAddress(AdminPage::SettingsConnection) ?: $home]);
         foreach ($this->movedAccounts($new) as $account) {
             try {
-                $this->mailer->sendToAccount($account, UserMessage::TenantChangedNoticeSubject, UserMessage::TenantChangedNoticeBody, [$home, $new->value]);
+                $this->mailer->sendToAccount($account, UserMessage::TenantChangedNoticeSubject, UserMessage::TenantChangedNoticeBody, [MessageValues::host($home), $home, $new->value]);
             } catch (\Throwable) {
                 $this->audit->record('tuurio-id.link.notice-failed', null, $account, null, ['way' => self::WAY]);
             }

@@ -24,7 +24,6 @@ use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\Diagnostics\Api\DiagnosisStatus;
 use TuurioId\Core\Settings\Api\SetupState;
-use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -32,7 +31,6 @@ use TuurioId\WordPress\Admin\AdminTexts;
 use TuurioId\WordPress\Admin\DiagnosisScreen;
 use TuurioId\WordPress\Admin\Forms;
 use TuurioId\WordPress\Admin\Html;
-use TuurioId\WordPress\Admin\SecondAdminCard;
 use TuurioId\WordPress\Checks\CallbackOwners;
 use TuurioId\WordPress\Checks\PasswordLockCheck;
 use TuurioId\WordPress\Checks\SessionsPastCheck;
@@ -254,14 +252,14 @@ final class Notices
                 $notices[] = self::notice('plugin-decision', 'warning', AdminTexts::other_plugins_open($open), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::OTHER_PLUGINS), AdminTexts::diagnosis_tab('plugins'));
             }
         }
-        if ($admin && $core->second_admin->state()->awaitsAcceptanceFrom(new AccountRef((string) $user->ID, \TuurioId\WordPress\Plugin::ACCOUNT_POOL))) {
-            // The person chosen as the second administrator sees where to accept the office; the notice
-            // goes with the acceptance or with another choice (ANF-KERN-426 (d)).
-            $notices[] = self::notice('second-admin-offer', 'info', AdminTexts::second_admin('notice'), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account'), \TuurioId\WordPress\Texts::text(UserMessage::SettingsTabMyAccount));
+        $unlinked = $admin ? self::administrator_not_linked($core) : null;
+        if (null !== $unlinked) {
+            $notices[] = $unlinked;
         }
-        $back = $admin ? self::second_admin_back($core) : null;
-        if (null !== $back) {
-            $notices[] = $back;
+        if ($admin && SetupState::Connected === $core->setup->state() && null !== $core->four_eyes->notice()) {
+            // The four-eyes approval switched itself off because no other account can approve; the
+            // warning stays until an administrator switches it on again (ANF-KERN-425).
+            $notices[] = self::notice('four-eyes-off', 'warning', Html::say(UserMessage::FourEyesSwitchedOff, $service), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'security'), AdminTexts::tab_security());
         }
         $notices = array_merge($notices, self::sessions_past($user, $admin, $own_page));
         if ($admin) {
@@ -276,8 +274,12 @@ final class Notices
                 if (DiagnosisStatus::Ok !== $check->status && null !== $check->message) {
                     $dismissible = UserMessage::DiagnosisHardeningOpen === $check->message;
                     $state = $dismissible ? self::hardening_state($core) : '';
-                    if ($own_page || !$dismissible || !self::dismissed($user, self::HARDENING, $state)) {
-                        $notices[] = self::notice($dismissible ? self::HARDENING : 'admin-connection', $dismissible ? 'warning' : 'error', Html::say($check->message, $service), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account'), \TuurioId\WordPress\Texts::text(UserMessage::SettingsTabMyAccount), $dismissible && !$own_page ? $state : '');
+                    if (UserMessage::DiagnosisAdminLongUnseen === $check->message) {
+                        // A connected administrator has not signed in for long: a hint with the way to the
+                        // list that shows which one; nothing is wrong with the connection (ANF-KERN-426 (d)).
+                        $notices[] = self::notice('administrator-unseen', 'warning', Html::say($check->message, $service, $check->values), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS), AdminTexts::links_menu());
+                    } elseif ($own_page || !$dismissible || !self::dismissed($user, self::HARDENING, $state)) {
+                        $notices[] = self::notice($dismissible ? self::HARDENING : 'admin-connection', $dismissible ? 'warning' : 'error', Html::say($check->message, $service, $check->values), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account'), \TuurioId\WordPress\Texts::text(UserMessage::SettingsTabMyAccount), $dismissible && !$own_page ? $state : '');
                     }
                 } elseif ($own_page && array() !== $core->residual_risks->pending()) {
                     $notices[] = self::notice('limits', 'warning', AdminTexts::limits_pending(), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LIMITS), \TuurioId\WordPress\Texts::text(UserMessage::RisksHeading));
@@ -287,15 +289,15 @@ final class Notices
         return $notices;
     }
     /**
-     * Returns the way back from the users of WordPress to the choice of the second administrator, where
-     * it is due (ANF-KERN-426 (d)).
+     * Returns the hint on the pages of the users of WordPress while an account administers the website
+     * and is not connected (ANF-KERN-426 (d)).
      *
-     * The way for further administrators begins on the pages of WordPress, where the person gets the
-     * role, and those pages know nothing of the setup. On those pages, once the website is connected,
-     * nobody is chosen yet and a connected administrator account can be chosen, the notice leads a
-     * connected administrator back (ANF-KERN-426 (d), criterion (8a)): to the page of the setup that secures
-     * here while the limits of the setup wait for their confirmation, otherwise to the tab "Second
-     * administrator" of the settings (criterion (7)). It cannot be dismissed and goes with the choice.
+     * The way for a further administrator begins on the pages of WordPress, where the person gets the
+     * role, and those pages know nothing of the plugin. An administrator account of WordPress alone does
+     * not fulfil the point "further administrator": the person has to be connected with the sign-in
+     * service as well. The hint says so and leads to the list of the connected accounts, which names the
+     * next step. It is read fresh on every call, cannot be dismissed and goes once every administrator is
+     * connected.
      *
      * @param CoreServices $core The core's services.
      *
@@ -304,17 +306,16 @@ final class Notices
      *
      * @throws \RuntimeException If a store fails.
      */
-    public static function second_admin_back(\TuurioId\WordPress\CoreServices $core): ?array
+    public static function administrator_not_linked(\TuurioId\WordPress\CoreServices $core): ?array
     {
         global $pagenow;
-        if (!in_array($pagenow, array('users.php', 'user-new.php', 'user-edit.php'), \true) || SetupState::Connected !== $core->setup->state() || !$core->second_admin->decides()) {
+        if (!in_array($pagenow, array('users.php', 'user-new.php', 'user-edit.php'), \true) || SetupState::Connected !== $core->setup->state() || $core->links->isInitialSetup()) {
             return null;
         }
-        if (null !== $core->second_admin->state()->account || array() === $core->second_admin->candidates()) {
+        if (array() === $core->further->notLinked()) {
             return null;
         }
-        $page = array() !== $core->residual_risks->pending() ? \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_SECURE_HERE) . '#' . SecondAdminCard::ANCHOR : SecondAdminCard::page();
-        return self::notice('second-admin-back', 'info', AdminTexts::setup_flow('second_admin_back', \TuurioId\WordPress\Texts::text(UserMessage::ServiceNeutral)), $page, AdminTexts::setup_flow('second_admin_back_link'));
+        return self::notice('administrator-not-linked', 'info', AdminTexts::further_admin('users_hint', \TuurioId\WordPress\Texts::text(UserMessage::ServiceNeutral)), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS), AdminTexts::links_menu());
     }
     /**
      * Dismisses a notice for the acting account in the state it was shown in.

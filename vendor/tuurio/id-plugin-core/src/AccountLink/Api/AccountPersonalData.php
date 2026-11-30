@@ -211,7 +211,7 @@ final class AccountPersonalData implements PersonalDataIdentity
         }
         foreach ($person->accounts() as $account) {
             $key = AccountKeys::account($account);
-            foreach ([AccountKeys::UNVERIFIED => 'address_unverified', AccountKeys::CONFLICT => 'address_conflict', AccountKeys::PENDING_EMAIL => 'address_pending'] as $collection => $kind) {
+            foreach ([AccountKeys::UNVERIFIED => 'address_unverified', AccountKeys::CONFLICT => 'address_conflict', AccountKeys::PENDING_EMAIL => 'address_pending', AccountKeys::REJECTED_EMAIL => 'address_rejected'] as $collection => $kind) {
                 $stored = $this->store->get($collection, $key);
                 if ($stored === null) {
                     continue;

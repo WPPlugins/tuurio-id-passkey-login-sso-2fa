@@ -20,7 +20,7 @@ use TuurioId\WordPress\Plugin;
  * Finds, when WordPress stores a new account, the plugin whose code created it, and counts it.
  *
  * The plugin is the nearest file of a plugin outside the taken-over families ({@see Families}) in the call
- * stack of `user_register`, so that a plugin that creates customers through WooCommerce's function is named
+ * stack of `user_register`, so that a plugin that creates accounts through a function of a family's plugin is named
  * itself. An account the plugin created itself (its own code is in the stack), one of a taken-over family
  * alone and one created by WordPress or a theme alone (no plugin in the stack, for example by an administrator under
  * "Users") is not counted. The record is an option of the plugin, removed with its data.

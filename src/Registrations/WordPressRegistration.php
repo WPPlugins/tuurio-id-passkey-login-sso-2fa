@@ -27,7 +27,7 @@ use TuurioId\WordPress\LoginPage;
  *
  * WordPress creates the account with `register_new_user()`: its role from `default_role`, the fields and
  * checks other plugins hang on `register_form` and `registration_errors`. The plugin puts the sign-in through
- * Tuurio in front of it and links the account afterwards (variant F), the same way as for WooCommerce:
+ * Tuurio in front of it and links the account afterwards (variant F), the same way as for the families of other plugins:
  *
  * 1. Above the form stands "Continue with …" ({@see self::above_form()}); it starts the sign-in at the
  *    entry point of WordPress's registration, whose accounts WordPress creates ({@see EntryPointList}), and
@@ -82,12 +82,12 @@ final class WordPressRegistration
         return array(
             'R1: ' . __('On/off: option users_can_register; in a network wp-signup.php takes its place (wp-login.php:1096-1111).', 'tuurio-id-passkey-login-sso-2fa'),
             'R2: ' . __('Role: option default_role (wp-includes/user.php:2659-2663).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R3: ' . __('Marking beside the role: none of WordPress.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R3: ' . __('Additional markers on the account: WordPress: none.', 'tuurio-id-passkey-login-sso-2fa'),
             'R4: ' . __('Required fields: user name and address; other plugins add fields through register_form (wp-login.php:1177).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R5: ' . __('Consents: none of WordPress; other plugins add them through register_form and check them at registration_errors.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R6: ' . __('Check and approval: none of WordPress; other plugins check at registration_errors (wp-includes/user.php:3624).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R7: ' . __('Messages: mail to the person with the link to set a password, off for the way through Tuurio; mail to the administrators (wp-includes/pluggable.php:2367).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R8: ' . __('Afterwards: WordPress\'s page "check your e-mail" (wp-login.php:1128), replaced by where the outcome leads; a target the form gives (redirect_to) stays.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R5: ' . __('Consents: WordPress: none; other plugins add them through register_form and check them at registration_errors.', 'tuurio-id-passkey-login-sso-2fa'),
+            'R6: ' . __('Check and approval: WordPress: none; other plugins check at registration_errors (wp-includes/user.php:3624).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R7: ' . __('Messages: e-mail to the person with the link to set a password, not sent when the person registers through Tuurio; e-mail to the administrators (wp-includes/pluggable.php:2367).', 'tuurio-id-passkey-login-sso-2fa'),
+            'R8: ' . __('Afterwards: WordPress\'s page "check your e-mail" (wp-login.php:1128); the plugin replaces it with the page that fits the outcome; a target given by the form (redirect_to) is kept.', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: %s: The address of the other plugin's settings. */
             sprintf(__('Settings of the plugin: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('options-general.php')),
         );

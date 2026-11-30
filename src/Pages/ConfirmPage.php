@@ -1,13 +1,12 @@
 <?php
 
 /**
- * The confirmation page: links that connect an account and links that confirm a critical operation.
+ * The confirmation page of the links that connect an account.
  *
- * Use cases UC-11 (confirmation link, step 5), UC-15 and UC-25 (confirmation of a critical operation
- * while only one administrator is connected). Requirements ANF-KERN-107 and ANF-KERN-108 (showing the
- * page changes nothing; in another browser a renewed sign-in first), ANF-KERN-425 (the four-eyes
- * link), ANF-KERN-432 (the core's page headers), ANF-KERN-433 (names and addresses escaped),
- * ANF-KERN-614 and ANF-WP-402 (nonce on every form).
+ * Use case UC-11 (confirmation link, step 5). Requirements ANF-KERN-107 and ANF-KERN-108 (showing the
+ * page changes nothing; in another browser a renewed sign-in first), ANF-KERN-432 (the core's page
+ * headers), ANF-KERN-433 (names and addresses escaped), ANF-KERN-614 and ANF-WP-402 (nonce on every
+ * form).
  *
  * @package TuurioId\WordPress
  * @license GPL-2.0-or-later
@@ -18,8 +17,6 @@ namespace TuurioId\WordPress\Pages;
 defined('ABSPATH') || exit;
 use TuurioId\Core\AccountLink\Api\ConfirmationLinks;
 use TuurioId\Core\AccountLink\Api\ConfirmationPage;
-use TuurioId\Core\Protection\Api\FourEyesApproval;
-use TuurioId\Core\Protection\Api\FourEyesConfirmationPage;
 use TuurioId\Core\Protection\Api\PageHeaders;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\Accounts;
@@ -28,8 +25,8 @@ use TuurioId\WordPress\Texts;
 /**
  * Builds the confirmation page from what the core decided.
  *
- * Both kinds of links share one page; a hidden field names which form a submission belongs to, so the
- * router hands it to the right part of the core.
+ * A hidden field names which form a submission belongs to, so the router hands it to the right part of
+ * the core.
  */
 final class ConfirmPage
 {
@@ -46,10 +43,6 @@ final class ConfirmPage
      * The form that starts the renewed sign-in for a link opened in another browser.
      */
     public const FORM_LINK_RENEW = 'link-renew';
-    /**
-     * The form of a four-eyes confirmation link.
-     */
-    public const FORM_FOUR_EYES = 'four-eyes';
     /**
      * Action of the nonce on the page's forms.
      */
@@ -92,28 +85,6 @@ final class ConfirmPage
     private static function row(UserMessage $label, string $value): string
     {
         return '<dt>' . esc_html(\TuurioId\WordPress\Pages\Markup::text($label)) . '</dt><dd>' . esc_html('' === $value ? '–' : $value) . '</dd>';
-    }
-    /**
-     * Builds the page of a four-eyes confirmation link.
-     *
-     * @param FourEyesConfirmationPage $page    What the core decided.
-     * @param string|null              $service The name of the sign-in service, or null.
-     *
-     * @return PageView The page.
-     */
-    public static function four_eyes(FourEyesConfirmationPage $page, ?string $service): \TuurioId\WordPress\Pages\PageView
-    {
-        if (null === $page->formToken || null === $page->request) {
-            return self::message(UserMessage::FourEyesLinkInvalid, $service);
-        }
-        $requester = null === $page->requester ? null : Accounts::user($page->requester);
-        $body = \TuurioId\WordPress\Pages\Markup::paragraph(\TuurioId\WordPress\Pages\Markup::text($page->question(), $service)) . \TuurioId\WordPress\Pages\Markup::paragraph(\TuurioId\WordPress\Pages\Markup::text($page->request->summary, $service, ...$page->request->summaryParameters)) . (null === $requester ? '' : \TuurioId\WordPress\Pages\Markup::paragraph(Accounts::name($requester)));
-        if (FourEyesConfirmationPage::STATE_SIGN_IN === $page->state) {
-            $body .= \TuurioId\WordPress\Pages\Markup::notice(\TuurioId\WordPress\Pages\Markup::text(UserMessage::FourEyesConfirmSignInFirst, $service));
-        }
-        $first = FourEyesConfirmationPage::STATE_SIGN_IN === $page->state ? \TuurioId\WordPress\Pages\Markup::button(FourEyesApproval::CHOICE_FIELD, FourEyesApproval::CHOICE_SIGN_IN, \TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkRenewedSignInButton, $service)) : \TuurioId\WordPress\Pages\Markup::button(FourEyesApproval::CHOICE_FIELD, FourEyesApproval::CHOICE_CONFIRM, \TuurioId\WordPress\Pages\Markup::text(UserMessage::FourEyesConfirmButton, $service));
-        $body .= self::open(self::FORM_FOUR_EYES) . \TuurioId\WordPress\Pages\Markup::form_token($page->formToken->value) . '<p>' . $first . ' ' . \TuurioId\WordPress\Pages\Markup::button(FourEyesApproval::CHOICE_FIELD, FourEyesApproval::CHOICE_REJECT, \TuurioId\WordPress\Pages\Markup::text(UserMessage::FourEyesRejectButton, $service)) . '</p>' . '</form>';
-        return new \TuurioId\WordPress\Pages\PageView(self::title(), $body, $page->headers(), $page->setCookies());
     }
     // phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
     /**

@@ -466,8 +466,9 @@ final class Response
      * Tells every cache layer not to keep the current page (ANF-WP-202).
      *
      * WordPress's own headers (`nocache_headers()`), the flag `DONOTCACHEPAGE` that page caches read
-     * and LiteSpeed Cache's action `litespeed_control_set_nocache`. WP Rocket, W3 Total Cache and
-     * LiteSpeed Cache are not part of the test installation, so their support for these is not tested.
+     * and the interfaces of the caches of other plugins ({@see OtherPlugins\Additions::no_cache()}).
+     * The page caches of other plugins are not part of the test installation, so their support for
+     * these is not tested.
      * `Cache-Control: no-store` itself is sent by the caller last, with the page's other
      * headers.
      */
@@ -480,7 +481,6 @@ final class Response
         if (!headers_sent()) {
             nocache_headers();
         }
-        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- The interface of LiteSpeed Cache.
-        do_action('litespeed_control_set_nocache', 'tuurio-id: sign-in page');
+        \TuurioId\WordPress\OtherPlugins\Additions::no_cache();
     }
 }

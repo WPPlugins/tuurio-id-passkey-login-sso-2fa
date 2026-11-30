@@ -15,9 +15,11 @@ namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioIdVendor\Psr\Log\LoggerInterface;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Mails every account with access to the administration once per cause of a block, and forgets a
@@ -69,47 +71,49 @@ final class SignInBlockNotices
     /**
      * Takes the causes that block the sign-in now and mails those reported for the first time.
      *
-     * @param array<int|string, string> $causes         By the binding's identifier of a cause (PHP keeps
-     *                                                  one made of digits as a number): what blocks
-     *                                                  and what to do, as a sentence of the binding.
-     *                                                  All causes of now, not only the new ones; none
-     *                                                  if nothing blocks.
+     * Each new cause gets an e-mail of its own, which names the other extension with its version,
+     * says what the block means and what to do, and leads to the extension's page.
+     *
+     * @param array<int|string, array{name: string, version: string}> $causes By the binding's
+     *                                                  identifier of a cause, an extension whose
+     *                                                  second step is on (PHP keeps one made of digits
+     *                                                  as a number): its name and installed version
+     *                                                  (an empty text if it cannot be read). All
+     *                                                  causes of now, not only the new ones; none if
+     *                                                  nothing blocks.
      * @param string                    $websiteAddress The website's address for the e-mail.
      * @param string                    $listAddress    The address of the binding's page that shows the
      *                                                  causes.
      *
-     * @return int How many causes were mailed now; 0 if none is new or no administrator got the e-mail,
-     *             in which case the next report tries again.
+     * @return int How many causes were mailed now; 0 if none is new or no administrator got an e-mail,
+     *             in which case the next report tries again for the cause concerned.
      *
      * @throws \RuntimeException If the binding's store fails.
      */
     public function report(array $causes, string $websiteAddress, string $listAddress): int
     {
         $this->forgetAllBut($causes);
-        $new = [];
-        foreach ($causes as $id => $sentence) {
-            if ($this->durable->add(self::COLLECTION, (string) $id, (string) $this->clock->now(), null)) {
-                $new[(string) $id] = $sentence;
+        $mailed = 0;
+        foreach ($causes as $id => $cause) {
+            $id = (string) $id;
+            if (!$this->durable->add(self::COLLECTION, $id, (string) $this->clock->now(), null)) {
+                continue;
             }
-        }
-        if ($new === []) {
-            return 0;
-        }
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SignInBlockMailSubject, UserMessage::SignInBlockMailBody, [$websiteAddress, implode(' ', $new), $listAddress]);
-        $this->logger->warning('tuurio-id.sign-in-block.reported', ['causes' => implode(',', array_keys($new)), 'sent' => $result['sent'], 'failed' => $result['failed']]);
-        if ($result['sent'] === 0) {
-            // No administrator got it: the next report tries again.
-            foreach (array_keys($new) as $id) {
+            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SignInBlockMailSubject, UserMessage::SignInBlockMailBody, [MessageValues::host($websiteAddress), \TuurioId\Core\Diagnostics\Api\ExtensionNotices::named($cause), MessageValues::provider(), $websiteAddress, $cause['name'], $this->mail->extensionAddress($id) ?: $listAddress, $this->mail->pageAddress(AdminPage::YourAccess) ?: $websiteAddress]);
+            $this->logger->warning('tuurio-id.sign-in-block.reported', ['causes' => $id, 'sent' => $result['sent'], 'failed' => $result['failed']]);
+            if ($result['sent'] === 0) {
+                // No administrator got it: the next report tries again.
                 $this->durable->delete(self::COLLECTION, $id);
+                continue;
             }
-            return 0;
+            $mailed++;
         }
-        return count($new);
+        return $mailed;
     }
     /**
      * Forgets every cause that no longer blocks.
      *
-     * @param array<int|string, string> $causes The causes of now, by identifier.
+     * @param array<int|string, mixed> $causes The causes of now, by identifier.
      *
      * @throws \RuntimeException If the binding's store fails.
      */

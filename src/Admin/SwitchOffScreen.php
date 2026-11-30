@@ -63,7 +63,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     /**
      * The messages the page's forms send back.
      */
-    private const MESSAGES = array(UserMessage::SwitchOffListChanged, UserMessage::SwitchOffLockFailed, UserMessage::AccountUnlocked, UserMessage::SetupExpired, UserMessage::SetupSaveFailed, UserMessage::RemovalFailed, UserMessage::CriticalOperationDone, UserMessage::CriticalOperationNotAllowed, UserMessage::CriticalOperationNeedsLink, UserMessage::CriticalOperationExpired, UserMessage::CriticalOperationOtherPerson, UserMessage::CriticalOperationCancelled, UserMessage::CriticalOperationStateChanged, UserMessage::CriticalOperationFailed, UserMessage::FourEyesWaiting, UserMessage::FourEyesRequestOpen, UserMessage::FourEyesConfirmationSent, UserMessage::TuurioUnreachable, UserMessage::SignInUnavailable);
+    private const MESSAGES = array(UserMessage::SwitchOffListChanged, UserMessage::SwitchOffLockFailed, UserMessage::AccountUnlocked, UserMessage::SetupExpired, UserMessage::SetupSaveFailed, UserMessage::RemovalFailed, UserMessage::CriticalOperationDone, UserMessage::CriticalOperationNotAllowed, UserMessage::CriticalOperationNeedsLink, UserMessage::CriticalOperationExpired, UserMessage::CriticalOperationOtherPerson, UserMessage::CriticalOperationCancelled, UserMessage::CriticalOperationStateChanged, UserMessage::CriticalOperationFailed, UserMessage::FourEyesWaiting, UserMessage::FourEyesRequestOpen, UserMessage::TuurioUnreachable, UserMessage::SignInUnavailable);
     /**
      * Creates the page.
      *
@@ -374,7 +374,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     private static function remove_checks(string $service): string
     {
         /* translators: %1$s: name of the sign-in service */
-        return sprintf(__('First you sign in again at %1$s. If the approval by a second administrator is switched on, the data are deleted only after that approval.', 'tuurio-id-passkey-login-sso-2fa'), $service);
+        return sprintf(__('First you will be asked to sign in again at %1$s. If two-person approval is switched on, the data are deleted only after that approval.', 'tuurio-id-passkey-login-sso-2fa'), $service);
     }
     /**
      * Returns the label of the link to the tenant's administration.
@@ -392,7 +392,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
      */
     private static function still_installed(): string
     {
-        return __('The plugin stays installed and active, without data, as after a new installation. You can set it up again, or deactivate and delete it in the list of plugins.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('The plugin stays installed and active, without data, as after a new installation. You can set it up again, or deactivate and delete it on the Plugins page of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the label of the link to the list of plugins.
@@ -401,7 +401,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
      */
     private static function to_plugin_list(): string
     {
-        return __('Go to the list of plugins', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Go to the Plugins page of WordPress', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Writes the lock list with the form that locks and leads to the deactivation of WordPress.

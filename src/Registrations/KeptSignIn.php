@@ -23,14 +23,13 @@ use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\CoreServices;
 use TuurioId\WordPress\LoginPage;
-use TuurioId\WordPress\OtherPlugins\WooCommerceRegistration;
 use TuurioId\WordPress\Plugin;
 use TuurioId\WordPress\Request;
 use TuurioId\WordPress\SessionHooks;
 use TuurioId\WordPress\SessionTable;
 /**
  * Reads the kept sign-in once per request and reports created accounts to the core, for every family
- * ({@see WooCommerceRegistration}, {@see WordPressRegistration}).
+ * ({@see WordPressRegistration} and the families of the building block of other plugins).
  *
  * One definition for all families: a family asks {@see self::for_entry()} with its entry
  * point and reports with {@see self::report()}; the refusal of the other plugin's session is the same hook
@@ -210,14 +209,14 @@ final class KeptSignIn
         return $outcome;
     }
     /**
-     * Hands a held registration to the core when BuddyPress created its account, at an administrator's
+     * Hands a held registration to the core when the plugin of a family created its account, at an administrator's
      * approval or the person's activation, in the one guard of every report (UC-10 F11, ANF-WP-512,
      * ANF-WP-513).
      *
      * No session through Tuurio begins there; a session another plugin begins for the account on the way
      * is refused or ended, a session of another account (the administrator's) stays.
      *
-     * @param int    $user_id The account BuddyPress created in this request.
+     * @param int    $user_id The account the plugin of the family created in this request.
      * @param string $held    The record the core gave when the registration was held back.
      *
      * @return string The outcome: one of {@see FormRegistrationLink}'s or {@see self::FAILED}.
@@ -226,7 +225,7 @@ final class KeptSignIn
     {
         $core = CoreServices::instance();
         if (!self::is_new($user_id)) {
-            // Only an account BuddyPress inserted in this request.
+            // Only an account the plugin of the family inserted in this request.
             $core->log->warning('tuurio-id.wp-registration.not-new', array('account' => (string) $user_id));
             return FormRegistrationLink::NONE;
         }

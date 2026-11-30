@@ -20,6 +20,11 @@ namespace TuurioId\Core\Binding\Api;
  *
  * {@see SiteContext::currentSite()} is one of the addresses of {@see self::currentArea()}. The contract
  * test `SiteAreasContract` holds the guarantees; every binding runs it against its own host.
+ *
+ * An administration that is reached under an address of its own, outside every area, is reported as an
+ * area of its own, with that address: every address the core returns to, registers at Tuurio and checks
+ * in the diagnosis is an address of an area, so an address that belonged to none would be refused as
+ * outside the list (ANF-KERN-138 (1), ANF-KERN-736).
  */
 interface SiteAreas
 {
@@ -50,7 +55,8 @@ interface SiteAreas
      * the account is valid (ANF-KERN-138 (2)): both belong to the account, which is the same in every
      * area. The core also asks it before it checks the membership of a linked account in the area of a
      * sign-in (ANF-KERN-139): where every area has accounts of its own, an account belongs to its area
-     * and is never admitted to another one.
+     * and is never admitted to another one. A binding whose answer differs by account pool implements
+     * {@see PoolAreaSharing} as well; the core then asks per pool (ANF-KERN-738).
      *
      * @return bool True if accounts are shared across areas; true as well for one area.
      */

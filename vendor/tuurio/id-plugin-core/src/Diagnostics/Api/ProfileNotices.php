@@ -16,12 +16,14 @@ namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioIdVendor\Psr\Log\LoggerInterface;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
+use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Keeps the state "profile is missing" and sends the e-mails it allows.
@@ -107,7 +109,7 @@ final class ProfileNotices
         $state = $this->decode($entry->value);
         $first = $state->mailedAt === null;
         $body = $this->tenantLink() !== null ? UserMessage::ProfileMissingBodyLink : UserMessage::ProfileMissingBody;
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $first ? UserMessage::ProfileMissingSubject : UserMessage::ProfileMissingReminderSubject, $body, $this->parameters($body));
+        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $first ? UserMessage::ProfileMissingSubject : UserMessage::ProfileMissingReminderSubject, $body, $this->parameters($body, $first ? null : $state->since));
         $sentAt = $this->clock->now();
         $this->durable->put(self::COLLECTION, self::MAIL, (string) $sentAt, $sentAt + self::MAIL_SECONDS);
         $this->logger->notice('tuurio-id.profile.mail', ['kind' => $first ? 'first' : 'reminder'] + $result);
@@ -147,13 +149,19 @@ final class ProfileNotices
      *
      * @return list<string> The values, in the order of the placeholders.
      */
-    private function parameters(UserMessage $body): array
+    private function parameters(UserMessage $body, ?int $since = null): array
     {
+        $base = $this->site->currentSite()->baseUrl;
+        // The administration of the tenant, where the permission is switched on, is the button; the
+        // diagnosis follows.
+        $links = [...$this->tenantLink() === null ? [] : [(string) $this->tenantLink()], $this->mail->pageAddress(AdminPage::Diagnosis) ?: $base];
         $values = [];
         foreach ($body->placeholders() as $placeholder) {
             $values[] = match ($placeholder) {
-                MessagePlaceholder::WebsiteAddress => $this->site->currentSite()->baseUrl,
-                MessagePlaceholder::Link => (string) $this->tenantLink(),
+                MessagePlaceholder::WebsiteHost => MessageValues::host($base),
+                MessagePlaceholder::WebsiteAddress => $base,
+                MessagePlaceholder::Link => array_shift($links) ?? '',
+                MessagePlaceholder::Sentence => $since === null ? '' : MessageValues::sentence(UserMessage::ProfileMissingSince, [gmdate('Y-m-d', $since)]),
                 default => $placeholder->fixedValue() ?? '',
             };
         }

@@ -17,10 +17,10 @@ declare (strict_types=1);
 namespace TuurioId\WordPress;
 
 defined('ABSPATH') || exit;
+use TuurioId\WordPress\OtherPlugins\Additions;
 use TuurioId\Core\Binding\Api\AccountPoolInfo;
 use TuurioId\Core\Binding\Api\AccountPools;
 use TuurioId\Core\Binding\Api\RoleInfo;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 /**
  * Reads roles and capabilities from WordPress at every query, never from a copy of its own.
  *
@@ -41,26 +41,14 @@ final class Roles implements AccountPools
      */
     public const FRONTEND_CAPABILITIES = array('read', 'level_0');
     /**
-     * Capabilities that a supported plugin gives for its frontend only and whose effect is checked
+     * Capabilities that other plugins give for their frontend only and whose effect is checked
      * (ANF-WP-509, an exception to ANF-WP-101).
      *
-     * The list belongs to the list of known plugins (ANF-WP-211); each entry is checked in that plugin's
-     * code. Every capability not named here or in {@see self::FRONTEND_CAPABILITIES} counts as backend
-     * access. WooCommerce's role `customer` has no capability besides `read` and needs no entry.
-     *
-     * Wordfence gives the three capabilities below to every role when it is installed and when it adds
-     * passkeys (Wordfence 9.1.1, `modules/login-security/classes/controller/wordfencels.php`, `install()`,
-     * and `controller/permissions.php`, `install()`). They only let an account set up two-factor sign-in
-     * and passkeys for itself and show the page for that (`controller/permissions.php`, the comments of
-     * the constants; the checks in `controller/ajax.php`, `controller/users.php` and
-     * `controller/passkey.php`), like the own profile WordPress shows every account with `read`.
-     * Without these entries every role counts as one with backend access on a website with Wordfence,
-     * subscribers and customers included, and no account can be created. Wordfence's capabilities that
-     * act on other accounts or on its settings (`wf2fa_activate_2fa_others`,
-     * `wfls_manage_passkey_others`, `wf2fa_manage_settings`) are not listed and keep counting as
-     * backend access.
+     * The list belongs to the building block of other plugins ({@see Additions::FRONTEND_ONLY_CAPABILITIES}),
+     * where each capability is explained with its source. Every capability not named there or in
+     * {@see self::FRONTEND_CAPABILITIES} counts as backend access.
      */
-    public const FRONTEND_ONLY_CAPABILITIES = array('wf2fa_activate_2fa_self', 'wfls_show_login_security', 'wfls_manage_passkey_self');
+    public const FRONTEND_ONLY_CAPABILITIES = Additions::FRONTEND_ONLY_CAPABILITIES;
     /**
      * {@inheritDoc}
      *

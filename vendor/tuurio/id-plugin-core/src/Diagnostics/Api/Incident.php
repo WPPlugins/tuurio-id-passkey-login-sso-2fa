@@ -32,9 +32,31 @@ enum Incident : string
      */
     public const STATUS_PAGE = 'https://stats.uptimerobot.com/Aj09EzmVyY';
     /**
-     * Tuurio's support address (TUU-085).
+     * The support address the core names when the binding passes none: the one address that belongs to
+     * no single plugin (ANF-KERN-741). The address of a plugin is defined by its binding and handed to
+     * the core (ANF-KERN-711); the core holds no other address.
      */
-    public const SUPPORT_ADDRESS = 'support@tuurio.com';
+    public const FALLBACK_SUPPORT_ADDRESS = 'pluginsupport@tuurio.com';
+    /**
+     * Form of a support address the core takes from a binding: one `@`, no blank, no control character,
+     * at most 254 characters.
+     */
+    private const ADDRESS_PATTERN = '/^(?=.{6,254}$)[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/D';
+    /**
+     * Returns the support address to name: the binding's, or the fallback.
+     *
+     * Use cases UC-30 step 4 and UC-03. A value that is no e-mail address, for example one with a line
+     * break that would add a header line to an e-mail, is not named; the fallback is.
+     *
+     * @param string|null $ofThePlugin The support address of the plugin as its binding defines it, or
+     *                                 null if it passes none.
+     *
+     * @return string The address to name in e-mails and help texts.
+     */
+    public static function supportAddress(?string $ofThePlugin): string
+    {
+        return $ofThePlugin !== null && preg_match(self::ADDRESS_PATTERN, $ofThePlugin) === 1 ? $ofThePlugin : self::FALLBACK_SUPPORT_ADDRESS;
+    }
     /**
      * Tuurio cannot be reached, or answers only with server errors.
      */

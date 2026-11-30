@@ -66,9 +66,10 @@ final class SettingsForm
      * @param list<SiteArea>                    $areas           The areas of the installation.
      * @param array<string, UserMessage>        $fieldErrors     The message of each refused field of the
      *                                                           previous submission, by setting name.
-     * @param bool                              $suggestFourEyes True if a second administrator is
-     *                                                           connected and the four-eyes approval is
-     *                                                           off.
+     * @param bool                              $suggestFourEyes True if the four-eyes approval is off
+     *                                                           and another connected administrator
+     *                                                           of the installation could approve
+     *                                                           (ANF-KERN-607, ANF-KERN-425).
      * @param list<UserMessage>                 $tenantChange    On the form of the installation of a
      *                                                           connected website: the warning that
      *                                                           Tuurio deletes every passkey when an own

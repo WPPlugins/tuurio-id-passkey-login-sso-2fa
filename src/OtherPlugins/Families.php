@@ -35,6 +35,31 @@ final class Families
      */
     public const FOLDERS = array('woocommerce' => 'WooCommerce', 'dokan-lite' => 'WooCommerce', 'buddypress' => 'BuddyPress');
     /**
+     * The marks in code of each family, as the entries of its plugins name them (ANF-WP-215): the
+     * beginnings of the hooks, functions and classes of the plugins of the family, which the check of
+     * the building block's boundary searches for (ANF-KERN-728). The registration of WordPress is
+     * WordPress itself and has no family here.
+     *
+     * @var array<string, list<string>>
+     */
+    public const IDENTIFIERS = array('WooCommerce' => array('woocommerce_', 'wc_', 'WC_', '\WooCommerce', 'dokan_', 'WeDevs_Dokan'), 'BuddyPress' => array('bp_', 'BP_'));
+    /**
+     * The entry point of the website whose accounts the plugins of a family create, by family
+     * ({@see \TuurioId\WordPress\EntryPointList}).
+     *
+     * @var array<string, string>
+     */
+    public const ENTRY_POINTS = array('WooCommerce' => self::WOOCOMMERCE_ENTRY, 'BuddyPress' => self::BUDDYPRESS_ENTRY);
+    /**
+     * The entry point of the shop's forms: "My account", the checkout and the order confirmation.
+     */
+    public const WOOCOMMERCE_ENTRY = 'woocommerce';
+    /**
+     * The entry point of the community's registration form, whose accounts that plugin creates
+     * (ANF-WP-511).
+     */
+    public const BUDDYPRESS_ENTRY = 'buddypress';
+    /**
      * Roles of WordPress itself.
      *
      * @var list<string>
@@ -66,10 +91,107 @@ final class Families
      *
      * @param string $folder The plugin folder.
      *
-     * @return bool True for WooCommerce, Dokan and BuddyPress.
+     * @return bool True for a folder of {@see self::FOLDERS}.
      */
     public static function taken_over(string $folder): bool
     {
         return isset(self::FOLDERS[$folder]);
+    }
+    /**
+     * Returns the family of a detected plugin.
+     *
+     * @param string $id The identifier of the plugin: the slug of its entry, or its folder behind
+     *                   {@see Detection::TAKEN_OVER}.
+     *
+     * @return string|null The name of the family, a value of {@see self::FOLDERS}, or null.
+     */
+    public static function family_of(string $id): ?string
+    {
+        if (str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER)) {
+            return self::FOLDERS[substr($id, strlen(\TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER))] ?? null;
+        }
+        foreach (\TuurioId\WordPress\OtherPlugins\KnownPlugins::entries()[$id]['files'] ?? array() as $file) {
+            $family = self::FOLDERS[(string) strtok($file, '/')] ?? null;
+            if (null !== $family) {
+                return $family;
+            }
+        }
+        return null;
+    }
+    /**
+     * Returns the identifiers an earlier version gave the plugins of the families, with the identifier
+     * used now (ANF-KERN-627): before every plugin got an entry, a plugin of a family was named by its
+     * folder behind {@see Detection::TAKEN_OVER}; now a plugin with an entry is named by the slug of its
+     * entry, as {@see \TuurioId\WordPress\OtherPluginNotices::found()} does.
+     *
+     * @return array<string, string> By earlier identifier: the slug of the entry.
+     */
+    public static function earlier_identifiers(): array
+    {
+        $renamed = array();
+        foreach (array_keys(self::FOLDERS) as $folder) {
+            $slug = \TuurioId\WordPress\OtherPlugins\KnownPlugins::slug_of_folder($folder);
+            if (null !== $slug) {
+                $renamed[\TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER . $folder] = $slug;
+            }
+        }
+        return $renamed;
+    }
+    /**
+     * Tells whether the registration of a family's plugin is taken over now: the plugin is active on
+     * this site or in the whole network ({@see KnownPlugins::active_files()}), and the website reports
+     * the entry point of its family with the accounts created by the other plugin (ANF-WP-511).
+     *
+     * @param string $folder The plugin's folder, a key of {@see self::FOLDERS}.
+     *
+     * @return bool True while its form offers the registration that is taken over.
+     */
+    public static function offered(string $folder): bool
+    {
+        $family = self::FOLDERS[$folder] ?? null;
+        if (null === $family) {
+            return \false;
+        }
+        $active = \false;
+        foreach (\TuurioId\WordPress\OtherPlugins\KnownPlugins::active_files() as $candidate) {
+            if (str_starts_with($candidate, $folder . '/')) {
+                $active = \true;
+                break;
+            }
+        }
+        if (!$active) {
+            return \false;
+        }
+        foreach ((new \TuurioId\WordPress\EntryPointList())->entryPoints() as $point) {
+            // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- The property of the core's object keeps the core's name.
+            if (self::ENTRY_POINTS[$family] === $point->id && $point->roleByExtension) {
+                return \true;
+            }
+        }
+        return \false;
+    }
+    /**
+     * Tells whether a detected plugin needs the confirmation of its entry points although its version
+     * is approved: it belongs to a family whose registration is taken over now (ANF-WP-502 (g),
+     * ANF-WP-217: a plugin of group (a) needs no decision unless another requirement asks for one).
+     *
+     * @param string $id The identifier of the plugin.
+     *
+     * @return bool True for a plugin of a family whose form is offered now.
+     */
+    public static function needs_confirmation(string $id): bool
+    {
+        if (str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER)) {
+            return \true;
+        }
+        if (null === self::family_of($id)) {
+            return \false;
+        }
+        foreach (\TuurioId\WordPress\OtherPlugins\KnownPlugins::entries()[$id]['files'] ?? array() as $file) {
+            if (self::offered((string) strtok($file, '/'))) {
+                return \true;
+            }
+        }
+        return \false;
     }
 }

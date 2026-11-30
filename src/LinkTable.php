@@ -24,7 +24,6 @@ use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\Issuer;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 /**
  * Stores each link as one row with unique keys on the website account and on the Tuurio account
  * within a pool.
@@ -87,13 +86,13 @@ final class LinkTable implements LinkStore
      * leaves the stored row as it is and reports no changed row.
      *
      * Every way of linking stores its link here, so this is the one place where a new link of an
-     * account of WordPress takes effect (ANF-WP-308, ANF-WP-205, ANF-WP-505): after
-     * the row is stored, every other session of WordPress of the account ends
-     * ({@see PasswordGuard::end_sessions()}; the session of the current request stays if it belongs
-     * to the same account, the owner linking themselves), so no session of an earlier password sign-in
-     * goes on. If that fails, the row is removed again and the method throws, as the interface
-     * promises for a failure. Then the application passwords and keys of WooCommerce
-     * of the account are revoked ({@see PasswordGuard::account_linked()}, which never throws), and
+     * account of WordPress takes effect (ANF-WP-308, ANF-WP-205, ANF-WP-505). The other sessions of
+     * WordPress of the account are ended by the core, which wraps this store
+     * ({@see \TuurioId\Core\Session\Api\SessionEndingLinks} with {@see AccountSessions}; the session of
+     * the current request stays if it belongs to the same account, the owner linking themselves), so no
+     * session of an earlier password sign-in goes on; if that fails, the core removes the row again and
+     * reports the failure (ANF-KERN-729). Here the application passwords and the keys other plugins gave
+     * the account are revoked ({@see PasswordGuard::account_linked()}, which never throws), and
      * {@see PasswordGuard::LINKED_ACTION} fires for other plugins. A callback of another plugin that
      * throws there is logged and changes nothing: the method still answers that the link was stored,
      * so the core checks the stored result after writing (ANF-KERN-142).
@@ -101,8 +100,7 @@ final class LinkTable implements LinkStore
      * @param AccountRef      $account        The website account.
      * @param TuurioAccountId $tuurio_account Tenant domain and `sub`.
      *
-     * @throws \RuntimeException If the database reports an error, the other sessions cannot be ended, or
-     *                           the sign-in is locked by a second step of another plugin
+     * @throws \RuntimeException If the database reports an error or the sign-in is locked by a second step of another plugin
      *                           ({@see SecondStepLock}, ANF-WP-210); then no link was stored.
      */
     public function createLink(AccountRef $account, TuurioAccountId $tuurio_account): bool
@@ -129,17 +127,6 @@ final class LinkTable implements LinkStore
             return \false;
         }
         if (null !== $user) {
-            try {
-                \TuurioId\WordPress\PasswordGuard::end_sessions($user->ID, \true);
-            } catch (\Throwable $failure) {
-                $this->removeLink($account, $tuurio_account);
-                if ($kept) {
-                    \TuurioId\WordPress\SessionsPast::forget_kept($user->ID);
-                }
-                // A fixed message for the log; the previous failure is an object kept as its cause, not text that is shown.
-                $refused = new \RuntimeException('The other sessions of the account could not be ended; the link was not stored', 0, $failure);
-                throw $refused;
-            }
             \TuurioId\WordPress\PasswordGuard::account_linked($account);
             try {
                 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound -- The constant holds the prefixed name `tuurio_id_account_linked`.
@@ -182,6 +169,14 @@ final class LinkTable implements LinkStore
         if (\false === $removed) {
             throw new \RuntimeException('The account link could not be removed');
         }
+        if (1 === $removed) {
+            // A removed link needs no kept session: the mark set before linking goes with it, also when
+            // the core takes a new link back because the other sessions could not end (ANF-KERN-729).
+            $user = \TuurioId\WordPress\Accounts::user($account);
+            if (null !== $user) {
+                \TuurioId\WordPress\SessionsPast::forget_kept($user->ID);
+            }
+        }
         return 1 === $removed;
     }
     /**
@@ -202,10 +197,10 @@ final class LinkTable implements LinkStore
         global $wpdb;
         if (null === $after) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table, read without a cache (ANF-WP-113).
-            $rows = \TuurioId\WordPress\Database::rows($wpdb->prepare('SELECT account_id, account_pool, issuer, subject, details FROM %i ORDER BY account_pool, account_id LIMIT %d', \TuurioId\WordPress\Schema::table('links'), $limit));
+            $rows = \TuurioId\WordPress\Database::rows($wpdb->prepare('SELECT account_id, account_pool, issuer, subject, details, created_at FROM %i ORDER BY account_pool, account_id LIMIT %d', \TuurioId\WordPress\Schema::table('links'), $limit));
         } else {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- See above.
-            $rows = \TuurioId\WordPress\Database::rows($wpdb->prepare('SELECT account_id, account_pool, issuer, subject, details FROM %i WHERE account_pool > %s OR ( account_pool = %s AND account_id > %s ) ORDER BY account_pool, account_id LIMIT %d', \TuurioId\WordPress\Schema::table('links'), $after->pool, $after->pool, $after->id, $limit));
+            $rows = \TuurioId\WordPress\Database::rows($wpdb->prepare('SELECT account_id, account_pool, issuer, subject, details, created_at FROM %i WHERE account_pool > %s OR ( account_pool = %s AND account_id > %s ) ORDER BY account_pool, account_id LIMIT %d', \TuurioId\WordPress\Schema::table('links'), $after->pool, $after->pool, $after->id, $limit));
         }
         $links = array();
         foreach ($rows as $row) {
@@ -227,7 +222,7 @@ final class LinkTable implements LinkStore
     {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table, read without a cache (ANF-WP-113).
-        $row = \TuurioId\WordPress\Database::row($wpdb->prepare('SELECT account_id, account_pool, issuer, subject, details FROM %i WHERE account_pool = %s AND account_id = %s', \TuurioId\WordPress\Schema::table('links'), $account->pool, $account->id));
+        $row = \TuurioId\WordPress\Database::row($wpdb->prepare('SELECT account_id, account_pool, issuer, subject, details, created_at FROM %i WHERE account_pool = %s AND account_id = %s', \TuurioId\WordPress\Schema::table('links'), $account->pool, $account->id));
         return is_array($row) ? self::record($row) : null;
     }
     /**
@@ -308,7 +303,8 @@ final class LinkTable implements LinkStore
     /**
      * Builds a link record from a row of the table.
      *
-     * @param array<mixed> $row The row, with account, pool, issuer, subject and details.
+     * @param array<mixed> $row The row, with account, pool, issuer, subject, details and the time the
+     *                          link was created.
      *
      * @return LinkRecord|null The record, or null for a row that cannot be read.
      */
@@ -318,6 +314,11 @@ final class LinkTable implements LinkStore
             return null;
         }
         $details = $row['details'] ?? null;
-        return new LinkRecord(new AccountRef($row['account_id'], $row['account_pool']), new TuurioAccountId(Issuer::fromString($row['issuer']), $row['subject']), is_string($details) ? $details : null);
+        // The time of the link orders the administrators on the page of the connected accounts and
+        // starts the period "not signed in for a long time" for an account that never signed in
+        // (ANF-KERN-426 (d)).
+        $created = $row['created_at'] ?? null;
+        $created = is_numeric($created) ? (int) $created : 0;
+        return new LinkRecord(new AccountRef($row['account_id'], $row['account_pool']), new TuurioAccountId(Issuer::fromString($row['issuer']), $row['subject']), is_string($details) ? $details : null, $created > 0 ? $created : null);
     }
 }

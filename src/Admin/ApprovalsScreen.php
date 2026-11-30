@@ -5,8 +5,8 @@
  *
  * Use case UC-25, steps 4 to 6, errors F2 and F6; UC-02 step 2. Requirements ANF-KERN-423 (what
  * exactly, which effect, who, when, until when; approve or reject after a renewed sign-in),
- * ANF-KERN-424 (the requester may withdraw), ANF-KERN-425 (the notice while only one administrator
- * is connected), ANF-KERN-140 (the administrators of the area and of the installation),
+ * ANF-KERN-424 (the requester may withdraw; the hint after a request lapsed), ANF-KERN-425 (the
+ * warning after the approval switched itself off), ANF-KERN-140 (the administrators of the area and of the installation),
  * ANF-KERN-433, ANF-WP-106 and ANF-WP-413.
  *
  * @package TuurioId\WordPress
@@ -19,6 +19,7 @@ defined('ABSPATH') || exit;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\Protection\Api\FourEyesApproval;
 use TuurioId\Core\Protection\Api\FourEyesPage;
+use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\Accounts;
 use TuurioId\WordPress\AdminPages;
@@ -42,7 +43,7 @@ final class ApprovalsScreen implements \TuurioId\WordPress\Admin\Screen
     /**
      * The messages the page's forms send back.
      */
-    private const MESSAGES = array(UserMessage::FourEyesRejected, UserMessage::FourEyesWithdrawn, UserMessage::FourEyesExpired, UserMessage::FourEyesNotAllowed, UserMessage::FourEyesSecondAdmin, UserMessage::FourEyesLinkInvalid);
+    private const MESSAGES = array(UserMessage::FourEyesRejected, UserMessage::FourEyesWithdrawn, UserMessage::FourEyesExpired, UserMessage::FourEyesNotAllowed);
     /**
      * Creates the page.
      *
@@ -99,6 +100,11 @@ final class ApprovalsScreen implements \TuurioId\WordPress\Admin\Screen
         \TuurioId\WordPress\Admin\Html::message($this->message, $this->service);
         if (null !== $this->page->notice) {
             \TuurioId\WordPress\Admin\Html::notice('warning', \TuurioId\WordPress\Admin\Html::say($this->page->notice, $this->service));
+        }
+        // A request of the current account that lapsed: what it was, that nothing was carried out and
+        // that it is to be asked for again; the core keeps the hint for 24 hours (ANF-KERN-424).
+        foreach ($this->page->lapsed as $lapsed) {
+            \TuurioId\WordPress\Admin\Html::notice('warning', \TuurioId\WordPress\Admin\Html::say($lapsed->message(), $this->service, array(MessageValues::change($lapsed->summary, $lapsed->summaryParameters))));
         }
         if (array() === $this->page->items) {
             echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::approvals_empty()) . '</p></div>';

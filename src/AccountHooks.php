@@ -59,6 +59,13 @@ final class AccountHooks
      */
     private static array $warnings = array();
     /**
+     * The accounts that administered the whole installation before a change of their rights, each with
+     * the core's warning about losing that right (ANF-KERN-123).
+     *
+     * @var array<int, list<UserMessage>>
+     */
+    private static array $administered = array();
+    /**
      * Prevents instances; the class offers static entry points only.
      */
     private function __construct()
@@ -81,6 +88,7 @@ final class AccountHooks
         add_action('wpmu_delete_user', array(self::class, 'network_delete_user'));
         add_action('remove_user_from_blog', array(self::class, 'removed_from_site'));
         add_action('make_spam_user', array(self::class, 'marked_as_spam'));
+        add_action('make_ham_user', array(self::class, 'spam_mark_lifted'));
         add_action('delete_user_form', array(self::class, 'delete_warning'), 10, 2);
         add_action('admin_notices', array(self::class, 'show_warnings'));
         add_action('network_admin_notices', array(self::class, 'show_warnings'));
@@ -127,6 +135,11 @@ final class AccountHooks
         if (self::$before[$id]) {
             self::$warnings[$id] = self::before_change($id, HostEvents::CHANGE_WITHDRAW_BACKEND_ACCESS);
         }
+        if (\TuurioId\WordPress\Accounts::is_installation_admin($user)) {
+            // WordPress does not ask before it changes a role: the core's warning for the case that only
+            // one connected administrator is left is read now and shown right after the change.
+            self::$administered[$id] = self::before_change($id, HostEvents::CHANGE_WITHDRAW_ADMINISTRATION);
+        }
     }
     /**
      * Reports a change of rights WordPress announced (ANF-WP-109, ANF-WP-111).
@@ -134,7 +147,10 @@ final class AccountHooks
      * A gain of backend access goes to the core as `rightsRaised()`, which logs it and tells the
      * linked administrators if the account is linked. A loss of backend access that removes the last
      * way into the backend leaves the core's warning for the acting administrator's next page, the
-     * profile the change was made in.
+     * profile the change was made in. An account that administered the website and no longer does is
+     * reported as `administratorRightsLost()`; if only one connected administrator is left, the core's
+     * warning of its own is left for the next page as well and the core mails both accounts
+     * (ANF-KERN-123).
      *
      * @param mixed $user_id The account.
      */
@@ -146,17 +162,26 @@ final class AccountHooks
         }
         $before = self::$before[$id];
         $warnings = self::$warnings[$id] ?? array();
-        unset(self::$before[$id], self::$warnings[$id]);
+        $administered = self::$administered[$id] ?? null;
+        unset(self::$before[$id], self::$warnings[$id], self::$administered[$id]);
         clean_user_cache($id);
         $user = get_userdata($id);
         if (!$user instanceof \WP_User) {
             return;
         }
         $after = \TuurioId\WordPress\Roles::has_backend_access(new \WP_User($id));
+        $lost = null !== $administered && !\TuurioId\WordPress\Accounts::is_installation_admin(new \WP_User($id));
+        if ($lost) {
+            // The account administered the website and no longer does: the core tells the account and the
+            // remaining administrator if only one connected administrator is left (ANF-KERN-123).
+            self::events(static fn(HostEvents $events): bool => $events->administratorRightsLost(self::account($id)));
+        }
         if (!$before && $after) {
             self::events(static fn(HostEvents $events): bool => $events->rightsRaised(self::account($id)));
         } elseif ($before && !$after && array() !== $warnings) {
-            self::keep_warnings($warnings);
+            self::keep_warnings(array_merge($warnings, $lost ? $administered : array()));
+        } elseif ($lost && array() !== $administered) {
+            self::keep_warnings($administered);
         }
     }
     /**
@@ -220,6 +245,24 @@ final class AccountHooks
         self::events(static fn(HostEvents $events): bool => $events->accountLocked(self::account($id)));
     }
     /**
+     * Reports that the spam mark of a network was lifted, as a lifted lock (ANF-KERN-735, ANF-KERN-630).
+     *
+     * The core reads the account's state itself. An account the plugin locked when it was switched off
+     * and that no administrator unlocked on the plugin's page is locked again, and the connected
+     * administrators are told by e-mail, at most once per account in 24 hours; when the plugin itself
+     * lifts the mark, the record of the account is gone before, so nothing happens here.
+     *
+     * @param mixed $user_id The account.
+     */
+    public static function spam_mark_lifted(mixed $user_id): void
+    {
+        $id = is_numeric($user_id) ? (int) $user_id : 0;
+        if ($id <= 0) {
+            return;
+        }
+        self::events(static fn(HostEvents $events): bool => $events->accountUnlocked(self::account($id)));
+    }
+    /**
      * Shows the core's warning on the confirmation page of a deletion when deleting removes the last
      * way into the backend (ANF-WP-111, ANF-KERN-123).
      *
@@ -230,12 +273,19 @@ final class AccountHooks
     {
         unset($current_user);
         $messages = array();
+        $accounts = array();
         foreach (is_array($user_ids) ? $user_ids : array() as $user_id) {
             if (is_numeric($user_id) && (int) $user_id > 0) {
+                $accounts[] = self::account((int) $user_id);
                 foreach (self::before_change((int) $user_id, HostEvents::CHANGE_DELETE) as $message) {
                     $messages[$message->value] = $message;
                 }
             }
+        }
+        // Deleted in one step, several accounts can leave one connected administrator although each on
+        // its own leaves more: the warning looks at the whole set (ANF-KERN-123).
+        if (count($accounts) > 1 && !isset($messages[UserMessage::DeleteSoleAdminWarning->value]) && self::sole_without_all($accounts)) {
+            $messages[UserMessage::DeleteSoleAdminWarning->value] = UserMessage::DeleteSoleAdminWarning;
         }
         self::print_warnings(array_values($messages));
     }
@@ -286,6 +336,25 @@ final class AccountHooks
             self::log_failure('delete_user', $failure);
         }
         self::events(static fn(HostEvents $events): bool => $events->accountDeleted(self::account($id)));
+    }
+    /**
+     * Tells whether deleting several accounts at once leaves one connected administrator (ANF-KERN-123).
+     *
+     * @param AccountRef[] $accounts The accounts to delete.
+     *
+     * @phpstan-param list<AccountRef> $accounts
+     *
+     * @return bool True if exactly one connected administrator stays; false also if the core cannot be
+     *              asked, which is logged.
+     */
+    private static function sole_without_all(array $accounts): bool
+    {
+        try {
+            return null !== \TuurioId\WordPress\CoreServices::instance()->links->soleAdministratorWithoutAll($accounts);
+        } catch (\Throwable $failure) {
+            self::log_failure('before_account_change', $failure);
+            return \false;
+        }
     }
     /**
      * Asks the core before a change of an account.

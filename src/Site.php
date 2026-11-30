@@ -20,7 +20,6 @@ defined('ABSPATH') || exit;
 use TuurioId\Core\Binding\Api\SignInLandings;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\SiteAddress;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 /**
  * Builds the website's addresses from the settings of WordPress, never from the request.
  *
@@ -177,16 +176,11 @@ final class Site implements SiteContext, SignInLandings
     /**
      * {@inheritDoc}
      *
-     * With WooCommerce its page "My account", otherwise the home page of the current site.
+     * The account page of another plugin where one is active ({@see OtherPlugins\Additions::account_landing()}),
+     * otherwise the home page of the current site.
      */
     public function accountLanding(): string
     {
-        if (function_exists('wc_get_page_permalink')) {
-            $account = wc_get_page_permalink('myaccount', home_url('/'));
-            if ('' !== $account) {
-                return $account;
-            }
-        }
-        return home_url('/');
+        return \TuurioId\WordPress\OtherPlugins\Additions::account_landing() ?? home_url('/');
     }
 }

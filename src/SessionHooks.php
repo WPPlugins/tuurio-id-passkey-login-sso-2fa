@@ -10,7 +10,7 @@
  * (after a Tuurio sign-in the session is set without `wp_signon`, then `wp_login` fires exactly
  * once), ANF-WP-303 (the cookie lasts at most the remaining maximum duration, also with "Remember
  * me"), ANF-WP-304 (`Secure` and `HttpOnly` forced; no such session without HTTPS), ANF-WP-305 and
- * ANF-WP-507 (signing out through WordPress and WooCommerce leads to the core's question).
+ * ANF-WP-507 (signing out through WordPress and through other plugins leads to the core's question).
  *
  * @package TuurioId\WordPress
  * @license GPL-2.0-or-later
@@ -28,7 +28,6 @@ use TuurioId\Core\Session\Api\SignOut;
 use TuurioId\Core\Session\Api\SignOutQuestion;
 use TuurioId\Core\Session\Api\WebsiteSessions;
 use TuurioId\Core\Shared\Api\StrictJson;
-use TuurioId\WordPress\OtherPlugins\WooCommerce;
 use TuurioId\WordPress\Pages\SignOutPage;
 /**
  * Hooks the core's session rules into WordPress.
@@ -41,10 +40,9 @@ use TuurioId\WordPress\Pages\SignOutPage;
  * question is kept on the server for ten minutes, bound to the browser, and only read back on the
  * question page.
  *
- * WooCommerce 11.2.1 signs out on its endpoint `customer-logout` in `wc_template_redirect()` with the
- * nonce `customer-logout`, calls `wp_logout()` and redirects itself (`includes/wc-template-functions.php`
- * lines 48 to 53, hooked into `template_redirect` with priority 10 on line 94); the plugin runs the core
- * before it with priority 9 and redirects on `wp_logout`.
+ * Other plugins that sign out on a page of their own are reached through the building block of
+ * other plugins ({@see OtherPlugins\Additions::sessions()}), which runs {@see self::sign_out_before_host()}
+ * before them; the plugin redirects on `wp_logout`.
  */
 final class SessionHooks
 {
@@ -94,7 +92,7 @@ final class SessionHooks
         add_filter('secure_logged_in_cookie', array(self::class, 'secure_cookie'), \PHP_INT_MAX, 1);
         add_filter('determine_current_user', array(self::class, 'site_membership'), \PHP_INT_MAX);
         add_action('login_form_logout', array(self::class, 'sign_out_on_login_page'), 10, 0);
-        add_action('template_redirect', array(self::class, 'sign_out_on_woocommerce'), 9, 0);
+        \TuurioId\WordPress\OtherPlugins\Additions::sessions();
         add_action('wp_logout', array(self::class, 'after_logout'), \PHP_INT_MAX, 0);
         add_filter('logout_redirect', array(self::class, 'logout_redirect'), \PHP_INT_MAX, 1);
     }
@@ -452,36 +450,21 @@ final class SessionHooks
         self::sign_out_before_host();
     }
     /**
-     * Runs the core's sign-out before WooCommerce's own on the endpoint `customer-logout`; hooked into
-     * `template_redirect` before WooCommerce (ANF-WP-507).
-     */
-    public static function sign_out_on_woocommerce(): void
-    {
-        global $wp;
-        if (!$wp instanceof \WP || !isset($wp->query_vars['customer-logout'])) {
-            return;
-        }
-        $nonce = isset($_REQUEST['_wpnonce']) && is_string($_REQUEST['_wpnonce']) ? sanitize_key(wp_unslash($_REQUEST['_wpnonce'])) : '';
-        if ('' !== $nonce && \false !== wp_verify_nonce($nonce, 'customer-logout')) {
-            self::sign_out_before_host();
-        }
-    }
-    /**
-     * Runs the core's sign-out right before WordPress or WooCommerce sign out themselves, and leaves
+     * Runs the core's sign-out right before WordPress or another plugin signs out itself, and leaves
      * them what their own sign-out needs (ANF-WP-305 (1), ANF-WP-507).
      *
      * Ending the session in the core clears the login cookie of the request and the current account
-     * ({@see SessionTable::end()}). WordPress (`wp-login.php`) and WooCommerce (`customer-logout`) check
+     * ({@see SessionTable::end()}). WordPress (`wp-login.php`) and the other plugin check
      * their nonce next, which belongs to that account and to the token of that cookie; without both the
-     * check fails, WordPress shows its page "Do you really want to log out?" with status 403, WooCommerce
-     * its confirmation, and neither calls `wp_logout()`, so the question never follows. The account and
+     * check fails, WordPress shows its page "Do you really want to log out?" with status 403, the other
+     * plugin its confirmation, and neither calls `wp_logout()`, so the question never follows. The account and
      * the cookie value of the request are therefore put back after the core ran; the session stays
      * ended in WordPress and in the core, and `wp_logout()` clears both right after.
      */
-    private static function sign_out_before_host(): void
+    public static function sign_out_before_host(): void
     {
         $user = get_current_user_id();
-        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Kept unchanged, as WordPress stored it, and only put back for the nonce check of WordPress or WooCommerce.
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Kept unchanged, as WordPress stored it, and only put back for the nonce check of WordPress or another plugin.
         $cookie = isset($_COOKIE[LOGGED_IN_COOKIE]) && is_string($_COOKIE[LOGGED_IN_COOKIE]) ? $_COOKIE[LOGGED_IN_COOKIE] : null;
         self::sign_out_first();
         if ($user > 0 && 0 === get_current_user_id()) {
@@ -571,7 +554,7 @@ final class SessionHooks
      * last priority (ANF-WP-305, ANF-WP-507).
      *
      * On `wp-login.php` the filter `logout_redirect` takes the browser there; every other caller, for
-     * example WooCommerce, which redirects by itself, is redirected here. A Tuurio session that ended
+     * example another plugin that redirects by itself, is redirected here. A Tuurio session that ended
      * through WordPress without the core seeing it is ended in the core's records as well.
      */
     public static function after_logout(): void

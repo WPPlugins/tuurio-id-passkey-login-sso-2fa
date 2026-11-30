@@ -25,6 +25,11 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * taken over does the core name an address itself: the previous one of the same account
  * ({@see self::sendToAddress()}). The contract test `MailerContract` holds what can be checked without
  * reading a mailbox.
+ *
+ * The area of an e-mail (ANF-KERN-737): the core sends every e-mail in the request of its occasion, so
+ * the binding takes sender, language and template from the area of that request
+ * ({@see SiteAreas::currentArea()}). An e-mail sent without a request, from the regular run, belongs to
+ * the main area, the first of {@see SiteAreas::areas()}.
  */
 interface Mailer
 {

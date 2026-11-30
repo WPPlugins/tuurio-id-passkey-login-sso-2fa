@@ -15,7 +15,8 @@ use TuurioId\Core\Binding\Api\PersonalDataSource;
 use TuurioId\Core\Binding\Api\PersonQuery;
 /**
  * Lists and deletes what the module keeps about an account: open four-eyes requests and confirmation
- * links it asked for, and the critical operation kept during its renewed sign-in.
+ * links it asked for, the critical operation kept during its renewed sign-in, and its place in the list
+ * of administrators last seen with the note that it did not sign in for long.
  *
  * The emergency access keeps only a check value of the code without reference to a person, and the
  * moment the checklist was reopened carries no person either; neither is listed. Entries in the log
@@ -34,8 +35,10 @@ final class ProtectionPersonalData implements PersonalDataSource
      *
      * @param CriticalOperations $critical The entrance of critical operations, with the kept ones.
      * @param FourEyesApproval   $fourEyes The four-eyes approval, with requests and links.
+     * @param FurtherAdministrators|null $further The further administrators, with their notes; null
+     *                                            for a binding without them.
      */
-    public function __construct(private readonly \TuurioId\Core\Protection\Api\CriticalOperations $critical, private readonly \TuurioId\Core\Protection\Api\FourEyesApproval $fourEyes)
+    public function __construct(private readonly \TuurioId\Core\Protection\Api\CriticalOperations $critical, private readonly \TuurioId\Core\Protection\Api\FourEyesApproval $fourEyes, private readonly ?\TuurioId\Core\Protection\Api\FurtherAdministrators $further = null)
     {
     }
     /**
@@ -52,7 +55,7 @@ final class ProtectionPersonalData implements PersonalDataSource
     {
         $items = [];
         foreach ($person->accounts() as $account) {
-            $items = [...$items, ...$this->fourEyes->personalDataOf($account), ...$this->critical->personalDataOf($account)];
+            $items = [...$items, ...$this->fourEyes->personalDataOf($account), ...$this->critical->personalDataOf($account), ...$this->further?->personalDataOf($account) ?? []];
         }
         return $items;
     }
@@ -64,6 +67,7 @@ final class ProtectionPersonalData implements PersonalDataSource
         foreach ($person->accounts() as $account) {
             $this->fourEyes->erasePersonalDataOf($account);
             $this->critical->erasePersonalDataOf($account);
+            $this->further?->erasePersonalDataOf($account);
         }
         return [];
     }
