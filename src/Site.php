@@ -145,6 +145,22 @@ final class Site implements SiteContext, SignInLandings
         return in_array($page, self::PAGES, \true) ? $page : null;
     }
     /**
+     * Reads a global variable of WordPress that names the current page of the administration, without
+     * creating it.
+     *
+     * A `global` statement creates a missing global variable; the plugin writes into no global variable
+     * of WordPress (id_plugins/AGENTS.md section 6, rule 7), so it reads them this way.
+     *
+     * @param string $name `pagenow` or `plugin_page`.
+     *
+     * @return string The value, or an empty string where WordPress set none.
+     */
+    public static function admin_page_global(string $name): string
+    {
+        $value = $GLOBALS[$name] ?? null;
+        return is_string($value) ? $value : '';
+    }
+    /**
      * Returns the stored home address of the current site, ending with `/`.
      *
      * @return string The address.

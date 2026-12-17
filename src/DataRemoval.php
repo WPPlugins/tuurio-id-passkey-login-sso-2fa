@@ -43,7 +43,13 @@ final class DataRemoval implements PluginDataRemoval
      * One definition for finding and for the check afterwards, so a kind of stored name is never
      * removed without being checked or checked without being removed.
      */
-    private const STORED_PREFIXES = array(\TuurioId\WordPress\Plugin::PREFIX, '_transient_' . \TuurioId\WordPress\Plugin::PREFIX, '_transient_timeout_' . \TuurioId\WordPress\Plugin::PREFIX, '_site_transient_' . \TuurioId\WordPress\Plugin::PREFIX, '_site_transient_timeout_' . \TuurioId\WordPress\Plugin::PREFIX);
+    private const STORED_PREFIXES = array(self::OWN, '_transient_' . self::OWN, '_transient_timeout_' . self::OWN, '_site_transient_' . self::OWN, '_site_transient_timeout_' . self::OWN);
+    /**
+     * The beginning of every name the plugin stores: its prefix with the underscore after it, so that a
+     * name of another product that only begins with the same letters (`tuurio_identity_…`) is never
+     * taken for one of the plugin's (ANF-KERN-629).
+     */
+    private const OWN = \TuurioId\WordPress\Plugin::PREFIX . '_';
     /**
      * {@inheritDoc}
      *
@@ -129,7 +135,7 @@ final class DataRemoval implements PluginDataRemoval
         $crons = _get_cron_array();
         foreach ($crons as $events) {
             foreach (array_keys($events) as $hook) {
-                if (str_starts_with($hook, \TuurioId\WordPress\Plugin::PREFIX)) {
+                if (str_starts_with($hook, self::OWN)) {
                     $hooks[$hook] = \true;
                 }
             }
@@ -148,16 +154,7 @@ final class DataRemoval implements PluginDataRemoval
         if (!is_multisite()) {
             return $step();
         }
-        $done = \true;
-        foreach (get_sites(array('fields' => 'ids', 'number' => 0)) as $site_id) {
-            switch_to_blog((int) $site_id);
-            try {
-                $done = $step() && $done;
-            } finally {
-                restore_current_blog();
-            }
-        }
-        return $done;
+        return \TuurioId\WordPress\NetworkSites::query()->clean(static fn(): bool => \TuurioId\WordPress\NetworkSites::without_switch($step));
     }
     /**
      * Removes the plugin's network options, such as the version of the table layout, and its
@@ -204,7 +201,7 @@ final class DataRemoval implements PluginDataRemoval
      *
      * @throws \RuntimeException If the database reports an error.
      */
-    private static function names(string $table, string $column, array $prefixes = array(\TuurioId\WordPress\Plugin::PREFIX)): array
+    private static function names(string $table, string $column, array $prefixes = array(self::OWN)): array
     {
         return array_map(static fn(array $row): string => $row[0], self::rows($table, $column, $column, $prefixes));
     }

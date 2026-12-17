@@ -15,7 +15,9 @@ namespace TuurioId\Core\AccountLink\Api;
 
 use TuurioIdVendor\Psr\Log\LoggerInterface;
 use TuurioId\Core\AccountLink\Internal\AccountCreator;
+use TuurioId\Core\AccountLink\Internal\AreaScope;
 use TuurioId\Core\AccountLink\Internal\AuditTrail;
+use TuurioId\Core\AccountLink\Internal\LinkMail;
 use TuurioId\Core\AccountLink\Internal\LinkWriter;
 use TuurioId\Core\AccountLink\Internal\SoleAdministratorNotice;
 use TuurioId\Core\AccountLink\Internal\UnlinkEffects;
@@ -44,6 +46,7 @@ use TuurioId\Core\Protection\Api\CriticalOperation;
 use TuurioId\Core\Protection\Api\CriticalOperationRegistry;
 use TuurioId\Core\Protection\Api\CriticalOperations;
 use TuurioId\Core\Protection\Api\FormTokens;
+use TuurioId\Core\Session\Api\LogoutMarks;
 use TuurioId\Core\Session\Api\SignInPaths;
 use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Settings\Api\SettingsWriter;
@@ -94,6 +97,11 @@ final class AccountServices
      * Handling of sign-ins for the session module.
      */
     public readonly \TuurioId\Core\AccountLink\Api\SignInAccounts $signIn;
+    /**
+     * The identifier of the website's tenant at Tuurio, set once (ANF-KERN-747); the guided setup
+     * offers Tuurio's answer to it.
+     */
+    public readonly \TuurioId\Core\AccountLink\Api\TenantIdentity $tenants;
     /**
      * Registration in the forms of other extensions (ANF-KERN-144, ANF-KERN-145).
      */
@@ -196,14 +204,15 @@ final class AccountServices
         $audit = new AuditTrail($auditLog, $logger, $clock);
         $this->settings = new \TuurioId\Core\AccountLink\Api\AccountSettings($source, $entryPoints);
         $this->states = new \TuurioId\Core\AccountLink\Api\AddressStates($durable, $clock);
-        $writer = new LinkWriter($store, $links, $accounts, $pools, $mailer, $site, $audit, $logger, $this->states);
-        $creator = new AccountCreator($provisioning, $pools, $areas, $this->settings, $writer, $administrators, $site, $audit, $transactions, $profiles);
+        $writer = new LinkWriter($store, $links, $accounts, $pools, new LinkMail($mailer, $site, $core, $provider), $audit, $logger, $this->states);
+        $creator = new AccountCreator($provisioning, $pools, $areas, $this->settings, $writer, $administrators, $site, $audit, new LogoutMarks($shortLived), $clock, $transactions, $profiles);
         $this->renewed = new \TuurioId\Core\AccountLink\Api\RenewedSignIns($core, $flows, $sessions, $shortLived, $site, $responses, $random, $clock, $logger);
         $this->waitingRoom = new \TuurioId\Core\AccountLink\Api\WaitingRoom($durable, $shortLived, $this->settings, $accounts, $profiles, $store, $membership, $areas, $sessions, $formTokens, $critical, $responses, $administrators, $site, $creator, $writer, $audit, $clock);
         $this->confirmationLinks = new \TuurioId\Core\AccountLink\Api\ConfirmationLinks($durable, $profiles, $this->settings, $this->states, $core, $mailer, $site, $formTokens, $this->renewed, $writer, $random, $audit, $clock, $shortLived, $responses, $administrators);
         $this->email = new \TuurioId\Core\AccountLink\Api\EmailReconciliation($store, $profiles, $this->states, $durable, $writer, $mailer, $administrators, $site, $sessions, $formTokens, $critical, $responses, $audit, $clock, $logger);
         $this->formRegistrations = new \TuurioId\Core\AccountLink\Api\FormRegistrations($shortLived, $accounts, $this->settings, $this->states, $this->waitingRoom, $writer, $this->email, $audit, $clock);
-        $this->signIn = new \TuurioId\Core\AccountLink\Api\SignInAccounts($links, $accounts, $areas, $membership, $this->settings, $this->states, $this->waitingRoom, $this->confirmationLinks, $creator, $writer, $this->email, $administrators, $audit, $names, $this->formRegistrations);
+        $this->tenants = new \TuurioId\Core\AccountLink\Api\TenantIdentity($settingsWriter, $core, $store, $accounts, $logger, $durable);
+        $this->signIn = new \TuurioId\Core\AccountLink\Api\SignInAccounts($links, $accounts, $areas, $membership, $this->settings, $this->states, $this->waitingRoom, $this->confirmationLinks, $creator, $writer, $this->email, $administrators, $audit, $names, $this->formRegistrations, $this->tenants);
         // One definition and one e-mail for "only one linked administrator is left" (ANF-KERN-123).
         $sole = new SoleAdministratorNotice($links, $mailer, $site, $audit, $profiles, $administrators);
         $this->unlinking = new \TuurioId\Core\AccountLink\Api\Unlinking($store, $links, $accounts, $membership, $areas, $this->states, $core, $writer, $sessions, $site, $formTokens, $critical, $responses, new UnlinkEffects($store, $sessions, $this->states, $mailer, $site, $audit, $shortLived, $accountSessions, $sole), $audit, $profiles);
@@ -213,7 +222,7 @@ final class AccountServices
         $registry->registerCore(CriticalOperation::ChangeTenantDomain, $this->tenantChange);
         $this->events = new \TuurioId\Core\AccountLink\Api\AccountEvents($store, $links, $accounts, $sessions, $this->states, $this->confirmationLinks, $this->unlinking, $this->email, $audit, $sole);
         $this->personalData = [new \TuurioId\Core\AccountLink\Api\AccountPersonalData(\TuurioId\Core\AccountLink\Api\AccountPersonalData::LINKS, $store, $durable, $sessions, $this->states, $audit, $shortLived), new \TuurioId\Core\AccountLink\Api\AccountPersonalData(\TuurioId\Core\AccountLink\Api\AccountPersonalData::WAITING_ROOM, $store, $durable, $sessions, $this->states, $audit, $shortLived), new \TuurioId\Core\AccountLink\Api\AccountPersonalData(\TuurioId\Core\AccountLink\Api\AccountPersonalData::LINK_REQUESTS, $store, $durable, $sessions, $this->states, $audit, $shortLived)];
-        $this->overview = new \TuurioId\Core\AccountLink\Api\LinkOverview($store, $accounts, $this->states, $this->email, $sessions, $formTokens, $audit);
+        $this->overview = new \TuurioId\Core\AccountLink\Api\LinkOverview($store, $accounts, $this->states, $this->email, $sessions, $formTokens, $audit, new AreaScope($areas, $membership));
         $this->figures = new \TuurioId\Core\AccountLink\Api\LinkFigures($store, $accounts, $this->waitingRoom);
     }
     /**

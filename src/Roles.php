@@ -36,6 +36,30 @@ use TuurioId\Core\Binding\Api\RoleInfo;
 final class Roles implements AccountPools
 {
     /**
+     * The roles of the network read in this request, by the site they were read on; empty until read.
+     *
+     * In a network reading them visits every site, so they are read once per request and site and read
+     * again as soon as a role, a default role or the list of sites changes ({@see self::forget()}).
+     * Nothing is kept between requests (network review M-5).
+     *
+     * @var array<int, array<string, array{name: string, backend: bool}>>
+     */
+    private static array $definitions = array();
+    /**
+     * The default roles of every site read in this request, or null until read; see
+     * {@see self::$definitions}.
+     *
+     * @var array<string, string>|null
+     */
+    private static ?array $fixed = null;
+    /**
+     * Counts the calls of {@see self::forget()}: a reading that saw it change while it visited the sites
+     * keeps its result for itself and does not store it.
+     *
+     * @var int
+     */
+    private static int $generation = 0;
+    /**
      * Capabilities of WordPress that do not open the backend beyond the dashboard and the own profile
      * (ANF-WP-101).
      */
@@ -97,7 +121,7 @@ final class Roles implements AccountPools
             return \true;
         }
         foreach (self::site_ids_of($user) as $site_id) {
-            $on_site = new \WP_User($user->ID, '', $site_id);
+            $on_site = \TuurioId\WordPress\NetworkSites::on_site($site_id, static fn(): \WP_User => new \WP_User($user->ID, '', $site_id));
             $capabilities = array();
             foreach ($on_site->allcaps as $capability => $granted) {
                 // A role name among the capabilities only names the role, whose capabilities are listed as well.
@@ -190,14 +214,56 @@ final class Roles implements AccountPools
             $role = self::fixed_role();
             return '' === $role ? array() : array(get_current_blog_id() . '|' . \TuurioId\WordPress\Plugin::ACCOUNT_POOL => $role);
         }
+        self::watch();
+        if (null !== self::$fixed) {
+            return self::$fixed;
+        }
+        $generation = self::$generation;
         $roles = array();
-        foreach (get_sites(array('fields' => 'ids', 'number' => 0, 'deleted' => 0)) as $site_id) {
-            $role = get_blog_option((int) $site_id, 'default_role');
+        foreach (\TuurioId\WordPress\NetworkSites::query(array('deleted' => 0))->ids() as $site_id) {
+            $role = \TuurioId\WordPress\NetworkSites::on_site($site_id, static fn(): mixed => get_blog_option($site_id, 'default_role'));
             if (is_string($role) && '' !== $role) {
-                $roles[(int) $site_id . '|' . \TuurioId\WordPress\Plugin::ACCOUNT_POOL] = $role;
+                $roles[$site_id . '|' . \TuurioId\WordPress\Plugin::ACCOUNT_POOL] = $role;
             }
         }
+        if (self::$generation === $generation) {
+            self::$fixed = $roles;
+        }
         return $roles;
+    }
+    /**
+     * Forgets the roles read in this request, so that the next read visits the sites again.
+     *
+     * Hooked to the change of any option that holds roles or a default role, on any site, and to the
+     * creation, change and deletion of a site.
+     *
+     * @param mixed $option The option's name, for the hooks of options; anything else for the hooks of sites.
+     */
+    public static function forget(mixed $option = null): void
+    {
+        if (is_string($option) && 'default_role' !== $option && !str_ends_with($option, 'user_roles')) {
+            return;
+        }
+        self::$definitions = array();
+        self::$fixed = null;
+        ++self::$generation;
+    }
+    /**
+     * Puts the hooks of {@see self::forget()} in place, and forgets what was read while they were not.
+     */
+    private static function watch(): void
+    {
+        // Asked every time: whoever removes the hooks, what was read is forgotten and read again.
+        if (\false !== has_action('updated_option', array(self::class, 'forget'))) {
+            return;
+        }
+        self::forget();
+        foreach (array('added_option', 'updated_option', 'deleted_option') as $hook) {
+            add_action($hook, array(self::class, 'forget'), 10, 1);
+        }
+        foreach (array('wp_initialize_site', 'wp_update_site', 'wp_delete_site') as $hook) {
+            add_action($hook, array(self::class, 'forget'), 10, 0);
+        }
     }
     /**
      * Returns the name WordPress shows for a role.
@@ -222,23 +288,29 @@ final class Roles implements AccountPools
      */
     private static function role_definitions(): array
     {
-        $definitions = self::roles_of_current_site();
         if (!is_multisite()) {
-            return $definitions;
+            return self::roles_of_current_site();
         }
+        self::watch();
         $current = get_current_blog_id();
-        foreach (get_sites(array('fields' => 'ids', 'number' => 0)) as $site_id) {
-            if ((int) $site_id === $current) {
+        if (isset(self::$definitions[$current])) {
+            return self::$definitions[$current];
+        }
+        // Taken before the first role is read: a change while any site is read, the current one
+        // included, keeps this reading out of the cache.
+        $generation = self::$generation;
+        $definitions = self::roles_of_current_site();
+        foreach (\TuurioId\WordPress\NetworkSites::query()->ids() as $site_id) {
+            if ($site_id === $current) {
                 continue;
             }
-            switch_to_blog((int) $site_id);
-            try {
-                foreach (self::roles_of_current_site() as $role => $definition) {
-                    $definitions[$role] = array('name' => $definitions[$role]['name'] ?? $definition['name'], 'backend' => ($definitions[$role]['backend'] ?? \false) || $definition['backend']);
-                }
-            } finally {
-                restore_current_blog();
+            $site_roles = \TuurioId\WordPress\NetworkSites::on_site($site_id, static fn(): array => self::roles_of_current_site());
+            foreach ($site_roles as $role => $definition) {
+                $definitions[$role] = array('name' => $definitions[$role]['name'] ?? $definition['name'], 'backend' => ($definitions[$role]['backend'] ?? \false) || $definition['backend']);
             }
+        }
+        if (self::$generation === $generation) {
+            self::$definitions[$current] = $definitions;
         }
         return $definitions;
     }
@@ -272,6 +344,6 @@ final class Roles implements AccountPools
         if (!is_multisite()) {
             return array(get_current_blog_id());
         }
-        return array_map('intval', array_keys(get_blogs_of_user($user->ID, \true)));
+        return \TuurioId\WordPress\NetworkSites::memberships($user->ID)->ids();
     }
 }

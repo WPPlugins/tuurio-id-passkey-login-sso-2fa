@@ -35,6 +35,11 @@ final class RegistrationsCheck implements HostDiagnosisCheck
      */
     public const ID = 'WP-211-REGISTRATIONS';
     /**
+     * The finding of a plugin for which accounts were counted that came into being past the own
+     * creation ({@see RegistrationsSeen}): a measured conflict (ANF-WP-211), unlike a callback alone.
+     */
+    public const ACCOUNTS_ID = 'WP-211-ACCOUNTS';
+    /**
      * Creates the check.
      *
      * @param CallbackOwners $owners Finds the plugins on the hooks of a registration.

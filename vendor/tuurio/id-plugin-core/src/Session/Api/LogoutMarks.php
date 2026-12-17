@@ -42,7 +42,8 @@ final class LogoutMarks
         $this->markers = new LogoutMarkers($store);
     }
     /**
-     * Tells whether a logout from Tuurio covers a sign-in.
+     * Tells whether a logout from Tuurio covers a sign-in, including a registration held by
+     * another extension until the end of the form's own lifetime (ANF-KERN-145).
      *
      * @param TuurioAccountId $tuurioAccount The Tuurio account of the sign-in.
      * @param string|null     $sessionId     Its Tuurio session (`sid`), if named.
@@ -54,7 +55,7 @@ final class LogoutMarks
      */
     public function covers(TuurioAccountId $tuurioAccount, ?string $sessionId, int $tokenIssuedAt): bool
     {
-        return $this->markers->covers($tuurioAccount, $sessionId, $tokenIssuedAt);
+        return $this->markers->covers($tuurioAccount, $sessionId, $tokenIssuedAt) || $this->markers->coversForm($tuurioAccount, $sessionId, $tokenIssuedAt);
     }
     /**
      * Tells whether an ID token is too old for a session to begin or an operation to take effect with it.

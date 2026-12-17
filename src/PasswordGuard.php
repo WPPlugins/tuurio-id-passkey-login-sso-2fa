@@ -29,16 +29,10 @@ declare (strict_types=1);
 namespace TuurioId\WordPress;
 
 defined('ABSPATH') || exit;
-use TuurioIdVendor\Nyholm\Psr7\Factory\Psr17Factory;
 use TuurioId\Core\AccountLink\Api\ForgottenPassword;
-use TuurioId\Core\Protection\Api\ClientIp;
-use TuurioId\Core\Protection\Api\RateLimiter;
 use TuurioId\Core\Session\Api\SignInPaths;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\SystemClock;
-use TuurioId\Core\Shared\Api\UserMessage;
-use TuurioId\WordPress\Checks\CallbackOwners;
-use TuurioId\WordPress\Pages\Markup;
 /**
  * Asks the core for every decision and enforces it at the points WordPress offers; the building block
  * of other plugins enforces it at theirs with the same definitions.
@@ -180,14 +174,14 @@ final class PasswordGuard
     {
         $name = is_string($username) ? $username : '';
         $secret = is_string($password) ? $password : '';
-        if (self::is_paused($name)) {
-            return self::pause_error();
+        if (\TuurioId\WordPress\PasswordPause::is_paused($name)) {
+            return \TuurioId\WordPress\PasswordPause::pause_error();
         }
         if ($user instanceof \WP_User && !self::may_use_password($user)) {
-            $user = self::wrong_password($name, $secret);
+            $user = \TuurioId\WordPress\PasswordAnswers::wrong_password($name, $secret);
         }
-        if ($user instanceof \WP_Error && !in_array($user->get_error_code(), self::NO_ATTEMPT, \true) && self::count_failure($name)) {
-            return self::pause_error();
+        if ($user instanceof \WP_Error && !in_array($user->get_error_code(), self::NO_ATTEMPT, \true) && \TuurioId\WordPress\PasswordPause::count_failure($name)) {
+            return \TuurioId\WordPress\PasswordPause::pause_error();
         }
         return $user;
     }
@@ -208,15 +202,15 @@ final class PasswordGuard
     public static function recheck(mixed $user, mixed $username = '', mixed $password = ''): mixed
     {
         if (!$user instanceof \WP_User) {
-            return self::neutral($user, is_string($password) ? $password : '');
+            return \TuurioId\WordPress\PasswordAnswers::neutral($user, is_string($password) ? $password : '');
         }
         $name = is_string($username) ? $username : '';
-        if (self::is_paused($name)) {
-            return self::pause_error();
+        if (\TuurioId\WordPress\PasswordPause::is_paused($name)) {
+            return \TuurioId\WordPress\PasswordPause::pause_error();
         }
         if (!self::may_use_password($user)) {
-            self::record_override($user);
-            return self::neutral(self::wrong_password($name, is_string($password) ? $password : ''), is_string($password) ? $password : '');
+            \TuurioId\WordPress\PasswordAnswers::record_override($user);
+            return \TuurioId\WordPress\PasswordAnswers::neutral(\TuurioId\WordPress\PasswordAnswers::wrong_password($name, is_string($password) ? $password : ''), is_string($password) ? $password : '');
         }
         if (\TuurioId\WordPress\AccountLock::has_own_lock($user)) {
             return \TuurioId\WordPress\AccountLock::refuse_sign_in($user);
@@ -347,7 +341,7 @@ final class PasswordGuard
     public static function validate_password_reset(mixed $errors = null, mixed $user = null): void
     {
         if ($errors instanceof \WP_Error && $user instanceof \WP_User && !self::may_use_own_credentials($user)) {
-            $errors->add('tuurio_id_reset_refused', esc_html__('This link to set a password is not valid. Please sign in with the sign-in button.', 'tuurio-id-passkey-login-sso-2fa'));
+            $errors->add('tuurio_id_reset_refused', esc_html__('This password reset link is invalid. Return to the login page and use the button for the login service.', 'tuurio-id-passkey-login-sso-2fa'));
         }
     }
     /**
@@ -373,7 +367,8 @@ final class PasswordGuard
      * sign-ups the same way while the own password sign-in is off; hooked into `wpmu_validate_user_signup`
      * and, through {@see OtherPlugins\Additions::password_guard()}, into that plugin's filter (ANF-WP-502).
      * A form of a taken-over registration sent while a sign-in through Tuurio is kept for this browser
-     * passes (ANF-WP-511); the form shows the refusal at the user name.
+     * passes (ANF-WP-511); the form shows the refusal at the user name. An account who may create
+     * accounts (`create_users`) is never refused: an administrator adding an account is no registration.
      *
      * @param mixed $result The result of the check, with its errors under `errors`.
      *
@@ -381,6 +376,12 @@ final class PasswordGuard
      */
     public static function network_signup(mixed $result): mixed
     {
+        // WordPress checks the forms with which an administrator adds an account, in the network
+        // administration and in a site's, with the same filter; an account an administrator creates is
+        // no registration, so it passes (network review M-3).
+        if (current_user_can('create_users')) {
+            return $result;
+        }
         if (is_array($result) && ($result['errors'] ?? null) instanceof \WP_Error && !self::password_sign_in_is_on() && !\TuurioId\WordPress\OtherPlugins\Additions::sign_up_begun()) {
             $result['errors']->add('user_name', self::registration_off_text());
         }
@@ -574,7 +575,7 @@ final class PasswordGuard
         } catch (\RuntimeException $failure) {
             // The lock does not hold as requested: a safety stop, reported and logged (ANF-KERN-142).
             self::log('warning', 'tuurio-id.wp-guard.lock-safety-stop', array('account' => (string) $user->ID, 'actor' => (string) get_current_user_id(), 'pool' => \TuurioId\WordPress\Plugin::ACCOUNT_POOL, 'lock' => self::LOCK_ACTION === $action ? 'set' : 'lift', 'error' => $failure::class));
-            wp_die(esc_html__('The lock on this account could not be changed. Another plugin may prevent the change; nothing else was changed.', 'tuurio-id-passkey-login-sso-2fa'), '', array('response' => 500));
+            wp_die(esc_html__('The lock on this account could not be changed, and nothing else was changed. Another plugin may be blocking the change.', 'tuurio-id-passkey-login-sso-2fa'), '', array('response' => 500));
         }
         wp_safe_redirect(add_query_arg(self::LOCK_DONE, self::LOCK_ACTION === $action ? 'locked' : 'unlocked', admin_url('users.php')));
         exit;
@@ -612,36 +613,6 @@ final class PasswordGuard
         if ($locked) {
             \TuurioId\WordPress\CoreServices::instance()->host_events->accountLocked(new AccountRef((string) $user->ID, \TuurioId\WordPress\Plugin::ACCOUNT_POOL));
         }
-    }
-    /**
-     * Names the one plugin that hangs on `authenticate` after the refusal, as far as it can be told.
-     *
-     * @param CallbackOwners|null $owners The finder of callbacks' plugins; null for the plugin folders
-     *                                    of this website.
-     *
-     * @return string|null The plugin's name, or null if no plugin or more than one hangs there.
-     */
-    public static function overriding_plugin(?CallbackOwners $owners = null): ?string
-    {
-        global $wp_filter;
-        $hook = $wp_filter['authenticate'] ?? null;
-        if (!$hook instanceof \WP_Hook) {
-            return null;
-        }
-        $owners = $owners ?? new CallbackOwners(WP_PLUGIN_DIR, WPMU_PLUGIN_DIR);
-        $names = array();
-        foreach ($hook->callbacks as $priority => $callbacks) {
-            if ((int) $priority <= self::REFUSE_PRIORITY) {
-                continue;
-            }
-            foreach ($callbacks as $callback) {
-                $folder = $owners->owner($callback['function']);
-                if (null !== $folder) {
-                    $names[$folder] = $owners->name($folder);
-                }
-            }
-        }
-        return 1 === count($names) ? (string) reset($names) : null;
     }
     /**
      * Tells whether an account may use the website's own password, from the core.
@@ -725,222 +696,6 @@ final class PasswordGuard
         }
     }
     /**
-     * Builds the error of a wrong password for the name entered, as WordPress builds it.
-     *
-     * WordPress's own check runs again; {@see self::check_password()} makes it fail for the refused
-     * account, so the error is WordPress's own for the name or address entered.
-     *
-     * @param string $username The name or address entered.
-     * @param string $password The password entered.
-     *
-     * @return \WP_Error The error.
-     */
-    private static function wrong_password(string $username, string $password): \WP_Error
-    {
-        $error = wp_authenticate_username_password(null, $username, $password);
-        if ($error instanceof \WP_Error && 'invalid_username' === $error->get_error_code()) {
-            $by_email = wp_authenticate_email_password(null, $username, $password);
-            if ($by_email instanceof \WP_Error && 'invalid_email' !== $by_email->get_error_code()) {
-                $error = $by_email;
-            }
-        }
-        return $error instanceof \WP_Error ? $error : new \WP_Error('incorrect_password', esc_html__('The user name or password is incorrect.', 'tuurio-id-passkey-login-sso-2fa'));
-    }
-    /**
-     * Gives every failed password sign-in the same neutral message (ANF-WP-205, ANF-WP-213,
-     * ANF-KERN-120).
-     *
-     * A wrong password, an unknown user name or address and an account the core refuses all answer
-     * alike: the message neither confirms the name or the address nor claims that the password was
-     * wrong, and it names the way in for connected accounts. The code stays `incorrect_password` for
-     * all of them, so that neither the text nor the code tells which case it was, and WordPress still
-     * shakes its form. WordPress answers an unknown name or address without checking a password, so
-     * such an attempt is checked once against a stored hash of a random password
-     * ({@see self::same_work()}): its time does not tell it apart either. Other errors, such as empty
-     * fields or a pause, keep their own message. Without a connection to Tuurio WordPress's own
-     * messages stay.
-     *
-     * @param mixed  $result   The result of `authenticate`.
-     * @param string $password The password entered.
-     *
-     * @return mixed The neutral error for a failed sign-in; otherwise the result as it came in.
-     */
-    private static function neutral(mixed $result, string $password = ''): mixed
-    {
-        if (!$result instanceof \WP_Error || !in_array($result->get_error_code(), array('incorrect_password', 'invalid_username', 'invalid_email'), \true)) {
-            return $result;
-        }
-        $core = \TuurioId\WordPress\CoreServices::instance();
-        if (null === $core->settings->connection()) {
-            return $result;
-        }
-        if ('incorrect_password' !== $result->get_error_code()) {
-            self::same_work($password);
-        }
-        $service = \TuurioId\WordPress\Router::service_name($core) ?? Markup::text(UserMessage::ServiceNeutral);
-        return new \WP_Error('incorrect_password', esc_html(sprintf(
-            /* translators: 1: The name of the sign-in service, for example Tuurio, 2: The label of the sign-in button, for example "Sign in with Tuurio". */
-            __('Sign-in did not work. Check your details. Accounts connected with %1$s sign in with the button "%2$s".', 'tuurio-id-passkey-login-sso-2fa'),
-            $service,
-            \TuurioId\WordPress\LoginPage::sign_in_label($core)
-        )));
-    }
-    /**
-     * Checks a password once against the stored hash of a random password, the work WordPress does
-     * for a known account (ANF-WP-205, ANF-KERN-120).
-     *
-     * The hash is made once with WordPress's own hashing and kept in
-     * {@see self::PASSWORD_WORK_OPTION}, so that every later check costs the same as the check of an
-     * account's password. The result is never used.
-     *
-     * @param string $password The password entered.
-     */
-    private static function same_work(string $password): void
-    {
-        $hash = get_site_option(self::PASSWORD_WORK_OPTION);
-        if (!is_string($hash) || '' === $hash) {
-            $hash = wp_hash_password(wp_generate_password(32, \true, \true));
-            update_site_option(self::PASSWORD_WORK_OPTION, $hash);
-        }
-        wp_check_password($password, $hash);
-    }
-    /**
-     * Records and logs a sign-in that a later plugin let through (ANF-WP-213).
-     *
-     * In a network the record is a network option, so the diagnosis sees an override on any site,
-     * not only one on the site it runs on (ANF-WP-112).
-     *
-     * @param \WP_User $user The account.
-     */
-    private static function record_override(\WP_User $user): void
-    {
-        $plugin = null;
-        try {
-            $plugin = self::overriding_plugin();
-        } catch (\Throwable) {
-            $plugin = null;
-        }
-        // A network option: the lock holds for the whole network, and the diagnosis of the network reads it.
-        update_site_option(self::OVERRIDDEN_OPTION, array('at' => time(), 'plugin' => $plugin));
-        self::log('warning', 'tuurio-id.wp-guard.lock-overridden', array('account' => (string) $user->ID, 'pool' => \TuurioId\WordPress\Plugin::ACCOUNT_POOL, 'plugin' => $plugin ?? ''));
-    }
-    /**
-     * Tells whether the own password sign-in pauses for the IP address or the account (ANF-WP-212).
-     *
-     * If the store of the pauses cannot be read, the sign-in pauses as well: a limit that cannot be
-     * checked does not let attempts through, as the core's limit of the e-mail step
-     * does not (ANF-KERN-403). The failure is logged.
-     *
-     * @param string $username The name or address entered.
-     *
-     * @return bool True during a pause, and if it cannot be told.
-     */
-    private static function is_paused(string $username): bool
-    {
-        try {
-            $store = \TuurioId\WordPress\CoreServices::instance()->parts->short_lived;
-            if (null !== $store->get(self::pause_key(self::BUCKET_IP, self::client_ip()))) {
-                return \true;
-            }
-            $account = self::account_subject($username);
-            return null !== $account && null !== $store->get(self::pause_key(self::BUCKET_ACCOUNT, $account));
-        } catch (\Throwable $failure) {
-            self::log('error', 'tuurio-id.wp-guard.limit-failed', array('error' => $failure::class));
-            return \true;
-        }
-    }
-    /**
-     * Counts a failed attempt per IP address and per account and starts a pause when a limit is
-     * passed (ANF-WP-212).
-     *
-     * The limits and the window are those of the e-mail step (ANF-KERN-403); the counters are the
-     * core's and count indivisibly in the short-lived store. If the store cannot
-     * count, the attempt is treated as one that passed a limit; the failure is
-     * logged.
-     *
-     * @param string $username The name or address entered.
-     *
-     * @return bool True if this attempt passed a limit, and if it cannot be counted.
-     */
-    private static function count_failure(string $username): bool
-    {
-        try {
-            $store = \TuurioId\WordPress\CoreServices::instance()->parts->short_lived;
-            $limiter = new RateLimiter($store);
-            $passed = \false;
-            $ip = self::client_ip();
-            if (!$limiter->allow(self::BUCKET_IP, $ip, SignInPaths::LIMIT_PER_IP, SignInPaths::WINDOW_SECONDS)) {
-                $store->put(self::pause_key(self::BUCKET_IP, $ip), '1', SignInPaths::WINDOW_SECONDS);
-                $passed = \true;
-            }
-            $account = self::account_subject($username);
-            if (null !== $account && !$limiter->allow(self::BUCKET_ACCOUNT, $account, SignInPaths::LIMIT_PER_EMAIL, SignInPaths::WINDOW_SECONDS)) {
-                $store->put(self::pause_key(self::BUCKET_ACCOUNT, $account), '1', SignInPaths::WINDOW_SECONDS);
-                $passed = \true;
-            }
-            return $passed;
-        } catch (\Throwable $failure) {
-            self::log('error', 'tuurio-id.wp-guard.limit-failed', array('error' => $failure::class));
-            return \true;
-        }
-    }
-    /**
-     * Returns the key of a pause in the short-lived store; only a digest of the subject is stored.
-     *
-     * @param string $bucket  The bucket.
-     * @param string $subject The IP address or account.
-     *
-     * @return string The key.
-     */
-    private static function pause_key(string $bucket, string $subject): string
-    {
-        return 'tuurio-id:wp-pause:' . $bucket . ':' . hash('sha256', $subject);
-    }
-    /**
-     * Names the account an attempt is for, the same for its name and its address.
-     *
-     * An unknown name counts under the name itself, so known and unknown accounts behave alike.
-     *
-     * @param string $username The name or address entered.
-     *
-     * @return string|null The subject, or null if nothing was entered.
-     */
-    private static function account_subject(string $username): ?string
-    {
-        $username = trim($username);
-        if ('' === $username) {
-            return null;
-        }
-        $user = get_user_by('login', $username);
-        if (!$user instanceof \WP_User && str_contains($username, '@')) {
-            $user = get_user_by('email', $username);
-        }
-        return $user instanceof \WP_User ? 'id:' . $user->ID : 'name:' . strtolower($username);
-    }
-    /**
-     * Returns the visitor's IP address as the core resolves it (ANF-KERN-430).
-     *
-     * @return string The address; `unknown` if the connection has none.
-     */
-    private static function client_ip(): string
-    {
-        $remote = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '';
-        $request = (new Psr17Factory())->createServerRequest('POST', home_url('/'), array('REMOTE_ADDR' => $remote));
-        if (isset($_SERVER['HTTP_X_FORWARDED_FOR']) && is_string($_SERVER['HTTP_X_FORWARDED_FOR'])) {
-            $request = $request->withHeader('X-Forwarded-For', sanitize_text_field(wp_unslash($_SERVER['HTTP_X_FORWARDED_FOR'])));
-        }
-        return ClientIp::resolve($request, \TuurioId\WordPress\CoreServices::instance()->settings->trustedProxies()) ?? 'unknown';
-    }
-    /**
-     * Returns the error of a pause, the same for every account and address (ANF-WP-212 (3)).
-     *
-     * @return \WP_Error The error.
-     */
-    private static function pause_error(): \WP_Error
-    {
-        return new \WP_Error('tuurio_id_paused', esc_html(\TuurioId\WordPress\Wording::text(UserMessage::SignInPaused)));
-    }
-    /**
      * Tells whether the current administrator may lock or unlock an account (ANF-WP-307).
      *
      * @param \WP_User $user The account.
@@ -959,7 +714,7 @@ final class PasswordGuard
      */
     public static function registration_off_text(): string
     {
-        return esc_html__('Registering with a password is not available on this website. Please register with the sign-in button.', 'tuurio-id-passkey-login-sso-2fa');
+        return esc_html__('You can\'t register with a password on this website. Use the login service option on the registration form instead.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Writes an entry to the plugin's log; a failing log changes nothing.

@@ -7,7 +7,8 @@
  * linked account: last address, last sign-in and the two address states; nothing here removes a link
  * because of a logout, lock or deletion at Tuurio), ANF-KERN-131 (links to accounts that are gone are
  * shown without changing anything; only an administrator's explicit action removes them) and
- * ANF-KERN-140 (only administrators of the installation).
+ * ANF-KERN-140 (the administrator of one area sees the accounts of its areas and decides only about
+ * accounts of its area alone; everything else only administrators of the installation).
  *
  * @license GPL-2.0-or-later
  */
@@ -15,6 +16,7 @@ declare (strict_types=1);
 namespace TuurioId\Core\AccountLink\Api;
 
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
+use TuurioId\Core\AccountLink\Internal\AreaScope;
 use TuurioId\Core\AccountLink\Internal\AuditTrail;
 use TuurioId\Core\AccountLink\Internal\LinkDetails;
 use TuurioId\Core\AccountLink\Internal\Pages;
@@ -61,8 +63,11 @@ final class LinkOverview
      * @param HostSessions        $sessions   The host's sessions.
      * @param FormTokens          $formTokens Protection values of the form.
      * @param AuditTrail          $audit      The log of events.
+     * @param AreaScope|null      $scope      The rule of the areas for {@see self::visibleRows()}; null
+     *                                        shows every link to an administrator of the installation
+     *                                        only.
      */
-    public function __construct(private readonly LinkStore $store, private readonly AccountDirectory $accounts, private readonly \TuurioId\Core\AccountLink\Api\AddressStates $states, private readonly \TuurioId\Core\AccountLink\Api\EmailReconciliation $email, private readonly HostSessions $sessions, private readonly FormTokens $formTokens, private readonly AuditTrail $audit)
+    public function __construct(private readonly LinkStore $store, private readonly AccountDirectory $accounts, private readonly \TuurioId\Core\AccountLink\Api\AddressStates $states, private readonly \TuurioId\Core\AccountLink\Api\EmailReconciliation $email, private readonly HostSessions $sessions, private readonly FormTokens $formTokens, private readonly AuditTrail $audit, private readonly ?AreaScope $scope = null)
     {
     }
     /**
@@ -81,6 +86,58 @@ final class LinkOverview
     public function rows(?AccountRef $after, int $limit): array
     {
         return array_map(fn(LinkRecord $link): \TuurioId\Core\AccountLink\Api\LinkOverviewRow => $this->row($link), $this->store->listLinks($after, $limit));
+    }
+    /**
+     * Returns one page of the overview as the signed-in administrator may see it.
+     *
+     * An administrator of the whole installation sees every link; an administrator of one area sees the
+     * links of the accounts of the areas it administers, so the administrator of a site of a network
+     * does not see the people of the other sites (ANF-KERN-140, ANF-KERN-621). The filter applies
+     * before the page is cut, so every page holds up to `$limit` visible rows and only an empty page
+     * ends the overview. Each row says whether the viewer may remove its link.
+     *
+     * @param AccountRef|null $after The account of the last row of the previous page, or null.
+     * @param positive-int    $limit The largest number of rows.
+     *
+     * @return list<LinkOverviewRow> The rows; empty after the last and for a viewer without a session or
+     *                               without backend access.
+     *
+     * @throws \RuntimeException If the store or the binding fails.
+     *
+     * @phpstan-impure
+     */
+    public function visibleRows(?AccountRef $after, int $limit): array
+    {
+        // One rule for this listing: the areas are read once for all its rows.
+        $scope = $this->scope?->fresh();
+        $current = $this->sessions->current();
+        if ($current === null) {
+            return [];
+        }
+        $viewer = $current->account;
+        $status = $this->accounts->status($viewer);
+        if (!$status->isUsable() || !$status->backendAccess || $scope === null && !$status->administersInstallation()) {
+            return [];
+        }
+        $found = [];
+        $cursor = $after;
+        while (count($found) < $limit) {
+            $batch = $this->store->listLinks($cursor, max($limit, 100));
+            if ($batch === []) {
+                break;
+            }
+            foreach ($batch as $link) {
+                $cursor = $link->account;
+                if ($scope !== null && !$scope->sees($viewer, $status, $link->account)) {
+                    continue;
+                }
+                $found[] = $this->row($link, $scope === null || $scope->decides($viewer, $status, $link->account));
+                if (count($found) === $limit) {
+                    break;
+                }
+            }
+        }
+        return $found;
     }
     /**
      * Lists the links of the accounts that administer the whole installation: the filter of the page of
@@ -179,14 +236,15 @@ final class LinkOverview
     /**
      * Builds a row.
      *
-     * @param LinkRecord $link The link.
+     * @param LinkRecord $link    The link.
+     * @param bool       $decides True if the viewer may remove the link.
      *
      * @return LinkOverviewRow The row.
      */
-    private function row(LinkRecord $link): \TuurioId\Core\AccountLink\Api\LinkOverviewRow
+    private function row(LinkRecord $link, bool $decides = \true): \TuurioId\Core\AccountLink\Api\LinkOverviewRow
     {
         $details = LinkDetails::decode($link->details);
         $status = $this->accounts->status($link->account);
-        return new \TuurioId\Core\AccountLink\Api\LinkOverviewRow($link->account, $link->tuurioAccount, $details->email, $details->lastSignIn, $this->states->isUnverified($link->account), $this->states->isConflict($link->account), $this->email->pendingEmail($link->account), !$status->exists, $status->isUsable() && $status->administersInstallation(), $link->linkedAt);
+        return new \TuurioId\Core\AccountLink\Api\LinkOverviewRow($link->account, $link->tuurioAccount, $details->email, $details->lastSignIn, $this->states->isUnverified($link->account), $this->states->isConflict($link->account), $this->email->pendingEmail($link->account), !$status->exists, $status->isUsable() && $status->administersInstallation(), $link->linkedAt, $decides);
     }
 }

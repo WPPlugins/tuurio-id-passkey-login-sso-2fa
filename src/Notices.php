@@ -6,12 +6,14 @@
  * Use cases UC-01, UC-08, UC-24 and UC-03. Requirements ANF-WP-417 (notices only for accounts with
  * backend access, naming occasion and remedy; outside the plugin's pages only if they disappear once
  * resolved or can be dismissed; notices on security states disappear only with the remedy; no
- * advertising), ANF-KERN-117 and 426 (setup not completed, no administrator connected, checklist
- * open), ANF-KERN-407 (emergency access open), ANF-KERN-505 (disruption of the sign-in), ANF-WP-213
+ * advertising), ANF-KERN-117 and 426 (setup not completed, no administrator connected; open points
+ * of the checklist have no notice, only the line of the start page), ANF-KERN-407 (emergency access open), ANF-KERN-505 (disruption of the sign-in), ANF-WP-213
  * (the plugin's lock of password sign-ins removed), ANF-KERN-634 (1) (the limits shown again until
  * confirmed) and ANF-KERN-143 (2) (Tuurio refuses `profile`, for every account with backend access).
- * On the plugin's own pages several notices stand together in one box "Needs your attention", each
- * with the word of its kind (ANF-KERN-612: never only a colour).
+ * On the plugin's own pages at most one notice stands at the top, and only about an urgent point
+ * (ANF-KERN-638 (a)) or one another requirement demands by name; with several urgent points it is the
+ * most important one, with the number of the others and the link to the start page. No box gathers
+ * several notices (ANF-WP-417, criteria (5) to (9)).
  *
  * @package TuurioId\WordPress
  * @license GPL-2.0-or-later
@@ -23,14 +25,21 @@ defined('ABSPATH') || exit;
 use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\Diagnostics\Api\DiagnosisStatus;
+use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Settings\Api\SetupState;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\Admin\AdminTexts;
+use TuurioId\WordPress\Admin\DiagnosisTexts;
+use TuurioId\WordPress\Admin\LimitsTexts;
+use TuurioId\WordPress\Admin\SettingsTexts;
+use TuurioId\WordPress\Admin\SetupFlowTexts;
+use TuurioId\WordPress\Admin\StartTexts;
 use TuurioId\WordPress\Admin\DiagnosisScreen;
 use TuurioId\WordPress\Admin\Forms;
 use TuurioId\WordPress\Admin\Html;
+use TuurioId\WordPress\Admin\StartScreen;
 use TuurioId\WordPress\Checks\CallbackOwners;
 use TuurioId\WordPress\Checks\PasswordLockCheck;
 use TuurioId\WordPress\Checks\SessionsPastCheck;
@@ -39,16 +48,18 @@ use TuurioId\WordPress\Checks\SessionsPastCheck;
  *
  * Every notice names its cause and the way out and links to the page that resolves it. Notices of a
  * security state (emergency access open, sign-in disrupted, lock of the password ways removed) and
- * the state of the setup cannot be dismissed and disappear once the state is resolved. The only
- * notice that can be dismissed, open points of the checklist, is dismissed per account and per state:
- * it comes back when the open points change. Notices outside the plugin's pages never contact Tuurio;
+ * the state of the setup cannot be dismissed and disappear once the state is resolved. Open points of
+ * the checklist are not urgent and have no notice. The notice on the sender details after an update is dismissed per account for good; the
+ * line of the start page stays (ANF-KERN-742 (c)). Notices outside the plugin's pages never contact Tuurio;
  * they use the neutral name of the sign-in service.
  *
  * Outside the plugin's pages every notice keeps a box of its own, as WordPress shows notices. On the
- * plugin's own pages two or more notices are gathered in one box below the head, errors first, so
- * that they do not stand as a row of boxes of the same weight; a single notice stays as it is. The
- * start page leaves out the notices its tiles already show (other plugins waiting for a decision, open
- * points of the checklist).
+ * plugin's own pages one notice stands at the most ({@see self::one()}): everything else that is open
+ * stands on the start page and on the page that settles it. The notice is chosen from the states the
+ * plugin knows without a new check of the connection, so that a page of the plugin does not contact
+ * the sign-in service only to write its notice; an urgent result of a check that has to ask the
+ * sign-in service stands on the start page and in the diagnosis, which run those checks. The start
+ * page shows no notice about an urgent point, because its state and its first block say it.
  */
 final class Notices
 {
@@ -66,27 +77,32 @@ final class Notices
      */
     public const STATE_FIELD = 'tuurio-id-state';
     /**
-     * Key of the notice of open points of the checklist, the only one that can be dismissed.
-     */
-    public const HARDENING = 'hardening-open';
-    /**
      * Key of the notice of a request that was turned away past the sign-in service (ANF-WP-214); it can
      * be dismissed per account and comes back with the next incident.
      */
     public const SESSIONS_PAST = 'sessions-past';
     /**
+     * Key of the notice after an update from a version without sender details of the e-mails
+     * (ANF-KERN-742 (c), ANF-WP-422 (4)); it can be dismissed per account and does not come back.
+     */
+    public const SENDER = 'sender-details';
+    /**
      * The notices an account can dismiss.
      */
-    private const DISMISSIBLE = array(self::HARDENING, self::SESSIONS_PAST);
+    private const DISMISSIBLE = array(self::SESSIONS_PAST, self::SENDER);
     /**
-     * The notices the start page leaves out, because its tiles show the same open items
-     * (ANF-KERN-638 (b)).
+     * The notices about an urgent point (ANF-KERN-638 (a), ANF-WP-417), the most important first: what
+     * locks the sign-in, an open emergency access, a disruption, a lock of the password ways that no
+     * longer holds, no usable connected administrator, the four-eyes approval that switched itself off,
+     * a request that waits for a second person, and a request turned away past the sign-in service.
      */
-    private const ON_START_PAGE_AS_TILE = array('plugin-decision', self::HARDENING);
+    private const URGENT = array('second-step-lock', 'emergency-access', 'incident', 'password-lock', 'admin-connection', 'four-eyes-off', 'four-eyes-requests', self::SESSIONS_PAST);
     /**
-     * The order of the kinds in the gathered box: the most urgent first.
+     * The notices another requirement demands by name, in the order in which one of them shows while no
+     * urgent point is open: the missing `profile` (ANF-KERN-143 (2)) and the sender details after an
+     * update (ANF-KERN-742 (c)).
      */
-    private const ORDER = array('error' => 0, 'warning' => 1, 'info' => 2);
+    private const REQUIRED = array('profile-missing', self::SENDER);
     /**
      * Prevents instances; the class offers static entry points only.
      */
@@ -129,46 +145,74 @@ final class Notices
                 // The setup names the other plugins itself, in its check step, or leads to them at its end.
                 continue;
             }
-            if (self::HARDENING === $notice['key'] && \TuurioId\WordPress\AdminPages::on_setup_page()) {
-                // The setup shows the open tasks itself: as the checklist, and at its end as the next step.
-                continue;
-            }
-            if (in_array($notice['key'], self::ON_START_PAGE_AS_TILE, \true) && self::on_start_page()) {
-                continue;
-            }
             if (self::leads_here($notice['link'])) {
                 // The page the notice leads to shows the matter itself; it does not point to itself.
                 continue;
             }
             $shown[] = $notice;
         }
-        self::write_all($shown, \TuurioId\WordPress\AdminPages::on_own_page());
+        self::write_all($shown, \TuurioId\WordPress\AdminPages::on_own_page(), self::on_start_page());
     }
     /**
-     * Writes the notices: on the plugin's own pages two or more together in one box, elsewhere each
-     * in a box of its own.
+     * Writes the notices: on the plugin's own pages one at the most, elsewhere each in a box of its
+     * own.
      *
-     * A notice that can be dismissed keeps its own box with its form; on the plugin's own pages no
-     * notice carries one ({@see self::due()}), so there they all go into the box.
-     *
-     * @param list<array{key: string, type: string, text: string, link: string, label: string, state: string}> $notices  The notices.
-     * @param bool                                                                                             $own_page True on a page of the plugin.
+     * @param list<array{key: string, type: string, text: string, link: string, label: string, state: string}> $notices    The notices.
+     * @param bool                                                                                             $own_page   True on a page of the plugin.
+     * @param bool                                                                                             $start_page True on the start page of the plugin.
      */
-    public static function write_all(array $notices, bool $own_page): void
+    public static function write_all(array $notices, bool $own_page, bool $start_page = \false): void
     {
-        $gathered = array();
-        foreach ($notices as $notice) {
-            if ($own_page && '' === $notice['state']) {
-                $gathered[] = $notice;
-            } else {
-                self::write($notice);
+        foreach ($own_page ? self::one($notices, $start_page) : $notices as $notice) {
+            self::write($notice);
+        }
+    }
+    /**
+     * Chooses the one notice a page of the plugin shows at its top (ANF-WP-417).
+     *
+     * An urgent point goes first: of several the most important one ({@see self::URGENT}), with the
+     * number of the others, which the notice names with the link to the start page. Without an urgent
+     * point one of the notices another requirement demands by name shows ({@see self::REQUIRED}); the
+     * others stand as lines on the start page meanwhile. Every other notice has no place on a page of
+     * the plugin: its matter is a line of the start page and stands on the page that settles it.
+     *
+     * The notice about the version of another plugin shows only without a link, which is how
+     * {@see self::due()} builds it for an account that cannot open the page "Other plugins"; an account
+     * that can sees the number at the menu and the line on the start page instead.
+     *
+     * @param list<array{key: string, type: string, text: string, link: string, label: string, state: string}> $notices    The notices that are due.
+     * @param bool                                                                                             $start_page True on the start page, which says an urgent point in its state and its first block
+     *                                                                                                                     and shows no notice about it.
+     *
+     * @return list<array{key: string, type: string, text: string, link: string, label: string, state: string, more?: int}>
+     *         No notice or one; `more` is the number of further urgent points.
+     */
+    public static function one(array $notices, bool $start_page): array
+    {
+        $urgent = array();
+        foreach (self::URGENT as $key) {
+            foreach ($notices as $notice) {
+                if ($key === $notice['key']) {
+                    $urgent[] = $notice;
+                }
             }
         }
-        if (count($gathered) > 1) {
-            self::write_gathered($gathered);
-        } elseif (array() !== $gathered) {
-            self::write($gathered[0]);
+        if (array() !== $urgent) {
+            if ($start_page) {
+                return array();
+            }
+            $first = $urgent[0];
+            $first['more'] = count($urgent) - 1;
+            return array($first);
         }
+        foreach (self::REQUIRED as $key) {
+            foreach ($notices as $notice) {
+                if ($key === $notice['key']) {
+                    return array($notice);
+                }
+            }
+        }
+        return array();
     }
     /**
      * Tells whether the way out of a notice leads to the page and tab WordPress shows now.
@@ -184,8 +228,8 @@ final class Notices
      */
     public static function leads_here(string $link): bool
     {
-        global $plugin_page;
-        if ('' === $link || !is_string($plugin_page) || '' === $plugin_page) {
+        $plugin_page = \TuurioId\WordPress\Site::admin_page_global('plugin_page');
+        if ('' === $link || '' === $plugin_page) {
             return \false;
         }
         $query = array();
@@ -201,7 +245,7 @@ final class Notices
      */
     private static function on_start_page(): bool
     {
-        global $plugin_page;
+        $plugin_page = \TuurioId\WordPress\Site::admin_page_global('plugin_page');
         return \TuurioId\WordPress\AdminPages::START === $plugin_page;
     }
     /**
@@ -221,7 +265,11 @@ final class Notices
     {
         $notices = array();
         $admin = \TuurioId\WordPress\Accounts::is_installation_admin($user);
-        $service = \TuurioId\WordPress\Texts::text(UserMessage::ServiceNeutral);
+        $service = Html::service();
+        $sender = $admin ? self::sender($core, $user, $own_page) : null;
+        if (null !== $sender) {
+            $notices[] = $sender;
+        }
         foreach ($core->emergency_access->notices() as $message) {
             $notices[] = self::notice('emergency-access', 'error', \TuurioId\WordPress\Texts::text($message), $admin ? \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::DIAGNOSIS) : '', $admin ? \TuurioId\WordPress\Texts::text(UserMessage::DiagnosisMenu) : '');
         }
@@ -234,14 +282,7 @@ final class Notices
             // Every administrator sees which plugin locks the sign-in and how to end it; the notice
             // cannot be dismissed and goes when the second step is off (ANF-WP-210, ANF-WP-417).
             foreach (\TuurioId\WordPress\SecondStepLock::sentences() as $sentence) {
-                $notices[] = self::notice('second-step-lock', 'error', $sentence, $admin ? \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::DIAGNOSIS, DiagnosisScreen::TAB_PLUGINS) : '', $admin ? \TuurioId\WordPress\Texts::text(UserMessage::DiagnosisMenu) : '');
-            }
-        }
-        if ($admin || user_can($user, \TuurioId\WordPress\Plugin::ADMIN_CAPABILITY)) {
-            // Every administrator sees which plugin has a version that needs a decision and the day to
-            // decide by; the notice cannot be dismissed and stays until that is settled (ANF-WP-216).
-            foreach (\TuurioId\WordPress\OtherPlugins\VersionWatch::notices() as $sentence) {
-                $notices[] = self::notice('plugin-version', 'warning', $sentence, $admin ? \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::DIAGNOSIS, DiagnosisScreen::TAB_PLUGINS) : '', $admin ? \TuurioId\WordPress\Texts::text(UserMessage::DiagnosisMenu) : '');
+                $notices[] = self::notice('second-step-lock', 'error', $sentence, $admin ? \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::OTHER_PLUGINS) : '', $admin ? \TuurioId\WordPress\Texts::text(UserMessage::DiagnosisMenu) : '');
             }
         }
         if ($admin) {
@@ -249,7 +290,7 @@ final class Notices
             // notice cannot be dismissed and goes with the decision (ANF-WP-217, ANF-WP-417).
             $open = count(\TuurioId\WordPress\OtherPlugins\Decisions::open());
             if ($open > 0) {
-                $notices[] = self::notice('plugin-decision', 'warning', AdminTexts::other_plugins_open($open), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::OTHER_PLUGINS), AdminTexts::diagnosis_tab('plugins'));
+                $notices[] = self::notice('plugin-decision', 'warning', SetupFlowTexts::other_plugins_open($open), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::OTHER_PLUGINS), DiagnosisTexts::other_plugins_title());
             }
         }
         $unlinked = $admin ? self::administrator_not_linked($core) : null;
@@ -259,7 +300,16 @@ final class Notices
         if ($admin && SetupState::Connected === $core->setup->state() && null !== $core->four_eyes->notice()) {
             // The four-eyes approval switched itself off because no other account can approve; the
             // warning stays until an administrator switches it on again (ANF-KERN-425).
-            $notices[] = self::notice('four-eyes-off', 'warning', Html::say(UserMessage::FourEyesSwitchedOff, $service), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'security'), AdminTexts::tab_security());
+            $notices[] = self::notice('four-eyes-off', 'warning', Html::say(UserMessage::FourEyesSwitchedOff, $service), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'security'), SettingsTexts::tab_security());
+        }
+        if ($admin && $own_page && SetupState::Connected === $core->setup->state()) {
+            // A request that waits for a second person is an urgent point (ANF-KERN-423, ANF-KERN-638 (a));
+            // outside the plugin's pages the number at the menu says it. Both count the requests the page of
+            // approvals lists for this account (ANF-WP-516 (b)).
+            $requests = $core->four_eyes->openCountOfCurrent();
+            if ($requests > 0) {
+                $notices[] = self::notice('four-eyes-requests', 'warning', AdminTexts::menu_count('requests', $requests), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::APPROVALS), StartTexts::start('approvals_button'));
+            }
         }
         $notices = array_merge($notices, self::sessions_past($user, $admin, $own_page));
         if ($admin) {
@@ -272,21 +322,64 @@ final class Notices
             if (SetupState::Connected === $core->setup->state()) {
                 $check = $core->admin_check->run();
                 if (DiagnosisStatus::Ok !== $check->status && null !== $check->message) {
-                    $dismissible = UserMessage::DiagnosisHardeningOpen === $check->message;
-                    $state = $dismissible ? self::hardening_state($core) : '';
                     if (UserMessage::DiagnosisAdminLongUnseen === $check->message) {
                         // A connected administrator has not signed in for long: a hint with the way to the
                         // list that shows which one; nothing is wrong with the connection (ANF-KERN-426 (d)).
                         $notices[] = self::notice('administrator-unseen', 'warning', Html::say($check->message, $service, $check->values), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS), AdminTexts::links_menu());
-                    } elseif ($own_page || !$dismissible || !self::dismissed($user, self::HARDENING, $state)) {
-                        $notices[] = self::notice($dismissible ? self::HARDENING : 'admin-connection', $dismissible ? 'warning' : 'error', Html::say($check->message, $service, $check->values), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account'), \TuurioId\WordPress\Texts::text(UserMessage::SettingsTabMyAccount), $dismissible && !$own_page ? $state : '');
+                    } elseif (UserMessage::DiagnosisHardeningOpen !== $check->message) {
+                        // No usable connected administrator: an urgent point, everywhere and not dismissible.
+                        // Open points of the checklist have no notice: they are not urgent, so they stand
+                        // only as a line of the start page and on the tab that settles them (ANF-WP-417,
+                        // STD-803 Guideline 11 "used sparingly"); the first page after an installation or an
+                        // update shows no warning about them.
+                        $notices[] = self::notice('admin-connection', 'error', Html::say($check->message, $service, $check->values), \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account'), \TuurioId\WordPress\Texts::text(UserMessage::SettingsTabMyAccount));
                     }
                 } elseif ($own_page && array() !== $core->residual_risks->pending()) {
-                    $notices[] = self::notice('limits', 'warning', AdminTexts::limits_pending(), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LIMITS), \TuurioId\WordPress\Texts::text(UserMessage::RisksHeading));
+                    $notices[] = self::notice('limits', 'warning', LimitsTexts::limits_pending(), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LIMITS), \TuurioId\WordPress\Texts::text(UserMessage::RisksHeading));
                 }
             }
         }
         return $notices;
+    }
+    /**
+     * Returns the notice after an update from a version without sender details of the e-mails.
+     *
+     * Requirements ANF-KERN-742 (c) and ANF-WP-422 (4): only for the administrators of the installation,
+     * who may change the details (in a network the super administrators, in the network administration);
+     * only on the dashboard and on the plugin's own pages; only while an area lacks the details
+     * ({@see CoreSettings::senderNoticeDueIn()}). Dismissed, it does not come back for that account; the
+     * open item of the start page stays. It links to the field of the first area without details.
+     *
+     * @param CoreServices $core     The core's services.
+     * @param \WP_User     $user     The account, an administrator of the installation.
+     * @param bool         $own_page True on a page of the plugin.
+     *
+     * @return array{key: string, type: string, text: string, link: string, label: string, state: string}|null
+     *         The notice, or null where it is not due.
+     *
+     * @throws \RuntimeException If a store fails.
+     */
+    private static function sender(\TuurioId\WordPress\CoreServices $core, \WP_User $user, bool $own_page): ?array
+    {
+        $pagenow = \TuurioId\WordPress\Site::admin_page_global('pagenow');
+        if (!$own_page && 'index.php' !== $pagenow) {
+            return null;
+        }
+        if (is_multisite() && !is_network_admin()) {
+            return null;
+        }
+        $stored = $core->settings->snapshot();
+        $ids = array_map('strval', array_keys(iterator_to_array(new \TuurioId\WordPress\Areas())));
+        $missing = CoreSettings::senderMissingIn($stored, $ids);
+        if (!CoreSettings::senderNoticeDueIn($stored, $ids)) {
+            return null;
+        }
+        $mark = $stored[CoreSettings::MAIL_SENDER_NOTICE] ?? 0;
+        $state = hash('sha256', self::SENDER . ':' . (is_int($mark) ? (string) $mark : '0'));
+        if (self::dismissed($user, self::SENDER, $state)) {
+            return null;
+        }
+        return self::notice(self::SENDER, 'info', \TuurioId\WordPress\Texts::text(UserMessage::SenderNotice), StartScreen::sender_address($missing[0] ?? null), \TuurioId\WordPress\Texts::text(UserMessage::SenderOpenButton), $state);
     }
     /**
      * Returns the hint on the pages of the users of WordPress while an account administers the website
@@ -308,14 +401,14 @@ final class Notices
      */
     public static function administrator_not_linked(\TuurioId\WordPress\CoreServices $core): ?array
     {
-        global $pagenow;
+        $pagenow = \TuurioId\WordPress\Site::admin_page_global('pagenow');
         if (!in_array($pagenow, array('users.php', 'user-new.php', 'user-edit.php'), \true) || SetupState::Connected !== $core->setup->state() || $core->links->isInitialSetup()) {
             return null;
         }
         if (array() === $core->further->notLinked()) {
             return null;
         }
-        return self::notice('administrator-not-linked', 'info', AdminTexts::further_admin('users_hint', \TuurioId\WordPress\Texts::text(UserMessage::ServiceNeutral)), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS), AdminTexts::links_menu());
+        return self::notice('administrator-not-linked', 'info', StartTexts::further_admin('users_hint', Html::service()), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::LINKS), AdminTexts::links_menu());
     }
     /**
      * Dismisses a notice for the acting account in the state it was shown in.
@@ -359,17 +452,6 @@ final class Notices
         return (self::dismissals($user)[$key] ?? null) === $state;
     }
     /**
-     * Returns the state of the notice of open points: which points are open since which reopening.
-     *
-     * @param CoreServices $core The core's services.
-     *
-     * @return string The state as 64 hexadecimal digits; it changes when the open points change.
-     */
-    public static function hardening_state(\TuurioId\WordPress\CoreServices $core): string
-    {
-        return hash('sha256', implode(',', array_map(static fn($item): string => $item->value, $core->hardening->openItems())));
-    }
-    /**
      * Builds a notice.
      *
      * @param string $key   The notice's key.
@@ -390,7 +472,11 @@ final class Notices
     /**
      * Writes a notice in the markup of the administration.
      *
-     * @param array{key: string, type: string, text: string, link: string, label: string, state: string} $notice The notice.
+     * After its way out the notice names the number of further urgent points, where there are any, as
+     * a link to the start page; an account that cannot open the start page reads the number without
+     * the link.
+     *
+     * @param array{key: string, type: string, text: string, link: string, label: string, state: string, more?: int} $notice The notice.
      */
     private static function write(array $notice): void
     {
@@ -398,44 +484,20 @@ final class Notices
         if ('' !== $notice['link']) {
             echo ' <a href="' . esc_url($notice['link']) . '">' . esc_html($notice['label']) . '</a>';
         }
+        $more = $notice['more'] ?? 0;
+        if ($more > 0 && current_user_can(\TuurioId\WordPress\AdminPages::capability(\TuurioId\WordPress\AdminPages::START))) {
+            echo ' <a class="tuurio-id-notice-more" href="' . esc_url(\TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::START)) . '">' . esc_html(StartTexts::notice_more($more)) . '</a>';
+        } elseif ($more > 0) {
+            echo ' <span class="tuurio-id-notice-more">' . esc_html(StartTexts::notice_more($more)) . '</span>';
+        }
         echo '</p>';
         if ('' !== $notice['state']) {
             Html::form('dismiss_notice', null, array(self::NOTICE_FIELD => $notice['key'], self::STATE_FIELD => $notice['state']));
             echo '<p>';
-            Html::submit(AdminTexts::dismiss());
+            Html::submit(StartTexts::dismiss());
             echo '</p></form>';
         }
         echo '</div>';
-    }
-    /**
-     * Writes several notices in one box: a heading with their number, then one line per notice with
-     * the word of its kind, its sentence and its way out, errors first.
-     *
-     * The heading is the summary of a disclosure: a click or the keyboard folds the lines away, so
-     * that an administrator who knows them can work on the page; the heading with the number stays.
-     * The browser keeps the folding for the session only, and a change of the lines opens the box
-     * again. Nothing is dismissed: the notices stay until their cause is resolved (ANF-WP-417).
-     *
-     * The box takes the kind of its most urgent notice, so WordPress and the plugin's stylesheet show
-     * it in that colour; the word in each line says the kind, so it is never only a colour
-     * (ANF-KERN-612). Each line keeps cause and remedy (ANF-WP-417).
-     *
-     * @param list<array{key: string, type: string, text: string, link: string, label: string, state: string}> $notices The notices, at least two.
-     */
-    private static function write_gathered(array $notices): void
-    {
-        usort($notices, static fn(array $a, array $b): int => (self::ORDER[$a['type']] ?? 2) <=> (self::ORDER[$b['type']] ?? 2));
-        // The heading folds the lines away and back; the box stays, with its number, and opens
-        // again when its lines change (assets/admin.js). Without the script it stays open.
-        echo '<div class="notice notice-' . esc_attr($notices[0]['type']) . ' tuurio-id-notice tuurio-id-attention"><details open data-tuurio-id-attention><summary><h2><img class="tuurio-id-mark" src="' . esc_url(\TuurioId\WordPress\AdminPages::mark_url()) . '" width="16" height="16" alt="" style="vertical-align:text-bottom;margin-right:4px"> ' . esc_html(AdminTexts::attention('heading', count($notices))) . '</h2></summary><ul>';
-        foreach ($notices as $notice) {
-            echo '<li class="tuurio-id-attention-' . esc_attr($notice['type']) . '"><strong>' . esc_html(AdminTexts::attention($notice['type'])) . '</strong> ' . esc_html($notice['text']);
-            if ('' !== $notice['link']) {
-                echo ' <a href="' . esc_url($notice['link']) . '">' . esc_html($notice['label']) . '</a>';
-            }
-            echo '</li>';
-        }
-        echo '</ul></details></div>';
     }
     /**
      * Returns the dismissals of an account.

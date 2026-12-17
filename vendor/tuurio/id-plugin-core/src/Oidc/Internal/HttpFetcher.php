@@ -74,6 +74,7 @@ final class HttpFetcher
      */
     public function postForm(
         string $url,
+        #[\SensitiveParameter]
         array $fields,
         #[\SensitiveParameter]
         string $authorization
@@ -86,13 +87,19 @@ final class HttpFetcher
     /**
      * Sends the request and reads the answer.
      *
+     * The request may carry the client secret in its `Authorization` header; it is a sensitive
+     * parameter, so that no trace of an exception thrown here holds it (ANF-KERN-431, ANF-KERN-501).
+     *
      * @param RequestInterface $request The request.
      *
      * @return FetchResult The answer.
      *
      * @throws OidcFailure If Tuurio is unreachable, the answer is a redirect or the body too large.
      */
-    private function send(RequestInterface $request): \TuurioId\Core\Oidc\Internal\FetchResult
+    private function send(
+        #[\SensitiveParameter]
+        RequestInterface $request
+    ): \TuurioId\Core\Oidc\Internal\FetchResult
     {
         try {
             $response = $this->http->client->sendRequest($request);

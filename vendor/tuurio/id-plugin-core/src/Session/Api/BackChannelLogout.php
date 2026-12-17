@@ -18,6 +18,7 @@ namespace TuurioId\Core\Session\Api;
 use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioIdVendor\Psr\Log\LoggerInterface;
+use TuurioId\Core\AccountLink\Api\FormRegistrations;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Oidc\Api\LogoutTokens;
@@ -132,10 +133,15 @@ final class BackChannelLogout
                     return $this->responses->status(200);
                 }
                 $this->markers->record($logout);
-                $ended = $this->endSessions($logout);
-                // The running operations of the account become void too (ANF-KERN-136). A failure
-                // here answers 400, so that Tuurio delivers the logout again.
-                $voided = $logout->tuurioAccount === null || $this->signedOut === null ? 0 : ($this->signedOut)($logout->tuurioAccount);
+                try {
+                    $ended = $this->endSessions($logout);
+                    // The running operations of the account become void too (ANF-KERN-136).
+                    $voided = $logout->tuurioAccount === null || $this->signedOut === null ? 0 : ($this->signedOut)($logout->tuurioAccount);
+                } finally {
+                    // Neither a failed session cleanup nor a failed form mark may prevent the other.
+                    // Either failure keeps delivery open for a retry.
+                    $this->markers->recordForm($logout, FormRegistrations::SECONDS);
+                }
                 $this->logoutTokens->markProcessed($logout);
             } finally {
                 $this->release($logout);

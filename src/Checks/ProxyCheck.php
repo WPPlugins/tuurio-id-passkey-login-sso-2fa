@@ -21,7 +21,7 @@ use TuurioId\Core\Diagnostics\Api\HostDiagnosisCheck;
 use TuurioId\Core\Settings\Api\CoreSettings;
 /**
  * Looks at the current request: forwarding headers while the sender is not an entered upstream
- * server give a hint.
+ * server give a hint, which is an urgent point of the start page.
  *
  * The result names only which headers came, never an IP address: the address of the sender may be
  * that of the person in front of the browser.
@@ -75,6 +75,8 @@ final class ProxyCheck implements HostDiagnosisCheck
         $sender = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '';
         $details = array('forwarding_headers' => implode(',', $sent), 'proxies_entered' => count($trusted));
         if (array() !== $sent && !in_array($sender, $trusted, \true)) {
+            // A hint that can wait: the sign-in runs, and the plugin ignores the forwarding details and
+            // counts by the address of the connection (ANF-KERN-638 (a)).
             return new HostCheckOutcome(DiagnosisStatus::Hint, 'proxy_not_entered', array(implode(', ', $sent)), $details);
         }
         return new HostCheckOutcome(DiagnosisStatus::Ok, 'proxy_ok', array(), $details);

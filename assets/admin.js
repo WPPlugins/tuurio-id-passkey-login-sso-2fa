@@ -17,6 +17,71 @@
 		window.jQuery( '[data-tuurio-id-color]' ).wpColorPicker();
 	}
 
+	// The preview of the end of every e-mail follows the fields of the sender details and of the
+	// address of the imprint as they are typed into (ANF-KERN-742 (d)); the text is cut as the e-mails
+	// cut it: at most ten lines, empty lines at the edges dropped.
+	document.querySelectorAll( '[data-tuurio-id-sender-preview]' ).forEach( function ( preview ) {
+		var field = document.getElementById( preview.getAttribute( 'data-tuurio-id-sender-preview' ) );
+		if ( ! field ) {
+			return;
+		}
+		var fallback = preview.getAttribute( 'data-tuurio-id-sender-default' ) || '';
+		var sync = function () {
+			var lines = field.value.replace( /\r\n?/g, '\n' ).slice( 0, 1000 ).split( '\n' ).slice( 0, 10 );
+			var text = lines.join( '\n' ).trim();
+			preview.textContent = text === '' ? fallback : text;
+		};
+		field.addEventListener( 'input', sync );
+	} );
+	document.querySelectorAll( '[data-tuurio-id-imprint-preview]' ).forEach( function ( preview ) {
+		var field = document.getElementById( preview.getAttribute( 'data-tuurio-id-imprint-preview' ) );
+		if ( ! field ) {
+			return;
+		}
+		field.addEventListener( 'input', function () {
+			preview.hidden = field.value.trim().indexOf( 'https://' ) !== 0;
+		} );
+	} );
+
+	// The field of the imprint: an entry without a scheme gets "https://" in front, as the core reads
+	// it, and an address that is not a page of this website is named below the field as soon as the
+	// field is left (ANF-KERN-616 (3), ANF-KERN-742 (e)). The sentence is the core's, written hidden by
+	// the page; the core checks again when the form is saved.
+	var imprintFits = function ( value, base ) {
+		try {
+			var entered = new URL( value );
+			var own = new URL( base );
+			return entered.protocol === 'https:' && entered.host === own.host && entered.pathname.indexOf( own.pathname ) === 0;
+		} catch ( unreadable ) {
+			return false;
+		}
+	};
+	document.querySelectorAll( '[data-tuurio-id-imprint]' ).forEach( function ( field ) {
+		var base = field.getAttribute( 'data-tuurio-id-imprint' ) || '';
+		var error = document.getElementById( field.id + '-error' );
+		field.addEventListener( 'change', function () {
+			var value = field.value.trim();
+			// A colon followed only by digits up to the path, the query or the end is the port of a host,
+			// not a scheme, as CoreSettings::imprintAddress() reads it.
+			if ( value !== '' && ! /^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9]+(?:[\/?#]|$))/.test( value ) ) {
+				value = 'https://' + value.replace( /^\/+/, '' );
+			}
+			if ( value !== field.value ) {
+				field.value = value;
+				field.dispatchEvent( new Event( 'input' ) );
+			}
+			var fits = value === '' || imprintFits( value, base );
+			if ( error ) {
+				error.hidden = fits;
+			}
+			if ( fits ) {
+				field.removeAttribute( 'aria-invalid' );
+			} else {
+				field.setAttribute( 'aria-invalid', 'true' );
+			}
+		} );
+	} );
+
 	// The media library's dialog for the logo: choose an image or upload one; the image taken joins the
 	// choice of the field and is chosen there. Labels come from the page.
 	document.querySelectorAll( '[data-tuurio-id-media]' ).forEach( function ( button ) {
@@ -535,28 +600,27 @@
 		} );
 	} );
 
-	// The box "Needs your attention" folds away for the session of the browser, as long as its
-	// lines stay the same; new or changed lines open it again. Nothing is dismissed (ANF-WP-417).
-	document.querySelectorAll( 'details[data-tuurio-id-attention]' ).forEach( function ( box ) {
-		var key = 'tuurio-id-attention-folded';
-		var lines = box.querySelector( 'ul' );
-		var content = lines ? lines.textContent : '';
-		try {
-			if ( window.sessionStorage.getItem( key ) === content ) {
-				box.open = false;
-			}
-		} catch ( e ) {
-			// Without the storage of the browser the box stays open.
+	/*
+	 * The settings as a file (UC-07): one button chooses the file and imports it at once. The field and
+	 * its own button stay for a browser without the script.
+	 */
+	document.querySelectorAll( '[data-tuurio-id-pick]' ).forEach( function ( field ) {
+		var form = field.form;
+		var button = form ? form.querySelector( '[data-tuurio-id-pick-button]' ) : null;
+		var plain = field.closest( '.tuurio-id-file-plain' );
+		if ( ! form || ! button || ! plain ) {
+			return;
 		}
-		box.addEventListener( 'toggle', function () {
-			try {
-				if ( box.open ) {
-					window.sessionStorage.removeItem( key );
-				} else {
-					window.sessionStorage.setItem( key, content );
-				}
-			} catch ( e ) {
-				// Without the storage of the browser the folding lasts for this page only.
+		// The field and its button leave the page and the order of the keyboard; the visible button is
+		// a real button that opens the choice of a file (ANF-KERN-612).
+		plain.hidden = true;
+		button.hidden = false;
+		button.addEventListener( 'click', function () {
+			field.click();
+		} );
+		field.addEventListener( 'change', function () {
+			if ( field.files && field.files.length > 0 ) {
+				form.submit();
 			}
 		} );
 	} );

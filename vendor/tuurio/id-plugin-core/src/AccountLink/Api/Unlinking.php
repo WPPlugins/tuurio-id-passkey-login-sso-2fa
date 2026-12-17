@@ -21,6 +21,7 @@ namespace TuurioId\Core\AccountLink\Api;
 use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\AccountLink\Internal\AccountKeys;
+use TuurioId\Core\AccountLink\Internal\AreaScope;
 use TuurioId\Core\AccountLink\Internal\AuditTrail;
 use TuurioId\Core\AccountLink\Internal\UnlinkEffects;
 use TuurioId\Core\AccountLink\Internal\LinkWriter;
@@ -34,6 +35,7 @@ use TuurioId\Core\Binding\Api\SiteAreas;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Protection\Api\CoreResponses;
 use TuurioId\Core\Protection\Api\CriticalOperation;
+use TuurioId\Core\Protection\Api\CriticalOperationRegistry;
 use TuurioId\Core\Protection\Api\CriticalOperations;
 use TuurioId\Core\Protection\Api\FormToken;
 use TuurioId\Core\Protection\Api\FormTokens;
@@ -314,7 +316,9 @@ final class Unlinking
      *
      * The one definition of ANF-KERN-123: another usable linked account with backend
      * access, or an unlinked usable account with backend access whose address is checked while the own
-     * password sign-in is switched on. The emergency access does not count.
+     * password sign-in is switched on. In an installation of several areas that account must administer
+     * the whole installation (ANF-KERN-140, supplement of 14.12.2026). The emergency access does not
+     * count.
      *
      * @param AccountRef $without The account whose link would go.
      *
@@ -324,8 +328,13 @@ final class Unlinking
      */
     public function leavesAccessPath(AccountRef $without): bool
     {
+        // In an installation of several areas only an administrator of the whole installation reaches
+        // what the installation needs; administrators and editors of one area do not count
+        // (ANF-KERN-140, supplement of 14.12.2026). With one area every account with backend access
+        // counts, as before.
+        $installationOnly = $this->scope()->severalAreas();
         foreach ($this->links->usableLinkedBackendAccounts() as $account) {
-            if (!$account->equals($without)) {
+            if (!$account->equals($without) && (!$installationOnly || $this->accounts->status($account)->administersInstallation())) {
                 return \true;
             }
         }
@@ -333,15 +342,30 @@ final class Unlinking
             return \false;
         }
         foreach ($this->accounts->accountsWithBackendAccess() as $account) {
-            if ($account->equals($without) || $this->store->findByAccount($account) !== null || $this->states->isUnverified($account)) {
+            // The same definition as the sign-in with a password: "address unchecked" and "link pending"
+            // both refuse it (SignInPaths::mayUsePassword(), ANF-KERN-402, ANF-KERN-145).
+            if ($account->equals($without) || $this->store->findByAccount($account) !== null || $this->states->isUnverified($account) || $this->states->isLinkPending($account)) {
                 continue;
             }
             $status = $this->accounts->status($account);
-            if ($status->isUsable() && $status->backendAccess) {
+            if ($status->isUsable() && $status->backendAccess && (!$installationOnly || $status->administersInstallation())) {
                 return \true;
             }
         }
         return \false;
+    }
+    /**
+     * Tells whether only administrators of the whole installation count as a way into the backend.
+     *
+     * @return bool True in an installation of several areas (ANF-KERN-140, supplement of 14.12.2026):
+     *              there losing the administration of the installation is losing the way in, even where
+     *              the account keeps the backend of one area (ANF-KERN-123).
+     *
+     * @phpstan-impure
+     */
+    public function installationAdministratorsOnly(): bool
+    {
+        return $this->scope()->severalAreas();
     }
     /**
      * Tells whether an account may remove the link of another.
@@ -349,62 +373,50 @@ final class Unlinking
      * @param AccountRef $actor   The acting account.
      * @param AccountRef $account The account concerned.
      *
-     * @return bool True for a usable account with backend access that administers the installation or
-     *              an area the account is a member of (ANF-KERN-140 (1)).
+     * @return bool True for a usable account with backend access that administers the installation, or
+     *              that administers the one area the account is a member of; an account of several
+     *              areas is decided about only by administrators of the whole installation
+     *              (ANF-KERN-140 (1), supplement of 14.12.2026; {@see AreaScope}).
+     *
+     * @phpstan-impure
      */
     private function isResponsible(AccountRef $actor, AccountRef $account): bool
     {
-        $status = $this->accounts->status($actor);
-        if (!$status->isUsable() || !$status->backendAccess) {
-            return \false;
-        }
-        if ($status->installationAdmin) {
-            return \true;
-        }
-        foreach ($this->areas->areas() as $area) {
-            if (!$this->membership->isMember($account, $area->area)) {
-                continue;
-            }
-            foreach ($this->membership->administrators($area->area) as $administrator) {
-                if ($administrator->equals($actor)) {
-                    return \true;
-                }
-            }
-        }
-        return \false;
+        return $this->scope()->decides($actor, $this->accounts->status($actor), $account);
     }
     /**
      * Returns the area through which an administrator is responsible for an account.
      *
      * The critical operation carries this area, so that only administrators of the whole installation
-     * and of that area are asked for the four-eyes approval (ANF-KERN-140, ANF-KERN-423). An
-     * administrator of the whole installation gets the first area the account belongs to.
+     * and of that area are asked for the four-eyes approval (ANF-KERN-140, ANF-KERN-423). An account
+     * of several areas, or of none, gets no area: the operation is then one of the whole installation,
+     * which only its administrators ask for and approve
+     * ({@see CriticalOperationRegistry::forInstallationAdministrators()}).
      *
      * @param AccountRef $actor   The administrator.
      * @param AccountRef $account The account.
      *
-     * @return string|null The area, or null if the account belongs to no area; then the execution
-     *                     still checks the approver ({@see self::executeOperation()}).
+     * @return string|null The area, or null for a matter of the whole installation; the execution
+     *                     still checks requester and approver ({@see self::executeOperation()}).
      *
      * @phpstan-impure
      */
     private function areaOfResponsibility(AccountRef $actor, AccountRef $account): ?string
     {
-        $installation = $this->accounts->status($actor)->installationAdmin;
-        foreach ($this->areas->areas() as $area) {
-            if (!$this->membership->isMember($account, $area->area)) {
-                continue;
-            }
-            if ($installation) {
-                return $area->area;
-            }
-            foreach ($this->membership->administrators($area->area) as $administrator) {
-                if ($administrator->equals($actor)) {
-                    return $area->area;
-                }
-            }
+        $areas = $this->scope()->areasOf($account);
+        if (count($areas) !== 1) {
+            return null;
         }
-        return null;
+        return $this->accounts->status($actor)->installationAdmin || $this->scope()->administers($actor, $areas[0]) ? $areas[0] : null;
+    }
+    /**
+     * Returns the rule of the areas, read fresh from the host.
+     *
+     * @return AreaScope The rule.
+     */
+    private function scope(): AreaScope
+    {
+        return new AreaScope($this->areas, $this->membership);
     }
     /**
      * Reads the account named by a form.

@@ -47,6 +47,13 @@ final class CertificateCheck implements \TuurioId\Core\Diagnostics\Api\Diagnosis
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         $now = $this->clock->now();
@@ -68,7 +75,8 @@ final class CertificateCheck implements \TuurioId\Core\Diagnostics\Api\Diagnosis
         $days = intdiv($report->expiresAt - $now, 86400);
         $details = ['outcome' => $report->status->value, 'days_left' => $days, 'expires_at' => gmdate('Y-m-d\TH:i:s\Z', $report->expiresAt)];
         if ($days < self::EXPIRY_HINT_DAYS) {
-            return [new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint, UserMessage::DiagnosisCertificateExpiring, $details, $now, $source, [(string) $days])];
+            // Urgent: once the certificate has run out, every sign-in fails (ANF-KERN-638 (a)).
+            return [new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint, UserMessage::DiagnosisCertificateExpiring, $details, $now, $source, [(string) $days], urgentHint: \true)];
         }
         return [new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Ok, UserMessage::DiagnosisCertificateOk, $details, $now, $source, [(string) $days])];
     }

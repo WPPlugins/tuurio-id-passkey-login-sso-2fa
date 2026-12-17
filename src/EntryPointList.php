@@ -54,13 +54,16 @@ final class EntryPointList implements EntryPoints
      */
     public function entryPoints(): array
     {
-        $points = array(new EntryPointInfo(self::WORDPRESS, __('WordPress sign-in', 'tuurio-id-passkey-login-sso-2fa'), \TuurioId\WordPress\Plugin::ACCOUNT_POOL));
+        // The first request takes over settings at plugins_loaded. Keep all entry points and their
+        // account rules available then, but only translate their descriptions from init onwards.
+        $describe = did_action('init') > 0;
+        $points = array(new EntryPointInfo(self::WORDPRESS, $describe ? __('WordPress login', 'tuurio-id-passkey-login-sso-2fa') : self::WORDPRESS, \TuurioId\WordPress\Plugin::ACCOUNT_POOL));
         $taken_over = \TuurioId\WordPress\OtherPlugins\Additions::registration_entry_point();
         if (null !== $taken_over) {
             $points[] = $taken_over;
         } elseif (!is_multisite() && get_option('users_can_register')) {
             // WordPress creates the account with its role and the fields of other plugins (ANF-WP-511).
-            $points[] = new EntryPointInfo(self::WORDPRESS_REGISTRATION, __('WordPress registration', 'tuurio-id-passkey-login-sso-2fa'), \TuurioId\WordPress\Plugin::ACCOUNT_POOL, null, null, \true, \TuurioId\WordPress\Registrations\WordPressRegistration::facts());
+            $points[] = new EntryPointInfo(self::WORDPRESS_REGISTRATION, $describe ? __('WordPress registration', 'tuurio-id-passkey-login-sso-2fa') : self::WORDPRESS_REGISTRATION, \TuurioId\WordPress\Plugin::ACCOUNT_POOL, null, null, \true, $describe ? \TuurioId\WordPress\Registrations\WordPressRegistration::facts() : array());
         }
         return array(...$points, ...\TuurioId\WordPress\OtherPlugins\Additions::entry_points());
     }
@@ -83,6 +86,42 @@ final class EntryPointList implements EntryPoints
             }
         }
         return null;
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * The sign-in page of WordPress and its registration form (ANF-WP-511): both follow the settings of the
+     * site in the tab "New accounts" and have no setting of their own (ANF-KERN-607). The registration
+     * form is named also while the registration is off or another plugin takes it over, so that a value
+     * an earlier version stored for it is taken over on the update.
+     */
+    public function systemEntryPoints(): array
+    {
+        return array(self::WORDPRESS, self::WORDPRESS_REGISTRATION);
+    }
+    /**
+     * Returns the entry points of another plugin that the list reports now, for the tab of the plugin
+     * on the page "Other plugins" (ANF-WP-211, ANF-WP-516 (a)): the entry point of the family the
+     * plugin belongs to ({@see OtherPlugins\Families::ENTRY_POINTS}).
+     *
+     * @param string $id The identifier of the plugin, as the page "Other plugins" names it.
+     *
+     * @return list<string> The identifiers; empty for a plugin without an entry point of its own.
+     */
+    public static function of_plugin(string $id): array
+    {
+        $family = \TuurioId\WordPress\OtherPlugins\Families::family_of($id);
+        $entry = null === $family ? null : \TuurioId\WordPress\OtherPlugins\Families::ENTRY_POINTS[$family] ?? null;
+        return null !== $entry && in_array($entry, self::reported(), \true) ? array($entry) : array();
+    }
+    /**
+     * Returns the identifiers of the entry points the list reports now.
+     *
+     * @return list<string> The identifiers, in the order of the list.
+     */
+    private static function reported(): array
+    {
+        return array_map(static fn(EntryPointInfo $point): string => $point->id, (new self())->entryPoints());
     }
     /**
      * Returns the hidden field with which a form names its entry point.

@@ -68,17 +68,45 @@ final class DiscoveryLoader
         $key = self::key($issuer);
         $cached = $this->store->get($key);
         if ($cached !== null) {
-            try {
-                $entry = StrictJson::decodeObject($cached);
-                if (StrictJson::requiredInt($entry, 'f') === self::FORMAT && $issuer->equals(StrictJson::requiredString($entry, 'issuer')) && StrictJson::requiredInt($entry, 'fetchedAt') + self::CACHE_SECONDS > $this->clock->now()) {
-                    return self::parse($issuer, StrictJson::optionalObject($entry, 'document') ?? []);
-                }
-            } catch (InvalidInput|OidcFailure) {
-                // An unreadable or outdated entry is replaced below.
+            $metadata = $this->decodeEntry($issuer, $cached);
+            if ($metadata !== null) {
+                return $metadata;
             }
             $this->store->delete($key);
         }
         return $this->fetch($issuer, $key);
+    }
+    /**
+     * Reads the checked local discovery without fetching or replacing it (UC-26, ANF-KERN-504).
+     *
+     * @param Issuer $issuer The configured tenant domain.
+     *
+     * @return ProviderMetadata|null The valid entry, if any.
+     */
+    public function cached(Issuer $issuer): ?ProviderMetadata
+    {
+        $cached = $this->store->get(self::key($issuer));
+        return $cached === null ? null : $this->decodeEntry($issuer, $cached);
+    }
+    /**
+     * Applies the same issuer, age and document checks for both readers.
+     *
+     * @param Issuer $issuer The configured tenant domain.
+     * @param string $cached The stored entry.
+     *
+     * @return ProviderMetadata|null The checked data, or null for a cache miss.
+     */
+    private function decodeEntry(Issuer $issuer, string $cached): ?ProviderMetadata
+    {
+        try {
+            $entry = StrictJson::decodeObject($cached);
+            if (StrictJson::requiredInt($entry, 'f') === self::FORMAT && $issuer->equals(StrictJson::requiredString($entry, 'issuer')) && StrictJson::requiredInt($entry, 'fetchedAt') + self::CACHE_SECONDS > $this->clock->now()) {
+                return self::parse($issuer, StrictJson::optionalObject($entry, 'document') ?? []);
+            }
+        } catch (InvalidInput|OidcFailure) {
+            return null;
+        }
+        return null;
     }
     /**
      * Loads the document from Tuurio without looking into the cache, and replaces the cache with it.

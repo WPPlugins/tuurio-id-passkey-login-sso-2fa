@@ -21,11 +21,13 @@ use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkRecord;
 use TuurioId\Core\Binding\Api\LinkStore;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Session\Api\AccountSessionEnd;
 use TuurioId\Core\Shared\Api\AccountRef;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -165,7 +167,7 @@ final class UnlinkEffects
         $this->audit->record('tuurio-id.link.removed', $actor, $account, $tuurioAccount, $details);
         try {
             $home = $this->site->currentSite()->homeUrl;
-            $sent = $this->mailer->sendToAccount($account, UserMessage::UnlinkNoticeSubject, UserMessage::UnlinkNoticeBody, [MessageValues::host($home), $home, $tuurioAccount->issuer->value]);
+            $sent = NamedMail::toAccount($this->mailer, $account, UserMessage::UnlinkNoticeSubject, UserMessage::UnlinkNoticeBody, MailValues::website($home)->with(MessagePlaceholder::TenantDomain, $tuurioAccount->issuer->value));
         } catch (\Throwable) {
             $sent = \false;
         }

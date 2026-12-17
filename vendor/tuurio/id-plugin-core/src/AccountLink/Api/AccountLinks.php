@@ -37,6 +37,11 @@ use TuurioId\Core\Shared\Api\TuurioAccountId;
 final class AccountLinks
 {
     /**
+     * Name, in the log, of the way of linking in which an administrator links the own account
+     * (ANF-KERN-103, ANF-KERN-119).
+     */
+    public const WAY_OWN_ADMIN_ACCOUNT = 'own_admin_account';
+    /**
      * Creates the lookup.
      *
      * @param LinkStore        $store    The binding's link store.

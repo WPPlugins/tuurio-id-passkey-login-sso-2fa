@@ -24,9 +24,9 @@ use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * One form per scope: the installation, or one area.
  *
- * The binding shows, per entry of {@see self::$settings}, the label, the sentence on the effect and a
- * field named {@see SettingsEditor::fieldName()} filled with {@see self::$values}: a tick box for a
- * setting of the form {@see SettingDefinition::BOOL} (sent as {@see SettingsEditor::ON} when ticked), a
+ * The binding shows, per entry of {@see self::$settings}, the label, the sentence on the effect (which
+ * the module Admin names, as it puts the settings in the order of the page) and a field named
+ * {@see SettingsEditor::fieldName()} filled with {@see self::$values}: a tick box for a setting of the form {@see SettingDefinition::BOOL} (sent as {@see SettingsEditor::ON} when ticked), a
  * number field for seconds and limits, a text field for the contact and the IP addresses (separated by
  * commas or spaces). For the default role it shows one choice per pool of {@see self::$pools}, named
  * {@see SettingsEditor::roleField()} with the pool's place, offering the roles of

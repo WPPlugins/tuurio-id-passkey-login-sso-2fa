@@ -105,19 +105,31 @@ final class WooCommerceRegistration
     public static function facts(): array
     {
         return array(
-            'R1: ' . __('On/off: WooCommerce options woocommerce_enable_myaccount_registration, woocommerce_enable_signup_and_login_from_checkout, woocommerce_enable_delayed_account_creation (includes/class-wc-checkout.php:238).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R2: ' . __('Role: customer (includes/wc-user-functions.php:147); Dokan lets the person choose customer or vendor (includes/Registration.php:145-285).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R3: ' . __('Additional markers on the account: WooCommerce: none; Dokan stores the shop data in the user meta (includes/Registration.php).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R4: ' . __('Required fields: address, user name unless generated; Dokan: names, phone number, shop name and address of the shop (templates/account/vendor-registration.php:18-68).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R5: ' . __('Consents: privacy text and terms of WooCommerce at the checkout; Dokan: terms of the vendor (templates/account/vendor-registration.php:100-110).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R6: ' . __('Check and approval: WooCommerce: none; Dokan: new vendors sell at once, or only after approval if Dokan is set that way (option new_seller_enable_selling, default "automatically"; includes/functions.php:1495-1516).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R7: ' . __('Messages: customer_new_account of WooCommerce, not sent when the person registers through Tuurio (includes/emails/class-wc-email.php:869).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R8: ' . __('Afterwards: redirect woocommerce_registration_redirect (includes/class-wc-form-handler.php:1398); Dokan: setup wizard of the vendor (includes/Vendor/SetupWizard.php:26).', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Three WooCommerce settings turn registration on or off: on the “My account” page, at checkout and after checkout.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WooCommerce assigns the “Customer” role. Dokan also offers the “Vendor” role.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WooCommerce marks the account only by its role. Dokan saves the store details with the account.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WooCommerce requires an email address. A username is also required unless WooCommerce generates one automatically.', 'tuurio-id-passkey-login-sso-2fa') . ' ' . __('Dokan also requires the vendor’s first and last names, phone number, store name and store address.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('At checkout, WooCommerce asks for the privacy notice and terms. Dokan adds terms for vendors.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WooCommerce has no check or approval. New Dokan vendors can sell immediately, or only after approval if Dokan is set that way.', 'tuurio-id-passkey-login-sso-2fa') . ' ' . __('A Dokan setting controls this. By default, it is set to “automatically”.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WooCommerce doesn’t send its new account email when you register through this login service.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WooCommerce then redirects you to the page selected in its settings.', 'tuurio-id-passkey-login-sso-2fa') . ' ' . __('Dokan then opens its setup wizard for vendors.', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: %s: The address of the other plugin's settings. */
             sprintf(__('Settings of the plugin: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('admin.php?page=wc-settings&tab=account')),
             /* translators: %s: The address of Dokan's settings. */
-            sprintf(__('Settings of Dokan: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('admin.php?page=dokan#/settings')),
+            sprintf(__('Dokan settings: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('admin.php?page=dokan#/settings')),
         );
+    }
+    /**
+     * Returns where the properties of the family's registration stand in the code: file and line, or the name of the
+     * option, hook or function, as checked against the version named in the list of plugins
+     * (ANF-WP-511 (5)). The settings show them folded under their own heading, apart from the sentences
+     * of {@see self::facts()}, so that a sentence names no file (rule 8 of the language rules).
+     *
+     * @return list<string> The references, not translated, not escaped.
+     */
+    public static function sources(): array
+    {
+        return array('WooCommerce includes/class-wc-checkout.php:238', 'WooCommerce includes/wc-user-functions.php:147', 'Dokan includes/Registration.php:145-285', 'Dokan templates/account/vendor-registration.php:18-68', 'Dokan templates/account/vendor-registration.php:100-110', 'Dokan includes/functions.php:1495-1516 (new_seller_enable_selling)', 'WooCommerce includes/emails/class-wc-email.php:869 (customer_new_account)', 'WooCommerce includes/class-wc-form-handler.php:1398 (woocommerce_registration_redirect)', 'Dokan includes/Vendor/SetupWizard.php:26');
     }
     /**
      * Registers the hooks.
@@ -272,13 +284,13 @@ final class WooCommerceRegistration
         $core = CoreServices::instance();
         if (FormRegistrationLink::LINKED === $outcome) {
             /* translators: %s: The name of the sign-in service, for example Tuurio. */
-            return esc_html(sprintf(__('Your account was created and connected with %s.', 'tuurio-id-passkey-login-sso-2fa'), FormMarkup::service($core)));
+            return esc_html(sprintf(__('Your account was created and linked to “%s”.', 'tuurio-id-passkey-login-sso-2fa'), FormMarkup::service($core)));
         }
         if (FormRegistrationLink::PENDING === $outcome) {
             return esc_html(Markup::text(UserMessage::AccessUnderReview, Router::service_name($core)));
         }
-        /* translators: %s: The label of the sign-in button, for example "Sign in with Tuurio". */
-        return esc_html(sprintf(__('Your account was created. Please sign in with "%s".', 'tuurio-id-passkey-login-sso-2fa'), LoginPage::sign_in_label($core)));
+        /* translators: %s: The name of the sign-in service, for example Tuurio. */
+        return esc_html(sprintf(__('Your account was created. Log in with “%s”.', 'tuurio-id-passkey-login-sso-2fa'), FormMarkup::service($core)));
     }
     /**
      * Fills in the address of the kept sign-in at the classic checkout; hooked into

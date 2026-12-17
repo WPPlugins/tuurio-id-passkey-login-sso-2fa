@@ -91,9 +91,16 @@ final class EntryVersionsCheck implements HostDiagnosisCheck
         }
         $version = \TuurioId\WordPress\OtherPlugins\Detection::installed_versions()[(string) strtok($file, '/')] ?? '';
         $supported = self::range((string) $entry['oldest'], (string) $entry['approved']);
-        $in_range = version_compare(self::branch($version), self::branch((string) $entry['oldest']), '>=');
+        $approved = (string) $entry['approved'];
+        // Both ends of the range count: a version newer than the approved one is not tested either,
+        // and the sentence names the whole range (ANF-WP-415, ANF-WP-216).
+        $newer = '' !== $approved && version_compare(self::branch($version), self::branch($approved), '>');
+        $in_range = !$newer && version_compare(self::branch($version), self::branch((string) $entry['oldest']), '>=');
         $details = array('product' => $entry['name'], 'version' => $version, 'supported' => (int) $in_range, 'security_updates' => 1);
         $values = array($entry['name'], $version, $supported);
+        if ($newer) {
+            return new HostCheckOutcome(DiagnosisStatus::Hint, 'version_newer', $values, $details);
+        }
         return $in_range ? new HostCheckOutcome(DiagnosisStatus::Ok, 'version_ok', $values, $details) : new HostCheckOutcome(DiagnosisStatus::Hint, 'version_out_of_range', $values, $details);
     }
     /**

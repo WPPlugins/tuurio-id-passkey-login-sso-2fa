@@ -80,17 +80,29 @@ final class WordPressRegistration
     public static function facts(): array
     {
         return array(
-            'R1: ' . __('On/off: option users_can_register; in a network wp-signup.php takes its place (wp-login.php:1096-1111).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R2: ' . __('Role: option default_role (wp-includes/user.php:2659-2663).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R3: ' . __('Additional markers on the account: WordPress: none.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R4: ' . __('Required fields: user name and address; other plugins add fields through register_form (wp-login.php:1177).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R5: ' . __('Consents: WordPress: none; other plugins add them through register_form and check them at registration_errors.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R6: ' . __('Check and approval: WordPress: none; other plugins check at registration_errors (wp-includes/user.php:3624).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R7: ' . __('Messages: e-mail to the person with the link to set a password, not sent when the person registers through Tuurio; e-mail to the administrators (wp-includes/pluggable.php:2367).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R8: ' . __('Afterwards: WordPress\'s page "check your e-mail" (wp-login.php:1128); the plugin replaces it with the page that fits the outcome; a target given by the form (redirect_to) is kept.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('The “Anyone can register” setting turns registration on or off. In a network, the network\'s registration setting applies instead.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('New accounts get the WordPress default role.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WordPress marks the account only by its role.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WordPress requires a username and an email address. Other plugins can add fields to the registration form.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WordPress doesn\'t ask for consent. Other plugins can add consent options to the form and check them.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WordPress doesn\'t review or approve registrations. Other plugins can review them.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('WordPress emails new users a link to set a password unless they registered through this login service. Administrators also get an email.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Instead of the “Check your email” page, the plugin shows the page that matches the result. It remembers the page the user wanted to visit.', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: %s: The address of the other plugin's settings. */
             sprintf(__('Settings of the plugin: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('options-general.php')),
         );
+    }
+    /**
+     * Returns where the properties of the registration of WordPress stand in the code: file and line, or the name of the
+     * option, hook or function, as checked against the version named in the list of plugins
+     * (ANF-WP-511 (5)). The settings show them folded under their own heading, apart from the sentences
+     * of {@see self::facts()}, so that a sentence names no file (rule 8 of the language rules).
+     *
+     * @return list<string> The references, not translated, not escaped.
+     */
+    public static function sources(): array
+    {
+        return array('WordPress wp-login.php:1096-1111 (users_can_register), wp-signup.php', 'WordPress wp-includes/user.php:2659-2663 (default_role)', 'WordPress wp-login.php:1177 (register_form)', 'WordPress wp-includes/user.php:3624 (registration_errors)', 'WordPress wp-includes/pluggable.php:2367', 'WordPress wp-login.php:1128 (redirect_to)');
     }
     /**
      * Registers the hooks.

@@ -128,6 +128,45 @@ final class ClientSecret implements ClientSecretSource, ClientSecretProtection
         if (null === $stored) {
             return '';
         }
+        return $this->decrypt($stored);
+    }
+    /**
+     * {@inheritDoc}
+     *
+     * Reads the protected form the core holds before a takeover: the secret of a new client during its
+     * proof with Tuurio and the probe sign-in (ANF-KERN-749 (d), (e)). The core passes the result only
+     * to Tuurio's token endpoint; nothing is stored, logged or shown. Not for the stored secret, which
+     * {@see self::clientSecret()} reads; a failure ends the change without a takeover, without a fallback
+     * in plain text.
+     *
+     * @param string $held A form {@see self::protect()} returned.
+     *
+     * @return string The secret.
+     *
+     * @throws \RuntimeException If the form is not the plugin's or cannot be decrypted.
+     */
+    public function reveal(
+        #[\SensitiveParameter]
+        string $held
+    ): string
+    {
+        $parts = self::decode($held);
+        if (null === $parts) {
+            throw new \RuntimeException('The held client secret is not in the form of the plugin');
+        }
+        return $this->decrypt($parts);
+    }
+    /**
+     * Decrypts the parts of a protected secret with the key of their source.
+     *
+     * @param array{k: string, n: string, c: string} $stored The parts {@see self::decode()} returned.
+     *
+     * @return string The secret.
+     *
+     * @throws \RuntimeException If the key of the source is missing or changed.
+     */
+    private function decrypt(array $stored): string
+    {
         $material = 'own' === $stored['k'] ? $this->own_material() : $this->wordpress_material();
         $secret = null === $material ? \false : sodium_crypto_aead_xchacha20poly1305_ietf_decrypt($stored['c'], self::ADDITIONAL_DATA, $stored['n'], self::key($material));
         if (!is_string($secret)) {

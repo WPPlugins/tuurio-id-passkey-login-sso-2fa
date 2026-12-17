@@ -30,6 +30,7 @@ use TuurioId\Core\Protection\Api\HardeningChecklist;
 use TuurioId\Core\Protection\Api\HardeningLink;
 use TuurioId\Core\Protection\Api\HardeningPoint;
 use TuurioId\Core\Settings\Api\Connection;
+use TuurioId\Core\Settings\Api\TuurioLinks;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\Accounts;
 use TuurioId\WordPress\CoreServices;
@@ -67,8 +68,10 @@ final class OwnAccountCard
      * @param string           $warning   The warning about application passwords and keys, or an
      *                                    empty string.
      * @param bool             $password_off True if the own password sign-in is off.
+     * @param TuurioLinks      $links     The one place that forms the addresses at Tuurio
+     *                                    (ANF-KERN-748).
      */
-    private function __construct(public readonly OwnAdminLinkPage $page, private readonly array $points, private readonly ?FormToken $hardening, private readonly ?FormToken $relink, private readonly ?Connection $connection, private readonly string $handbook, private readonly ?FormToken $alone, private readonly string $accounts, private readonly string $warning, private readonly bool $password_off)
+    private function __construct(public readonly OwnAdminLinkPage $page, private readonly array $points, private readonly ?FormToken $hardening, private readonly ?FormToken $relink, private readonly ?Connection $connection, private readonly string $handbook, private readonly ?FormToken $alone, private readonly string $accounts, private readonly string $warning, private readonly bool $password_off, private readonly TuurioLinks $links)
     {
     }
     /**
@@ -91,41 +94,17 @@ final class OwnAccountCard
         $tick = $linked ? $core->hardening->form($request) : null;
         // Offered only while no further administrator is connected; the core decides (ANF-KERN-426 (d)).
         $alone = $linked ? $core->further->aloneForm(\TuurioId\WordPress\Admin\Html::same_browser($request, null === $tick ? array() : array($tick->bindingCookie))) : null;
-        return new self($page, $linked ? $core->hardening->points() : array(), $tick, $relink, $core->settings->connection(), $core->parts->system->handbookPage(), $alone, $core->parts->system->linkedAccountsPage(), OwnAdminLinkPage::STATE_OFFER === $page->state || OwnAdminLinkPage::STATE_CONFIRM === $page->state ? self::guard_warning() : '', !$core->settings->passwordLoginForUnlinked());
+        return new self($page, $linked ? $core->hardening->points() : array(), $tick, $relink, $core->settings->connection(), $core->parts->system->handbookPage(), $alone, $core->parts->system->linkedAccountsPage(), OwnAdminLinkPage::STATE_OFFER === $page->state || OwnAdminLinkPage::STATE_CONFIRM === $page->state ? self::guard_warning() : '', !$core->settings->passwordLoginForUnlinked(), new TuurioLinks($core->settings));
     }
     /**
-     * Returns how many tasks of the checklist "Protect your access" are still open, for the end of
-     * the setup (ANF-KERN-426).
+     * Returns the tasks of the checklist "Protect your access", each with its state, for the list of
+     * the last step of the setup (ANF-KERN-426, ANF-KERN-637 (c)).
      *
-     * @return int The open tasks; 0 before the own account is connected.
+     * @return list<HardeningPoint> The tasks in their order; none before the own account is connected.
      */
-    public function open_tasks(): int
+    public function points(): array
     {
-        return count(array_filter($this->points, static fn(HardeningPoint $point): bool => $point->isOpen()));
-    }
-    /**
-     * Returns how many tasks of a part of the checklist "Protect your access" are still open, so that
-     * the end of the setup leads to the page that still has one (ANF-KERN-637 (c)).
-     *
-     * @param string[] $part The values of the points of the part.
-     *
-     * @return int The open tasks of the part; 0 before the own account is connected.
-     *
-     * @phpstan-param list<string> $part
-     */
-    public function open_tasks_in(array $part): int
-    {
-        return count(array_filter($this->points, static fn(HardeningPoint $point): bool => $point->isOpen() && in_array($point->item->value, $part, \true)));
-    }
-    /**
-     * Returns how many tasks the checklist "Protect your access" has, for the progress at the end of
-     * the setup (ANF-KERN-426).
-     *
-     * @return int The tasks; 0 before the own account is connected.
-     */
-    public function tasks(): int
-    {
-        return count($this->points);
+        return array_values($this->points);
     }
     /**
      * Returns the cookies the card's forms need.
@@ -161,7 +140,7 @@ final class OwnAccountCard
             echo '</p></form></div>';
         }
         if (UserMessage::OwnLinkCompleted === $message && $this->password_off) {
-            \TuurioId\WordPress\Admin\Html::notice('info', \TuurioId\WordPress\Admin\AdminTexts::password_now_off($service));
+            \TuurioId\WordPress\Admin\Html::notice('info', \TuurioId\WordPress\Admin\SettingsTexts::password_now_off($service));
         }
         switch ($page->state) {
             case OwnAdminLinkPage::STATE_OFFER:
@@ -174,16 +153,16 @@ final class OwnAccountCard
                     \TuurioId\WordPress\Admin\Html::notice('warning', \TuurioId\WordPress\Admin\Html::say($page->message, $service));
                 }
                 // Before the start: which account to sign in with at the sign-in service (ANF-KERN-421).
-                echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::own_account_which($service)) . '</p>';
+                echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\GuidedSetupTexts::own_account_which($service)) . '</p>';
                 $attempt = null !== $page->attemptStarted && null !== $page->attemptUntil;
                 if ($attempt) {
                     // The attempt shows from its start, with its time and the restart (ANF-WP-115).
                     $open = time() < (int) $page->attemptUntil;
-                    \TuurioId\WordPress\Admin\Html::notice($open ? 'info' : 'warning', $open ? \TuurioId\WordPress\Admin\AdminTexts::own_attempt_open($service, self::moment((int) $page->attemptStarted), self::moment((int) $page->attemptUntil)) : \TuurioId\WordPress\Admin\AdminTexts::own_attempt_expired($service, self::moment((int) $page->attemptUntil)));
+                    \TuurioId\WordPress\Admin\Html::notice($open ? 'info' : 'warning', $open ? \TuurioId\WordPress\Admin\GuidedSetupTexts::own_attempt_open($service, self::moment((int) $page->attemptStarted), self::moment((int) $page->attemptUntil)) : \TuurioId\WordPress\Admin\GuidedSetupTexts::own_attempt_expired($service, self::moment((int) $page->attemptUntil)));
                 }
                 \TuurioId\WordPress\Admin\Html::form('own_link_start', $page->formToken, array(), $query);
                 echo '<p class="tuurio-id-actions">';
-                \TuurioId\WordPress\Admin\Html::submit($attempt ? \TuurioId\WordPress\Admin\AdminTexts::own_attempt_restart() : \TuurioId\WordPress\Admin\Html::say(UserMessage::OwnLinkStartButton, $service), \true);
+                \TuurioId\WordPress\Admin\Html::submit($attempt ? \TuurioId\WordPress\Admin\GuidedSetupTexts::own_attempt_restart() : \TuurioId\WordPress\Admin\Html::say(UserMessage::OwnLinkStartButton, $service), \true);
                 echo '</p></form>';
                 break;
             case OwnAdminLinkPage::STATE_CONFIRM:
@@ -197,7 +176,7 @@ final class OwnAccountCard
                 break;
             case OwnAdminLinkPage::STATE_LINKED:
                 if (array() !== $part) {
-                    $this->checklist($service, $query, $part);
+                    $this->checklist($service, $query);
                 }
                 break;
             default:
@@ -246,50 +225,75 @@ final class OwnAccountCard
     /**
      * Writes the checklist "Protect your access" (ANF-KERN-426, ANF-KERN-427).
      *
-     * The heading and one sentence say what the list is for; a bar shows how far it is. Each task is a
-     * tile that begins with the case it protects against. The sentence on what the plugin cannot
+     * The heading and one sentence say what the list is for; a bar shows how far it is. The tasks stand
+     * in two groups: (a) and (b) at the sign-in service, followed by the line on a second manager of the
+     * tenant, which is no task of the list, then (c) and (d) on the website (criterion (13)). Each task
+     * is a tile that begins with the case it protects against. The sentence on what the plugin cannot
      * check stands once, below the tiles.
-     *
-     * On a part of the setup the page writes its own heading, and the bar counts the tasks of the part.
      *
      * @param string                $service The name of the sign-in service.
      * @param array<string, string> $query   Values of the forms' address.
-     * @param list<string>|null     $part    The values of the points to show, or null for all.
      */
-    private function checklist(string $service, array $query, ?array $part): void
+    private function checklist(string $service, array $query): void
     {
-        $points = null === $part ? array_values($this->points) : array_values(array_filter($this->points, static fn(HardeningPoint $point): bool => in_array($point->item->value, $part, \true)));
+        $points = array_values($this->points);
         $all = count($points);
         $confirmed = count(array_filter($points, static fn(HardeningPoint $point): bool => !$point->isOpen()));
-        $progress = \TuurioId\WordPress\Admin\AdminTexts::checklist_progress($confirmed, $all);
+        $progress = \TuurioId\WordPress\Admin\StartTexts::checklist_progress($confirmed, $all);
         echo '<div class="tuurio-id-protect">';
-        if (null === $part) {
-            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist('heading', $service)) . '</h2>';
-            echo '<p class="tuurio-id-lead">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist('intro', $service)) . '</p>';
-        }
+        echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist('heading', $service)) . '</h2>';
+        echo '<p class="tuurio-id-lead">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist('intro', $service)) . '</p>';
         echo '<p class="tuurio-id-checklist-progress"><progress max="' . esc_attr((string) max(1, $all)) . '" value="' . esc_attr((string) $confirmed) . '" aria-hidden="true"></progress> <strong>' . esc_html($progress) . '</strong></p>';
-        if (null === $part && $all > 0 && $confirmed === $all) {
-            \TuurioId\WordPress\Admin\Html::notice('success', \TuurioId\WordPress\Admin\AdminTexts::checklist('all_done', $service));
+        if ($all > 0 && $confirmed === $all) {
+            \TuurioId\WordPress\Admin\Html::notice('success', \TuurioId\WordPress\Admin\StartTexts::checklist('all_done', $service));
         }
-        echo '<ol class="tuurio-id-hardening">';
         $next = \true;
-        foreach ($points as $point) {
-            $this->task($point, $next && $point->isOpen(), $query, $service, null === $part);
-            $next = $next && !$point->isOpen();
+        foreach (array(\true, \false) as $provider) {
+            echo '<h3 class="tuurio-id-protect-group">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist($provider ? 'group_provider' : 'group_site', $service)) . '</h3>';
+            echo '<ol class="tuurio-id-hardening">';
+            foreach ($points as $point) {
+                if ($point->item->atProvider() !== $provider) {
+                    continue;
+                }
+                $this->task($point, $next && $point->isOpen(), $query, $service);
+                $next = $next && !$point->isOpen();
+            }
+            echo '</ol>';
+            if ($provider) {
+                $this->tenant_manager($service);
+            }
         }
-        echo '</ol>';
-        echo '<p class="description"><span class="dashicons dashicons-info-outline" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist('limit', $service)) . '</p>';
+        echo '<p class="description"><span class="dashicons dashicons-info-outline" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist('limit', $service)) . '</p>';
         echo '</div>';
+    }
+    /**
+     * Writes the line on a second manager of the tenant at the sign-in service.
+     *
+     * It stands in the group of the points at the sign-in service, is no task of the list and counts
+     * for none of (a) to (d); its link leads to the users of the tenant (ANF-KERN-426 (d), criterion
+     * (10); ANF-KERN-748 (d)).
+     *
+     * @param string $service The name of the sign-in service (ANF-KERN-610).
+     */
+    private function tenant_manager(string $service): void
+    {
+        echo '<p class="tuurio-id-tenant-manager"><span class="dashicons dashicons-groups" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::FurtherAdminTenant, $service)) . ' ';
+        $users = $this->address(HardeningLink::Users);
+        if (null !== $users) {
+            self::link($users, \TuurioId\WordPress\Admin\StartTexts::further_admin('tenant_users_link', $service), '', $service);
+        }
+        echo '</p>';
     }
     /**
      * Writes the task "further administrator" (ANF-KERN-426 (d)).
      *
-     * Nobody ticks it. The tile says the state the core read on this call: fulfilled, open, attention
-     * (a connected administrator has not signed in for long) or decided ("I administer alone"). While it
-     * is open, it says in plain words that a second person has to be connected in WordPress, names the
-     * way in three steps, and offers the confirmation for a website one person administers alone. It
-     * always says that administrators can take each other's rights, that the plugin counts accounts,
-     * not people, and that the tenant should have a second manager as well.
+     * Nobody ticks it. The tile says the state the core read on this call in one sentence: fulfilled,
+     * open, attention (a connected administrator has not signed in for long) or decided ("I administer
+     * alone"). The sentence that a further administrator has full rights, also over the first, is always
+     * visible. While the task is open, two ways follow: leave it as it is and confirm that, or connect a
+     * further administrator in numbered steps, the step of the sign-in with the same e-mail address
+     * (criterion (12)). The other statements stand in the details at the task; the page of the
+     * connected accounts shows them visibly (criterion (10)).
      *
      * @param HardeningPoint             $point   The task.
      * @param FurtherAdministratorsState $state   Its state.
@@ -307,10 +311,10 @@ final class OwnAccountCard
             default => 'is-done',
         };
         $word = match ($state) {
-            FurtherAdministratorsState::Open => \TuurioId\WordPress\Admin\AdminTexts::point_open(),
-            FurtherAdministratorsState::Attention => \TuurioId\WordPress\Admin\AdminTexts::further_admin('attention'),
-            FurtherAdministratorsState::Decided => \TuurioId\WordPress\Admin\AdminTexts::further_admin('decided'),
-            default => \TuurioId\WordPress\Admin\AdminTexts::point_done(),
+            FurtherAdministratorsState::Open => \TuurioId\WordPress\Admin\SettingsTexts::point_open(),
+            FurtherAdministratorsState::Attention => \TuurioId\WordPress\Admin\StartTexts::further_admin('attention'),
+            FurtherAdministratorsState::Decided => \TuurioId\WordPress\Admin\StartTexts::further_admin('decided'),
+            default => \TuurioId\WordPress\Admin\SettingsTexts::point_done(),
         };
         $icon = match ($state) {
             FurtherAdministratorsState::Fulfilled => 'dashicons-yes-alt',
@@ -318,35 +322,40 @@ final class OwnAccountCard
             default => 'dashicons-warning',
         };
         echo '<li class="' . esc_attr($class) . '" id="tuurio-id-further-administrator">';
-        echo '<p class="tuurio-id-case">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'case', $service)) . '</p>';
-        echo '<h3><span class="dashicons ' . esc_attr(self::icon($item)) . '" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'title', $service)) . '</h3>';
+        echo '<p class="tuurio-id-case">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'case', $service)) . '</p>';
+        echo '<h4><span class="dashicons ' . esc_attr(self::icon($item)) . '" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'title', $service)) . '</h4>';
         echo '<p class="tuurio-id-state"><span class="dashicons ' . esc_attr($icon) . '" aria-hidden="true"></span> <strong>' . esc_html($word) . ':</strong> ' . esc_html(\TuurioId\WordPress\Admin\Html::say($state->message(), $service)) . '</p>';
+        echo '<p class="tuurio-id-full-rights"><strong>' . esc_html(Texts::text(UserMessage::FurtherAdminFullRights)) . '</strong></p>';
         if ($open) {
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'how', $service)) . '</p>';
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::FurtherAdminWay, $service)) . ' ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin(is_multisite() ? 'way_network' : 'way_site')) . '</p>';
+            echo '<div class="tuurio-id-ways">';
+            if (null !== $this->alone) {
+                echo '<h5>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('way_keep')) . '</h5>';
+                echo '<p>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('alone_lead')) . '</p>';
+                \TuurioId\WordPress\Admin\Html::form('administer_alone', $this->alone, array(), $query);
+                echo '<p><label><input type="checkbox" name="' . esc_attr(FurtherAdministrators::ALONE_FIELD) . '" value="' . esc_attr(FurtherAdministrators::ALONE_YES) . '" required> ' . esc_html(Texts::text(UserMessage::FurtherAdminAlone)) . '</label></p><p>';
+                \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\StartTexts::further_admin('alone_button'));
+                echo '</p></form>';
+            }
+            echo '<h5>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('way_connect')) . '</h5>';
+            echo '<ol class="tuurio-id-steps">';
+            echo '<li>' . esc_html(Texts::text(UserMessage::FurtherAdminStepRights)) . ' ' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin(is_multisite() ? 'way_network' : 'way_site')) . '</li>';
+            echo '<li>' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::FurtherAdminStepSignIn, $service)) . '</li>';
+            echo '<li>' . esc_html(Texts::text(UserMessage::FurtherAdminStepApprove)) . '</li>';
+            echo '</ol>';
+            echo '<p>' . esc_html(Texts::text(UserMessage::FurtherAdminNoRights)) . '</p>';
+            echo '</div>';
         }
-        echo '<p class="description">' . esc_html(Texts::text(UserMessage::FurtherAdminSystemMeans)) . ' ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'tick', $service)) . '</p>';
-        $tenant = $this->address(HardeningLink::TuurioAdministration);
-        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::FurtherAdminTenant, $service)) . ' ';
-        if (null !== $tenant) {
-            self::link($tenant, \TuurioId\WordPress\Admin\AdminTexts::further_admin('tenant_link', $service), '', $service);
-        }
-        echo '</p><div class="tuurio-id-actions">';
-        self::link($this->accounts, \TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'button', $service), $open && $primary ? 'button button-primary' : 'button', $service);
-        echo '</div>';
-        if ($open && null !== $this->alone) {
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('alone_lead')) . '</p>';
-            \TuurioId\WordPress\Admin\Html::form('administer_alone', $this->alone, array(), $query);
-            echo '<p><label><input type="checkbox" name="' . esc_attr(FurtherAdministrators::ALONE_FIELD) . '" value="' . esc_attr(FurtherAdministrators::ALONE_YES) . '" required> ' . esc_html(Texts::text(UserMessage::FurtherAdminAlone)) . '</label></p><p>';
-            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\AdminTexts::further_admin('alone_button'));
-            echo '</p></form>';
-        }
-        echo '</li>';
+        echo '<details class="tuurio-id-further-details"><summary>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('details')) . '</summary>';
+        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'how', $service)) . '</p>';
+        echo '<p>' . esc_html(Texts::text(UserMessage::FurtherAdminSystemMeans)) . ' ' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'tick', $service)) . '</p>';
+        echo '</details><div class="tuurio-id-actions">';
+        self::link($this->accounts, \TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'button', $service), $open && $primary ? 'button button-primary' : 'button', $service);
+        echo '</div></li>';
     }
     /**
-     * Writes one task of the checklist as a tile: the case it protects against, its title, what to do,
-     * the button that leads there and the button that confirms it, or its confirmed state
-     * (ANF-KERN-426).
+     * Writes one task of the checklist as a tile: the case it protects against, its title, what to do
+     * or its confirmed state, the button and the links that lead to its settings, and while it is open
+     * the button that confirms it (ANF-KERN-426, ANF-KERN-748).
      *
      * A confirmation is the administrator's own; the plugin does not check it (ANF-KERN-427). The line
      * above the confirming button says what the confirmation stands for. Only the next open task gets
@@ -356,11 +365,9 @@ final class OwnAccountCard
      * @param bool                  $primary True for the next open task.
      * @param array<string, string> $query   Values of the forms' address.
      * @param string                $service The name of the sign-in service (ANF-KERN-610).
-     * @param bool                  $own     True on the page of the own account, false in a step of the setup.
      */
-    private function task(HardeningPoint $point, bool $primary, array $query, string $service, bool $own): void
+    private function task(HardeningPoint $point, bool $primary, array $query, string $service): void
     {
-        unset($own);
         if (null !== $point->state) {
             $this->further_task($point, $point->state, $primary, $query, $service);
             return;
@@ -368,52 +375,69 @@ final class OwnAccountCard
         $item = $point->item->value;
         $open = $point->isOpen();
         echo '<li class="' . esc_attr($open ? $primary ? 'is-open is-next' : 'is-open' : 'is-done') . '">';
-        echo '<p class="tuurio-id-case">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'case', $service)) . '</p>';
-        echo '<h3><span class="dashicons ' . esc_attr(self::icon($item)) . '" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'title', $service)) . '</h3>';
-        if (!$open) {
-            echo '<p class="tuurio-id-state"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span> <span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::point_done()) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'confirmed', $service)) . '</p></li>';
-            return;
+        echo '<p class="tuurio-id-case">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'case', $service)) . '</p>';
+        echo '<h4><span class="dashicons ' . esc_attr(self::icon($item)) . '" aria-hidden="true"></span> ' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'title', $service)) . '</h4>';
+        if ($open) {
+            echo '<p><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\SettingsTexts::point_open()) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'how', $service)) . '</p>';
+        } else {
+            echo '<p class="tuurio-id-state"><span class="dashicons dashicons-yes-alt" aria-hidden="true"></span> <span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\SettingsTexts::point_done()) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'confirmed', $service)) . '</p>';
         }
-        echo '<p><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::point_open()) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'how', $service)) . '</p>';
+        // The first target is the button; every further one is a link of its own to the place at which
+        // exactly its setting can be changed. A confirmed task keeps them, so that what was set up can be
+        // looked at and changed again (ANF-KERN-748, ANF-KERN-426 criterion (14)).
         $links = $point->item->links();
         $main = null === ($links[0] ?? null) ? null : $this->address($links[0]);
-        $extra = null === ($links[1] ?? null) ? null : $this->address($links[1]);
-        if (null !== $extra) {
-            echo '<p>';
-            self::link($extra, \TuurioId\WordPress\Admin\AdminTexts::checklist('admin_link', $service), '', $service);
-            echo '</p>';
+        $more = array();
+        foreach (array_slice($links, 1) as $link) {
+            $address = $this->address($link);
+            if (null !== $address) {
+                $more[$address] = $link;
+            }
         }
-        $token = $this->hardening;
+        if (array() !== $more) {
+            echo '<ul class="tuurio-id-hardening-links">';
+            foreach ($more as $address => $link) {
+                echo '<li>';
+                self::link($address, \TuurioId\WordPress\Admin\StartTexts::checklist('link_' . $link->value, $service), '', $service, HardeningLink::Handbook === $link);
+                echo '</li>';
+            }
+            echo '</ul>';
+        }
+        $token = $open ? $this->hardening : null;
         if (null !== $token) {
-            echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'tick', $service)) . '</p>';
+            echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'tick', $service)) . '</p>';
         }
         echo '<div class="tuurio-id-actions">';
         if (null !== $main) {
-            self::link($main, \TuurioId\WordPress\Admin\AdminTexts::checklist_task($item, 'button', $service), $primary ? 'button button-primary' : 'button', $service);
+            self::link($main, \TuurioId\WordPress\Admin\StartTexts::checklist_task($item, 'button', $service), $open && $primary ? 'button button-primary' : 'button', $service, HardeningLink::Handbook === $links[0]);
         }
         if (null !== $token) {
             \TuurioId\WordPress\Admin\Html::form('hardening_tick', $token, array(HardeningChecklist::ITEM_FIELD => $item), $query);
-            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\AdminTexts::checklist('save', $service));
+            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\StartTexts::checklist('save', $service));
             echo '</form>';
         }
         echo '</div></li>';
     }
     /**
-     * Writes a link of the checklist; one that leads to Tuurio opens in a new tab and says so.
+     * Writes a link of the checklist; one that leads to Tuurio or to a help page opens in a new tab and
+     * says so, one that continues the task on another page of the plugin stays in the tab
+     * (ANF-KERN-612, links into a new tab).
      *
      * @param string $address The address.
      * @param string $label   The label.
      * @param string $classes The classes of the link, or an empty string.
      * @param string $service The name of the sign-in service.
+     * @param bool   $help    True for a help page, also one on the website.
      */
-    private static function link(string $address, string $label, string $classes, string $service): void
+    private static function link(string $address, string $label, string $classes, string $service, bool $help = \false): void
     {
-        $away = self::leaves_site($address);
-        echo '<a' . ('' === $classes ? '' : ' class="' . esc_attr($classes) . '"') . ' href="' . esc_url($address) . '"' . ($away ? ' target="_blank" rel="noopener noreferrer"' : '') . '>' . esc_html($label);
-        if ($away) {
-            echo ' <span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist('new_tab', $service)) . '</span><span class="dashicons dashicons-external" aria-hidden="true"></span>';
+        unset($service);
+        if ($help || self::leaves_site($address)) {
+            \TuurioId\WordPress\Admin\ExternalLink::write($address, $label, $classes);
+            echo ' ';
+            return;
         }
-        echo '</a> ';
+        echo '<a' . ('' === $classes ? '' : ' class="' . esc_attr($classes) . '"') . ' href="' . esc_url($address) . '">' . esc_html($label) . '</a> ';
     }
     /**
      * Returns the icon of a task of the checklist.
@@ -460,16 +484,27 @@ final class OwnAccountCard
     /**
      * Returns where a link of the checklist leads.
      *
+     * A target at Tuurio gets its address from the one place that forms them (ANF-KERN-748): none
+     * while the website is not connected, and none if the settings cannot be read.
+     *
      * @param HardeningLink $link The link.
      *
      * @return string|null The address, or null if none is known.
      */
     private function address(HardeningLink $link): ?string
     {
+        $target = $link->target();
+        if (null !== $target) {
+            try {
+                return $this->links->url($target);
+            } catch (\RuntimeException) {
+                return null;
+            }
+        }
         return match ($link) {
             HardeningLink::Handbook => $this->handbook,
             HardeningLink::LinkedAccounts => $this->accounts,
-            default => null === $this->connection ? null : $link->tuurioUrl($this->connection->issuer),
+            default => null,
         };
     }
     /**

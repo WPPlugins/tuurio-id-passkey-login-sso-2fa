@@ -19,7 +19,8 @@ use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Mails every account with access to the administration once per cause of a block, and forgets a
@@ -99,7 +100,7 @@ final class SignInBlockNotices
             if (!$this->durable->add(self::COLLECTION, $id, (string) $this->clock->now(), null)) {
                 continue;
             }
-            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SignInBlockMailSubject, UserMessage::SignInBlockMailBody, [MessageValues::host($websiteAddress), \TuurioId\Core\Diagnostics\Api\ExtensionNotices::named($cause), MessageValues::provider(), $websiteAddress, $cause['name'], $this->mail->extensionAddress($id) ?: $listAddress, $this->mail->pageAddress(AdminPage::YourAccess) ?: $websiteAddress]);
+            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SignInBlockMailSubject, UserMessage::SignInBlockMailBody, MailValues::website($websiteAddress)->with(MessagePlaceholder::ExtensionName, \TuurioId\Core\Diagnostics\Api\ExtensionNotices::named($cause))->with(MessagePlaceholder::ExtensionName, $cause['name'])->with(MessagePlaceholder::Link, $this->mail->extensionAddress($id) ?: $listAddress)->with(MessagePlaceholder::Link, $this->mail->pageAddress(AdminPage::YourAccess) ?: $websiteAddress));
             $this->logger->warning('tuurio-id.sign-in-block.reported', ['causes' => $id, 'sent' => $result['sent'], 'failed' => $result['failed']]);
             if ($result['sent'] === 0) {
                 // No administrator got it: the next report tries again.

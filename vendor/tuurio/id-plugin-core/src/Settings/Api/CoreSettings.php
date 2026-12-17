@@ -16,6 +16,7 @@ declare (strict_types=1);
 namespace TuurioId\Core\Settings\Api;
 
 use TuurioId\Core\Binding\Api\SettingsSource;
+use TuurioId\Core\Binding\Api\SiteArea;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\Issuer;
 use TuurioId\Core\Shared\Api\SiteAddress;
@@ -26,220 +27,13 @@ use TuurioId\Core\Shared\Api\SiteAddress;
  * applies; a session limit above its default counts as the default, because a website may shorten
  * the limits only (ANF-KERN-206). Limits are therefore computed at every check from today's
  * settings, and a shortened limit applies to running sessions at once (ANF-KERN-608).
+ *
+ * The names of the settings are declared in {@see CoreSettingNames}, their forms and safe defaults in
+ * {@see CoreSettingRules}; both are reached through this class, for example
+ * `CoreSettings::TENANT_DOMAIN`.
  */
-final class CoreSettings
+final class CoreSettings implements \TuurioId\Core\Settings\Api\CoreSettingNames, \TuurioId\Core\Settings\Api\CoreSettingRules
 {
-    /**
-     * Setting: the tenant domain.
-     */
-    public const TENANT_DOMAIN = 'tenant_domain';
-    /**
-     * Setting: the client ID.
-     */
-    public const CLIENT_ID = 'client_id';
-    /**
-     * Setting: whether accounts without a link may sign in with the website's own password.
-     */
-    public const PASSWORD_LOGIN_FOR_UNLINKED = 'password_login_for_unlinked';
-    /**
-     * Setting: maximum session duration in seconds for accounts without backend access.
-     */
-    public const MAX_SECONDS_WITHOUT_BACKEND = 'session_max_seconds_without_backend';
-    /**
-     * Setting: inactivity limit in seconds for accounts without backend access.
-     */
-    public const IDLE_SECONDS_WITHOUT_BACKEND = 'session_idle_seconds_without_backend';
-    /**
-     * Setting: maximum session duration in seconds for accounts with backend access.
-     */
-    public const MAX_SECONDS_WITH_BACKEND = 'session_max_seconds_with_backend';
-    /**
-     * Setting: inactivity limit in seconds for accounts with backend access.
-     */
-    public const IDLE_SECONDS_WITH_BACKEND = 'session_idle_seconds_with_backend';
-    /**
-     * Setting: addresses of trusted upstream servers (proxies), as a list of IP addresses.
-     */
-    public const TRUSTED_PROXIES = 'trusted_proxies';
-    /**
-     * Setting: when the point "strengthen the sign-in at Tuurio" of the checklist was ticked.
-     */
-    public const HARDENING_SIGN_IN = 'hardening_sign_in';
-    /**
-     * Setting: when the point "set up recovery at Tuurio" of the checklist was ticked.
-     */
-    public const HARDENING_RECOVERY = 'hardening_recovery';
-    /**
-     * Setting: when the point "know the emergency access" of the checklist was ticked.
-     */
-    public const HARDENING_EMERGENCY_ACCESS = 'hardening_emergency_access';
-    /**
-     * A setting of earlier versions: when the point "set up a second administrator" of the checklist
-     * was ticked. The point is no longer ticked (ANF-KERN-426 (d)); the name stays known only so that
-     * the update can remove the stored value through the one write path
-     * (`Protection\Api\AdministratorsUpdate`, ANF-KERN-627).
-     */
-    public const LEGACY_HARDENING_SECOND_ADMIN = 'hardening_second_admin';
-    /**
-     * Setting: when an administrator agreed that the website connects to Tuurio (ANF-KERN-601).
-     */
-    public const CONSENT_AT = 'consent_at';
-    /**
-     * Setting: the identifier of the account that agreed.
-     */
-    public const CONSENT_ACCOUNT = 'consent_account';
-    /**
-     * Setting: the account pool of the account that agreed.
-     */
-    public const CONSENT_POOL = 'consent_pool';
-    /**
-     * Setting: the client secret in the protected form of the system binding, never in plain text
-     * (ANF-KERN-431).
-     */
-    public const CLIENT_SECRET = 'client_secret';
-    /**
-     * Setting: the identifier of the access data stored last; every storing of access data gets a new
-     * one.
-     */
-    public const SETUP_ID = 'setup_id';
-    /**
-     * Setting: the {@see self::SETUP_ID} whose access data passed the check of the connection last
-     * (ANF-KERN-603).
-     */
-    public const CONNECTION_CHECKED = 'connection_checked';
-    /**
-     * Setting of the area: connect accounts without backend access automatically (ANF-KERN-607).
-     */
-    public const AUTO_LINK = 'auto_link_unlinked';
-    /**
-     * Setting of the area: create new accounts automatically (ANF-KERN-607, ANF-KERN-139).
-     */
-    public const AUTO_CREATE = 'auto_create_accounts';
-    /**
-     * Setting of the area: the role of new accounts, only one without backend access (ANF-KERN-607).
-     */
-    public const DEFAULT_ROLE = 'default_role';
-    /**
-     * Setting of an entry point: admit new accounts from it at once (true) or put them into the waiting
-     * room (false), stored by `area|entry` (ANF-KERN-144, ANF-KERN-607).
-     */
-    public const ENTRY_AUTO_CREATE = 'entry_auto_create_accounts';
-    /**
-     * Setting of an entry point: the role of the accounts the core creates from it, only one without
-     * backend access, stored by `area|entry` (ANF-KERN-144, ANF-KERN-607).
-     */
-    public const ENTRY_DEFAULT_ROLE = 'entry_default_role';
-    /**
-     * Setting of the installation: the four-eyes approval (ANF-KERN-607, ANF-KERN-423).
-     */
-    public const FOUR_EYES = 'four_eyes_approval';
-    /**
-     * Setting of the installation: the limit of new waiting-room entries per hour (ANF-KERN-607,
-     * ANF-KERN-115).
-     */
-    public const WAITING_ROOM_LIMIT = 'waiting_room_hourly_limit';
-    /**
-     * Setting of the area: the contact for users who get stuck (ANF-KERN-607).
-     */
-    public const CONTACT = 'support_contact';
-    /**
-     * Setting of the area: the website's name in the head of the e-mails; empty for the name in the
-     * system (ANF-KERN-607, ANF-KERN-616).
-     */
-    public const MAIL_SITE_NAME = 'mail_site_name';
-    /**
-     * Setting of the area: the image of the installation embedded as logo in the e-mails, by the
-     * binding's identifier of the file; empty for none (ANF-KERN-616).
-     */
-    public const MAIL_LOGO = 'mail_logo';
-    /**
-     * Setting of the area: the accent colour of the e-mails as `#rrggbb`; empty for the neutral one
-     * (ANF-KERN-616).
-     */
-    public const MAIL_COLOR = 'mail_color';
-    /**
-     * Setting of the area: the footer of the e-mails, plain text up to 300 characters; empty for the
-     * default sentence (ANF-KERN-616).
-     */
-    public const MAIL_FOOTER = 'mail_footer';
-    /**
-     * Setting: true if, at the first setup, the website had no account besides the administrator who
-     * set it up; then the own password sign-in for accounts without a link is to be switched off once
-     * that administrator's account is linked (ANF-KERN-607 (1), UC-01 step 8, UC-08 step 4).
-     */
-    public const PASSWORD_LOGIN_PRESET_OFF = 'password_login_preset_off';
-    /**
-     * Setting: the client ID in Tuurio's proof of the registration after a guided setup
-     * (ANF-KERN-602 (e), ANF-KERN-621 D11); absent after a setup by hand.
-     */
-    public const REGISTERED_CLIENT_ID = 'registered_client_id';
-    /**
-     * Setting: the login return addresses in Tuurio's proof of the registration, a list.
-     */
-    public const REGISTERED_REDIRECT_URIS = 'registered_redirect_uris';
-    /**
-     * Setting: the logout return addresses in Tuurio's proof of the registration, a list.
-     */
-    public const REGISTERED_POST_LOGOUT_URIS = 'registered_post_logout_uris';
-    /**
-     * Setting: the logout notification address in Tuurio's proof of the registration, if it names one.
-     */
-    public const REGISTERED_BACK_CHANNEL_URI = 'registered_back_channel_logout_uri';
-    /**
-     * Setting: the address of the tenant's administration Tuurio named in the guided setup
-     * (ANF-KERN-602 (e), ANF-KERN-505, ANF-KERN-629); never derived.
-     */
-    public const TENANT_ADMIN_URL = 'tenant_admin_url';
-    /**
-     * Setting: the name of the tenant's plan Tuurio named in the guided setup (ANF-KERN-605).
-     */
-    public const TENANT_PLAN = 'tenant_plan';
-    /**
-     * The settings a setup leaves besides the access data: every new access data replace them or
-     * remove them in the same write (ANF-KERN-602, supplement N2).
-     */
-    public const REGISTRATION_FIELDS = [self::REGISTERED_CLIENT_ID, self::REGISTERED_REDIRECT_URIS, self::REGISTERED_POST_LOGOUT_URIS, self::REGISTERED_BACK_CHANNEL_URI, self::TENANT_ADMIN_URL, self::TENANT_PLAN];
-    /**
-     * Form of a stored address from Tuurio: `https://`, printable ASCII, at most 2 048 characters.
-     */
-    public const URL_PATTERN = '#^https://[\x21-\x7E]{1,2040}$#D';
-    /**
-     * Form of a client ID: 1 to 255 visible ASCII characters.
-     */
-    public const CLIENT_ID_PATTERN = '/^[\x21-\x7E]{1,255}$/D';
-    /**
-     * Form of a protected client secret: 1 to 4096 visible ASCII characters.
-     */
-    public const PROTECTED_SECRET_PATTERN = '/^[\x21-\x7E]{1,4096}$/D';
-    /**
-     * Form of a {@see self::SETUP_ID}: 32 lower-case hexadecimal digits.
-     */
-    public const SETUP_ID_PATTERN = '/^[0-9a-f]{32}$/D';
-    /**
-     * Form of a stored text such as an account identifier: 1 to 255 bytes of UTF-8 without control
-     * characters.
-     */
-    public const TEXT_PATTERN = '/^[^\x00-\x1F\x7F]{1,255}$/Du';
-    /**
-     * Default maximum duration without backend access: 30 days (NIST SP 800-63B-4 level 1).
-     */
-    public const DEFAULT_MAX_WITHOUT_BACKEND = 2592000;
-    /**
-     * Default maximum duration with backend access: 24 hours (NIST SP 800-63B-4 level 2).
-     */
-    public const DEFAULT_MAX_WITH_BACKEND = 86400;
-    /**
-     * Default inactivity limit with backend access: 1 hour; without backend access there is none.
-     */
-    public const DEFAULT_IDLE_WITH_BACKEND = 3600;
-    /**
-     * Interval of the check at Tuurio without backend access: 24 hours (OP-18, variant A).
-     */
-    public const CHECK_INTERVAL_WITHOUT_BACKEND = 86400;
-    /**
-     * Interval of the check at Tuurio with backend access: 1 hour (OP-18, variant A).
-     */
-    public const CHECK_INTERVAL_WITH_BACKEND = 3600;
     /**
      * Creates the settings reader.
      *
@@ -322,8 +116,164 @@ final class CoreSettings
      */
     public static function consentGivenIn(array $stored): bool
     {
-        $consent = $stored[self::CONSENT_AT] ?? null;
-        return is_int($consent) && $consent > 0;
+        return self::timeIn($stored, self::CONSENT_AT);
+    }
+    /**
+     * Lists the areas whose e-mails lack sender details.
+     *
+     * Use cases UC-01 step 8a and UC-03; requirement ANF-KERN-742 (b), (e): an area counts while no
+     * administrator confirmed that it needs no sender details, and either its sender details are empty
+     * or another area has an address of an imprint and this one has none. The second part is the one
+     * rule for (e): the address of the imprint from the setup belongs to one website only, so the other
+     * areas keep the open point until they get an address of their own or the confirmation; it needs no
+     * record of where an address came from.
+     *
+     * The step of the setup and the notice after the update ask for the sender details only and pass
+     * `$withImprint = false`: once the step saved them for every area it does not come back for the
+     * imprint of the other websites, and the setup goes on (ANF-KERN-742 (a), (c)).
+     *
+     * @param array<string, mixed> $stored      The settings as stored.
+     * @param list<string>         $areas       The identifiers of the areas, the main area first.
+     * @param bool                 $withImprint False to count only empty sender details.
+     *
+     * @return list<string> The areas that still lack sender details or an imprint, without the
+     *                      confirmation, in the order given.
+     */
+    public static function senderMissingIn(array $stored, array $areas, bool $withImprint = \true): array
+    {
+        $imprint = $withImprint ? array_filter($areas, static fn(string $area): bool => self::valueIn($stored, self::MAIL_IMPRINT, $area) !== null) : [];
+        return array_values(array_filter($areas, static fn(string $area): bool => self::valueIn($stored, self::MAIL_SENDER_NONE, $area) !== \true && (self::valueIn($stored, self::MAIL_FOOTER, $area) === null || $imprint !== [] && !in_array($area, $imprint, \true))));
+    }
+    /**
+     * Tells whether the setup leads to its step on the sender details.
+     *
+     * Requirement ANF-KERN-742 (a): while an area lacks them and nobody chose "Do this later".
+     *
+     * @param array<string, mixed> $stored The settings as stored.
+     * @param list<string>         $areas  The identifiers of the areas.
+     *
+     * @return bool True if the setup shows the step.
+     */
+    public static function senderStepDueIn(array $stored, array $areas): bool
+    {
+        return !self::timeIn($stored, self::MAIL_SENDER_LATER) && self::senderMissingIn($stored, $areas, \false) !== [];
+    }
+    /**
+     * Tells whether the notice after an update on the sender details is due.
+     *
+     * Requirement ANF-KERN-742 (c): after the update from a version without them, while an area lacks
+     * them; whether an administrator closed it, the binding keeps.
+     *
+     * @param array<string, mixed> $stored The settings as stored.
+     * @param list<string>         $areas  The identifiers of the areas.
+     *
+     * @return bool True if the notice is due.
+     */
+    public static function senderNoticeDueIn(array $stored, array $areas): bool
+    {
+        return self::timeIn($stored, self::MAIL_SENDER_NOTICE) && self::senderMissingIn($stored, $areas, \false) !== [];
+    }
+    /**
+     * Completes an address of an imprint entered without a scheme.
+     *
+     * Requirement ANF-KERN-616 (3): an address of the imprint is only ever one of the own website over
+     * HTTPS, so an entry such as `example.com/legal-notice` is read as `https://example.com/legal-notice`
+     * instead of being refused. An entry that names a scheme, any scheme, stays as it is and is checked
+     * as entered; an entry that starts with a host and its port, such as `shop.example:8443/imprint`, names
+     * no scheme and is completed as well; an empty entry stays empty. The setup and the settings both read the field through
+     * this method, so they accept the same entries.
+     *
+     * @param string $entered The entry, already trimmed.
+     *
+     * @return string The entry with `https://` in front if it named no scheme; otherwise unchanged.
+     */
+    public static function imprintAddress(string $entered): string
+    {
+        // A scheme is a name before a colon; a colon followed only by digits up to the path, the query or
+        // the end is the port of a host entered without a scheme, such as `shop.example:8443/imprint`.
+        if ($entered === '' || preg_match('#^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9]+(?:[/?\#]|$))#D', $entered) === 1) {
+            return $entered;
+        }
+        return 'https://' . ltrim($entered, '/');
+    }
+    /**
+     * Finds the area whose website an address of an imprint belongs to.
+     *
+     * Requirements ANF-KERN-616 (only an address of the own website over HTTPS) and ANF-KERN-742 (e)
+     * (only an address of the area's website): the address is `https://` and a page of an address of the
+     * area ({@see SiteAddress::contains()}: scheme, host and port alike, the path below its path). Where
+     * several areas contain it, as the main site of a network with sites in folders contains the folders
+     * of the others, it belongs to the area with the longest such address, so the page of a site in a
+     * folder never counts for the main site.
+     *
+     * @param string         $address The address of the imprint.
+     * @param list<SiteArea>|array<array-key, \Closure(): list<string>> $areas The areas or the
+     *        configured base addresses by active area, including areas with a broken sign-in page.
+     *
+     * @return string|null The identifier of the area, or null if the address belongs to none.
+     */
+    public static function imprintArea(string $address, array $areas): ?string
+    {
+        if (!str_starts_with($address, 'https://')) {
+            return null;
+        }
+        $found = null;
+        $longest = -1;
+        foreach ($areas as $key => $area) {
+            $id = $area instanceof SiteArea ? $area->area : (string) $key;
+            $addresses = $area instanceof SiteArea ? $area->addresses : self::imprintBases($area());
+            foreach ($addresses as $own) {
+                if ($own->contains($address) && strlen($own->baseUrl) > $longest) {
+                    $found = $id;
+                    $longest = strlen($own->baseUrl);
+                }
+            }
+        }
+        return $found;
+    }
+    /**
+     * Uses the same URL validation and path boundaries as the sign-in flow. The base is the only
+     * page considered here. These objects never supply endpoints to a flow or a registration.
+     *
+     * @param list<string> $bases Configured home addresses for one area.
+     *
+     * @return list<SiteAddress> The usable bases for the ownership check.
+     */
+    private static function imprintBases(array $bases): array
+    {
+        $valid = [];
+        foreach ($bases as $base) {
+            try {
+                $valid[] = new SiteAddress($base, $base, $base, $base, $base, $base);
+            } catch (InvalidInput) {
+                // A malformed home address cannot establish ownership.
+            }
+        }
+        return $valid;
+    }
+    /**
+     * Tells from stored settings whether the setup is complete (ANF-KERN-637 (c), (d)).
+     *
+     * @param array<string, mixed> $stored The settings as stored.
+     *
+     * @return bool True if a time of the completion above zero is stored ({@see self::SETUP_COMPLETED}).
+     */
+    public static function setupCompletedIn(array $stored): bool
+    {
+        return self::timeIn($stored, self::SETUP_COMPLETED);
+    }
+    /**
+     * Tells whether a time above zero is stored for a setting.
+     *
+     * @param array<string, mixed> $stored The settings as stored.
+     * @param string               $name   The setting.
+     *
+     * @return bool True for a whole number above zero.
+     */
+    private static function timeIn(array $stored, string $name): bool
+    {
+        $time = $stored[$name] ?? null;
+        return is_int($time) && $time > 0;
     }
     /**
      * Tells whether an administrator agreed that the website connects to Tuurio.
@@ -444,22 +394,62 @@ final class CoreSettings
         return self::matching($stored, self::TENANT_ADMIN_URL, self::URL_PATTERN);
     }
     /**
-     * Returns the address of the tenant's administration that a link may name.
+     * Returns the address of the list of clients in the tenant's administration.
      *
-     * Use cases UC-05 step 6, UC-31 step 3 (ANF-KERN-505, ANF-KERN-629): the one definition for every
-     * link to the tenant's administration. Only the address Tuurio named in the guided setup counts, and
-     * only while the tenant domain is still the one it lies on; after a setup by hand, without such an
-     * address or once the tenant domain changed, the administration is named without a link.
+     * Use cases UC-05 step 6, UC-31 step 3 (ANF-KERN-505, ANF-KERN-629, ANF-KERN-748): the address comes
+     * from the one place that forms the links to Tuurio; the address Tuurio named in the guided setup
+     * plays no part any more.
      *
      * @param array<string, mixed> $stored The settings as stored.
      *
-     * @return string|null The `https://` address, or null if no link may be formed.
+     * @return string|null The `https://` address, or null while the website is not connected.
+     *
+     * @deprecated Use {@see TuurioLinks::in()} with the target; kept until the pages of the bindings
+     *             name their target.
      */
     public static function tenantAdministrationIn(array $stored): ?string
     {
-        $url = self::setupIdIn($stored) === null || self::registrationIn($stored)?->fromTuurio() !== \true ? null : self::tenantAdminUrlIn($stored);
-        $issuer = self::connectionIn($stored)?->issuer;
-        return $url !== null && $issuer !== null && str_starts_with($url, rtrim($issuer->value, '/') . '/') ? $url : null;
+        return \TuurioId\Core\Settings\Api\TuurioLinks::in($stored, \TuurioId\Core\Settings\Api\TuurioTarget::Clients);
+    }
+    /**
+     * Returns the identifier of the website's tenant at Tuurio.
+     *
+     * Use cases UC-01 and UC-08 (ANF-KERN-747): the value the core set once.
+     *
+     * @param array<string, mixed> $stored The settings as stored.
+     *
+     * @return string|null The identifier, or null if none is kept or it has another form.
+     */
+    public static function tenantIdIn(array $stored): ?string
+    {
+        if (array_key_exists(self::TENANT_ID_CONFLICT, $stored)) {
+            return null;
+        }
+        return self::matching($stored, self::TENANT_ID, self::TENANT_ID_PATTERN);
+    }
+    /**
+     * Tells whether a tenant Tuurio names is the website's tenant.
+     *
+     * Use cases UC-01 error F8 and UC-08 (ANF-KERN-747): the one definition of "the same tenant" in the
+     * core. The identifier equals the kept value, and the tenant domain is exactly the stored one,
+     * except in the checked change of the tenant domain (ANF-KERN-133, UC-06), where only the
+     * identifier counts. Without a kept value no tenant is the same, because nothing proves it.
+     *
+     * @param array<string, mixed> $stored              The settings as stored.
+     * @param string|null          $tenantId            The identifier Tuurio named, or null.
+     * @param Issuer               $issuer              The tenant domain it was named for.
+     * @param bool                 $domainChangeChecked True within the checked change of the tenant
+     *                                                  domain.
+     *
+     * @return bool True if it is the same tenant.
+     */
+    public static function sameTenantIn(array $stored, ?string $tenantId, Issuer $issuer, bool $domainChangeChecked = \false): bool
+    {
+        $kept = self::tenantIdIn($stored);
+        if ($kept === null || $tenantId === null || !hash_equals($kept, $tenantId)) {
+            return \false;
+        }
+        return $domainChangeChecked || (self::connectionIn($stored)?->issuer->equals($issuer->value) ?? \false);
     }
     /**
      * Returns the name of the tenant's plan Tuurio named in the guided setup.
@@ -563,6 +553,8 @@ final class CoreSettings
      * are raw; the static methods of this class interpret them.
      *
      * @return array<string, mixed> Raw values by setting name.
+     *
+     * @phpstan-impure
      */
     public function snapshot(): array
     {

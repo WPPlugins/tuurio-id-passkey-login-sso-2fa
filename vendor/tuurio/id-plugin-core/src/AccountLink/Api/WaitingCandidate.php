@@ -29,7 +29,9 @@ final class WaitingCandidate
      * @param bool       $linked        True if it is linked to a Tuurio account.
      * @param int|null   $lastSignIn    The last sign-in through Tuurio of a linked account (UTC seconds).
      * @param bool       $canLink       True if "link" may be offered: the account is usable and unlinked,
-     *                                  and no decision about the entry waits (UC-25 steps 3 and F6).
+     *                                  no decision about the entry waits (UC-25 steps 3 and F6), and the
+     *                                  viewer may decide about it: an account of several areas only an
+     *                                  administrator of the whole installation (ANF-KERN-140).
      */
     public function __construct(public readonly AccountRef $account, public readonly string $displayName, public readonly bool $backendAccess, public readonly bool $linked, public readonly ?int $lastSignIn, public readonly bool $canLink)
     {

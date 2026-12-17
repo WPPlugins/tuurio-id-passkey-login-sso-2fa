@@ -77,7 +77,15 @@ final class TlsVerificationCheck implements HostDiagnosisCheck
             $plugins[] = $folder;
             $hooks[] = $folder . ': ' . implode(',', $hooked);
         }
-        return new HostCheckOutcome(DiagnosisStatus::Hint, $turns_off ? 'certificate_check_turned_off' : 'certificate_check_hooked', $values, array('plugins' => $plugins, 'hooks' => $hooks, 'turns_off' => (int) $turns_off));
+        return new HostCheckOutcome(
+            DiagnosisStatus::Hint,
+            $turns_off ? 'certificate_check_turned_off' : 'certificate_check_hooked',
+            $values,
+            array('plugins' => $plugins, 'hooks' => $hooks, 'turns_off' => (int) $turns_off),
+            // Urgent only while the check is turned off: a protection of the sign-in no longer holds
+            // (ANF-KERN-638 (a)). A plugin that could change it, with the check still on, can wait.
+            $turns_off
+        );
     }
     /**
      * Tells whether the filters turn the certificate check off or allow redirects for a call.

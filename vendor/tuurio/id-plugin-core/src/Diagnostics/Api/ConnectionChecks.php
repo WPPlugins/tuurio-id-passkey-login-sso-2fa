@@ -45,6 +45,13 @@ final class ConnectionChecks implements \TuurioId\Core\Diagnostics\Api\Diagnosis
     }
     /**
      * {@inheritDoc}
+     */
+    public function identifiers(): array
+    {
+        return [self::DISCOVERY, self::KEY_SET];
+    }
+    /**
+     * {@inheritDoc}
      *
      * @return array{DiagnosisResult, DiagnosisResult} D1 and D2.
      */

@@ -35,9 +35,11 @@ final class ProfileBoxView
      *                                 {@see UserMessage::ServiceNeutral}.
      * @param string|null $email       The e-mail address the website stores, shown only for reading,
      *                                 or null if it has none.
-     * @param string      $accountPage The account page at the tenant: `/` of the tenant domain.
+     * @param string|null $accountPage The account page at the tenant: `/` of the stored tenant domain
+     *                                 (ANF-KERN-748), or null while the website is not connected; the
+     *                                 box then names the page without a link.
      */
-    public function __construct(public readonly ?string $serviceName, public readonly ?string $email, public readonly string $accountPage)
+    public function __construct(public readonly ?string $serviceName, public readonly ?string $email, public readonly ?string $accountPage)
     {
         $this->texts = self::TEXTS;
     }

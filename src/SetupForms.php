@@ -1,10 +1,11 @@
 <?php
 
 /**
- * The forms of the setup: consent, access data and the new check.
+ * The forms of the setup: consent, access data, the new check, the sender details and the completion.
  *
- * Use case UC-01, steps 2 and 4 to 7 on the way by hand. Requirements ANF-WP-106 (2) and ANF-WP-402
- * (every change checked with a nonce of WordPress), ANF-KERN-429 (and with the core's protection
+ * Use case UC-01, steps 2 and 4 to 7 on the way by hand, step 8a (ANF-KERN-742, ANF-WP-422 (1)) and
+ * step 9 (ANF-KERN-637 (c)).
+ * Requirements ANF-WP-106 (2) and ANF-WP-402 (every change checked with a nonce of WordPress), ANF-KERN-429 (and with the core's protection
  * value), ANF-KERN-601, ANF-KERN-602, ANF-KERN-603 and ANF-KERN-615 (the core changes the settings
  * through its one write path).
  *
@@ -17,7 +18,9 @@ namespace TuurioId\WordPress;
 defined('ABSPATH') || exit;
 use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
+use TuurioId\Core\Protection\Api\FormToken;
 use TuurioId\Core\Protection\Api\FormTokens;
+use TuurioId\Core\Settings\Api\SenderStepPage;
 use TuurioId\Core\Settings\Api\SetupPage;
 use TuurioId\Core\Settings\Api\SetupReview;
 use TuurioId\WordPress\Admin\FormFailure;
@@ -53,9 +56,17 @@ final class SetupForms
      */
     public const REVIEW = 'review';
     /**
+     * The step on the sender details of the e-mails (UC-01 step 8a, ANF-KERN-742).
+     */
+    public const SENDER = 'sender';
+    /**
+     * The action "Complete setup" at the last step (UC-01 step 9, ANF-KERN-637 (c)).
+     */
+    public const COMPLETE = 'complete';
+    /**
      * Every form of the setup.
      */
-    public const FORMS = array(self::CONSENT, self::ACCESS_DATA, self::CHECK, self::REVIEW);
+    public const FORMS = array(self::CONSENT, self::ACCESS_DATA, self::CHECK, self::REVIEW, self::SENDER, self::COMPLETE);
     /**
      * Prevents instances; the class offers static entry points only.
      */
@@ -92,16 +103,18 @@ final class SetupForms
      * Opens a form of the setup on its page: to `admin-post.php`, with the action, the nonce of
      * WordPress and the core's protection value; the caller writes the fields and closes it.
      *
-     * @param string    $form One of {@see self::FORMS}.
-     * @param SetupPage $page What the core says the page shows.
+     * @param string                             $form One of {@see self::FORMS}.
+     * @param SetupPage|SenderStepPage|FormToken $page What the core says the page shows, with the
+     *                                                 protection value of its form, or that value
+     *                                                 itself.
      */
-    public static function open(string $form, SetupPage $page): void
+    public static function open(string $form, SetupPage|SenderStepPage|FormToken $page): void
     {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="' . esc_attr(self::ACTION_PREFIX . $form) . '">';
         wp_nonce_field(self::ACTION_PREFIX . $form);
         // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- A property of the core, named in the core's style.
-        $token = $page->formToken;
+        $token = $page instanceof FormToken ? $page : $page->formToken;
         echo '<input type="hidden" name="' . esc_attr(FormTokens::FIELD) . '" value="' . esc_attr(null === $token ? '' : $token->value) . '">';
     }
     /**
@@ -125,6 +138,17 @@ final class SetupForms
             // Confirmed: on to the consent. Cancelled: to the plugins of WordPress, where the plugin can
             // be switched off. Refused: the step again.
             return $core->responses->redirect(SetupReview::CANCEL === $core->setup_review->decide($request) ? self_admin_url('plugins.php') : \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP));
+        }
+        if (self::SENDER === $form) {
+            // Every way on leads to the setup without a step, which goes on where the setup stands; a
+            // refused entry leads back to the step (ANF-KERN-742 (a)).
+            return $core->sender_step->submit($request, \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_SENDER), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP));
+        }
+        if (self::COMPLETE === $form) {
+            // The core checks the four prerequisites again; done, it leads to the start page, which
+            // confirms once; otherwise back to the last step, which names what is missing
+            // (ANF-KERN-637 (c)).
+            return $core->setup_completion->complete($request, \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_DONE), \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::START));
         }
         if (self::CONSENT === $form && !$core->setup_review->passed()) {
             // No consent is taken before the check step is passed (ANF-KERN-636); the setup shows the step.

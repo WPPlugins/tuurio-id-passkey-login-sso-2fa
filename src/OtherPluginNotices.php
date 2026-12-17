@@ -26,6 +26,7 @@ use TuurioId\WordPress\Checks\UnknownPluginsCheck;
 use TuurioId\WordPress\OtherPlugins\Families;
 use TuurioId\WordPress\OtherPlugins\KnownPlugins;
 use TuurioId\WordPress\Pages\Markup;
+use TuurioId\WordPress\Registrations\RegistrationsSeen;
 /**
  * Tells the core which other plugins that can affect the sign-in are active; the core mails the new
  * ones ({@see \TuurioId\Core\Diagnostics\Api\ExtensionNotices}).
@@ -126,7 +127,7 @@ final class OtherPluginNotices
      */
     private const MAIL_FINDINGS = array(RegistrationsCheck::ID => 'registration_own', 'WP-210' => 'second_step', 'WP-210-SECOND' => 'second_step', 'WP-210-NOT-ASKED' => 'second_step', 'WP-207' => 'sign_in_way_past', 'WP-204' => 'own_login_form', 'WP-402' => 'headers');
     /**
-     * Returns what the e-mail about a new plugin says per plugin: its name and version, what it means
+     * Returns what the e-mail about a measured conflict says per plugin: its name and version, what it means
      * for the sign-in, what to do and whether it needs a decision (ANF-WP-211).
      *
      * The sentences are the e-mail's own (`mail_` keys of {@see HostDiagnosisTexts}), not those of the
@@ -134,8 +135,11 @@ final class OtherPluginNotices
      * what kind of plugin it is; then its group in words. Where a decision is needed, the next step
      * says to decide on the page of the plugin, which the core links.
      *
-     * @return array<string, array{name: string, version: string, meaning: string, next: string, decision: bool}>
-     *         By identifier ({@see self::found()}).
+     * Every plugin is handed in without an e-mail; a plugin with a measured conflict is handed in a
+     * second time, under the key of its conflict ({@see OtherPlugins\Conflicts::mailed_key()}), with one.
+     *
+     * @return array<string, array{name: string, version: string, meaning: string, next: string, decision: bool, mail: bool}>
+     *         By identifier ({@see self::found()}) or key of a conflict.
      */
     public static function mailed(): array
     {
@@ -147,7 +151,7 @@ final class OtherPluginNotices
             $id = (string) $id;
             $name = $plugin['name'];
             $group = $detected[$id]['group'] ?? null;
-            $decision = null !== $group && \TuurioId\WordPress\OtherPlugins\Decisions::needs($id, $group);
+            $decision = isset($detected[$id]) && \TuurioId\WordPress\OtherPlugins\Decisions::needs($id, $detected[$id]);
             $meaning = array();
             $next = $decision ? array(\TuurioId\WordPress\HostDiagnosisTexts::text('mail_next_decide')) : array();
             foreach (self::mail_kinds($id, $plugin['findings'], isset($integrated[$id])) as $kind) {
@@ -161,7 +165,16 @@ final class OtherPluginNotices
             if (null !== $group) {
                 $meaning[] = \TuurioId\WordPress\HostDiagnosisTexts::text('mail_group_' . $group);
             }
-            $mailed[$id] = array('name' => $name, 'version' => (string) ($detected[$id]['version'] ?? ''), 'meaning' => implode(' ', array_unique($meaning)), 'next' => array() === $next ? \TuurioId\WordPress\HostDiagnosisTexts::text('mail_next_nothing') : implode(' ', array_unique($next)), 'decision' => $decision);
+            $mailed[$id] = array('name' => $name, 'version' => (string) ($detected[$id]['version'] ?? ''), 'meaning' => implode(' ', array_unique($meaning)), 'next' => array() === $next ? \TuurioId\WordPress\HostDiagnosisTexts::text('mail_next_nothing') : implode(' ', array_unique($next)), 'decision' => $decision, 'mail' => \false);
+            // The e-mail goes only for a measured conflict, once per kind of conflict (ANF-WP-211): one
+            // entry per kind, so that a kind that holds on is not mailed again when another one comes or
+            // goes; the core names entries that read the same once. The plugin's own entry above is kept
+            // without an e-mail so that its decision stays.
+            if ($decision) {
+                foreach (\TuurioId\WordPress\OtherPlugins\Conflicts::of($id, $detected[$id]) as $kind) {
+                    $mailed[\TuurioId\WordPress\OtherPlugins\Conflicts::mailed_key($id, array($kind))] = array('mail' => \true) + $mailed[$id];
+                }
+            }
         }
         return $mailed;
     }
@@ -303,14 +316,18 @@ final class OtherPluginNotices
         // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- The property of the core's object keeps the core's name.
         $lines = \TuurioId\WordPress\HostDiagnosisTexts::lines($registrations->messageKey, $registrations->values);
         $folders = $registrations->details['plugins'] ?? array();
+        $counted = RegistrationsSeen::all();
         foreach (is_array($folders) ? $folders : array() as $place => $folder) {
             $slug = KnownPlugins::slug_of_folder((string) $folder);
             $id = null !== $slug && isset($found[$slug]) ? $slug : self::UNKNOWN . (string) $folder;
+            // A callback alone is a mark; an account counted past the own creation is a measured
+            // conflict (ANF-WP-211).
+            $marks = isset($counted[(string) $folder]) ? array(RegistrationsCheck::ID, RegistrationsCheck::ACCOUNTS_ID) : array(RegistrationsCheck::ID);
             if (isset($found[$id])) {
-                $found[$id]['findings'][] = RegistrationsCheck::ID;
+                array_push($found[$id]['findings'], ...$marks);
                 continue;
             }
-            $found[$id] = array('name' => $owners->name((string) $folder), 'text' => $lines[$place] ?? '', 'findings' => array(RegistrationsCheck::ID));
+            $found[$id] = array('name' => $owners->name((string) $folder), 'text' => $lines[$place] ?? '', 'findings' => $marks);
         }
         return $found;
     }

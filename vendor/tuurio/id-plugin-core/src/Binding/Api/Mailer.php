@@ -6,7 +6,8 @@
  * Use case UC-08, step 5. Requirements ANF-KERN-111 (after every link a notification goes through the
  * plugin to the address of the linked website account) and ANF-KERN-613 (texts through the host's
  * translation); an e-mail after the effective write may fail without undoing it.
- * Use case UC-22 with ANF-KERN-128 (after an address was taken over, the previous address is told
+ * Use case UC-22 with ANF-KERN-126 (warn the address stored when a change is detected)
+ * and ANF-KERN-128 (after an address was taken over, the previous address is told
  * too, without the new one).
  *
  * @license GPL-2.0-or-later
@@ -21,8 +22,8 @@ use TuurioId\Core\Shared\Api\UserMessage;
  *
  * The core names the account and the texts; the binding looks up the address the website stores for
  * the account, never an address from Tuurio, translates the texts and sends the e-mail in the host's
- * way. It reports a failure instead of throwing, so the core can log it. Only after an address was
- * taken over does the core name an address itself: the previous one of the same account
+ * way. It reports a failure instead of throwing, so the core can log it. Only for a change of address
+ * does the core name an address itself: the one the website stored before for the same account
  * ({@see self::sendToAddress()}). The contract test `MailerContract` holds what can be checked without
  * reading a mailbox.
  *
@@ -50,7 +51,8 @@ interface Mailer
      * Sends an e-mail to an address the account had before, in the language and with the name of that
      * account.
      *
-     * The core uses it only for the previous address after it took over a new one (ANF-KERN-128).
+     * The core uses it only for the previous address when it detects a pending change (ANF-KERN-126)
+     * or has taken over a new one (ANF-KERN-128). A concurrent confirmation must not redirect a warning.
      *
      * @param string       $address    The previous address.
      * @param AccountRef   $account    The account that had it.

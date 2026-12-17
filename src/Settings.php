@@ -49,7 +49,7 @@ final class Settings implements SettingsSource
      * Names of the settings the core stores (the field names of `CoreSettings`), each registered
      * with its clean-up.
      */
-    public const FIELDS = array('tenant_domain', 'client_id', 'password_login_for_unlinked', 'session_max_seconds_without_backend', 'session_idle_seconds_without_backend', 'session_max_seconds_with_backend', 'session_idle_seconds_with_backend', 'trusted_proxies', 'hardening_sign_in', 'hardening_recovery', 'hardening_emergency_access', 'hardening_second_admin', 'consent_at', 'consent_account', 'consent_pool', 'client_secret', 'setup_id', 'connection_checked', 'auto_link_unlinked', 'auto_create_accounts', 'default_role', 'entry_auto_create_accounts', 'entry_default_role', 'four_eyes_approval', 'waiting_room_hourly_limit', 'support_contact', 'mail_site_name', 'mail_logo', 'mail_color', 'mail_footer', 'password_login_preset_off', 'registered_client_id', 'registered_redirect_uris', 'registered_post_logout_uris', 'registered_back_channel_logout_uri', 'tenant_admin_url', 'tenant_plan');
+    public const FIELDS = array('tenant_domain', 'client_id', 'password_login_for_unlinked', 'session_max_seconds_without_backend', 'session_idle_seconds_without_backend', 'session_max_seconds_with_backend', 'session_idle_seconds_with_backend', 'trusted_proxies', 'hardening_sign_in', 'hardening_recovery', 'hardening_emergency_access', 'hardening_second_admin', 'consent_at', 'consent_account', 'consent_pool', 'client_secret', 'setup_id', 'connection_checked', 'auto_link_unlinked', 'auto_create_accounts', 'default_role', 'entry_auto_create_accounts', 'entry_default_role', 'four_eyes_approval', 'waiting_room_hourly_limit', 'support_contact', 'mail_site_name', 'mail_logo', 'mail_color', 'mail_footer', 'mail_imprint', 'mail_sender_none', 'mail_sender_later', 'mail_sender_notice', 'setup_completed', 'password_login_preset_off', 'registered_client_id', 'registered_redirect_uris', 'registered_post_logout_uris', 'registered_back_channel_logout_uri', 'tenant_admin_url', 'tenant_plan', 'tenant_id', 'tenant_id_conflict', 'previous_client_id', 'system_entries_taken_over', 'entries_update_note');
     /**
      * Name of the core's setting of the default role of new accounts, per area and pool.
      */
@@ -72,6 +72,24 @@ final class Settings implements SettingsSource
      */
     public function read(): array
     {
+        $settings = $this->read_as_stored();
+        unset($settings[self::ENTRY_DEFAULT_ROLE]);
+        $settings[self::DEFAULT_ROLE] = \TuurioId\WordPress\Roles::fixed_roles();
+        return $settings;
+    }
+    /**
+     * Reads the settings as they are stored, without putting the role of WordPress in place.
+     *
+     * The entry point update removes a role stored by an earlier version that {@see self::read()}
+     * does not report (ANF-KERN-607). The personal data export checks the connection without
+     * invoking role filters after the database read (UC-26, ANF-KERN-610).
+     *
+     * @return array<string, mixed> The stored settings by name.
+     *
+     * @throws \RuntimeException If the database reports an error.
+     */
+    public function read_as_stored(): array
+    {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read past the object cache (ANF-KERN-615).
         $rows = \TuurioId\WordPress\Database::rows($wpdb->prepare('SELECT option_name, option_value FROM %i WHERE option_name LIKE %s', self::table(), $wpdb->esc_like(self::OPTION_PREFIX) . '%'));
@@ -86,8 +104,6 @@ final class Settings implements SettingsSource
                 $settings[$name] = $value;
             }
         }
-        unset($settings[self::ENTRY_DEFAULT_ROLE]);
-        $settings[self::DEFAULT_ROLE] = \TuurioId\WordPress\Roles::fixed_roles();
         return $settings;
     }
     /**

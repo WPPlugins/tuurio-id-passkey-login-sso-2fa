@@ -42,12 +42,51 @@ final class DurableTable implements DurableStore
      */
     private const MAX_VALUE = 65536;
     /**
+     * Preparation before an attempt to claim a due task, only during the scheduler's call.
+     *
+     * @var (\Closure(): void)|null
+     */
+    private ?\Closure $before_task = null;
+    /**
      * Creates the store.
      *
      * @param Clock $clock The core's clock; deadlines are compared with it.
      */
     public function __construct(private readonly Clock $clock)
     {
+    }
+    /**
+     * Lets the binding enter the main site before recording the first due task (ANF-KERN-737).
+     *
+     * The core claims a start by adding or replacing it in its public task collection. Preparing
+     * before that statement leaves the task due if a switch fails. Reads and the minute marker
+     * need no change of site. A nested call restores the outer preparation on return.
+     *
+     * @param \Closure $prepare Prepares the site for an attempt to claim a task.
+     * @param \Closure $run     Calls the scheduler or its request hook.
+     * @phpstan-param \Closure(): void $prepare
+     * @phpstan-param \Closure(): void $run
+     */
+    public function during_tasks(\Closure $prepare, \Closure $run): void
+    {
+        $previous = $this->before_task;
+        $this->before_task = $prepare;
+        try {
+            $run();
+        } finally {
+            $this->before_task = $previous;
+        }
+    }
+    /**
+     * Prepares the site only when the core has acquired the marker of a due task.
+     *
+     * @param string $collection The collection about to be written.
+     */
+    private function prepare_task(string $collection): void
+    {
+        if (null !== $this->before_task && \TuurioId\Core\Binding\Api\PeriodicTasks::COLLECTION === $collection) {
+            ($this->before_task)();
+        }
     }
     /**
      * {@inheritDoc}
@@ -70,6 +109,7 @@ final class DurableTable implements DurableStore
         if (!self::is_valid($collection, $key, $value)) {
             throw new \InvalidArgumentException('Collection, key or value of a durable entry of another form');
         }
+        $this->prepare_task($collection);
         $now = $this->clock->now();
         $none = null === $expires_at ? 1 : 0;
         $expires = $expires_at ?? 0;
@@ -140,6 +180,7 @@ final class DurableTable implements DurableStore
         if (!self::is_valid($collection, $key, $value)) {
             throw new \InvalidArgumentException('Collection, key or value of a durable entry of another form');
         }
+        $this->prepare_task($collection);
         $none = null === $expires_at ? 1 : 0;
         $expires = $expires_at ?? 0;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Own table; one statement decides (ANF-WP-113, ANF-KERN-136).

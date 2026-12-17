@@ -209,7 +209,7 @@ final class Accounts implements AccountDirectory, AccountProfile, AccountNames
         if (!is_multisite()) {
             return array(get_current_blog_id());
         }
-        return array_values(array_map('intval', get_sites(array('fields' => 'ids', 'number' => 0))));
+        return \TuurioId\WordPress\NetworkSites::query()->ids();
     }
     /**
      * Returns an address in lower case, for the comparison without letter case (ANF-WP-104).

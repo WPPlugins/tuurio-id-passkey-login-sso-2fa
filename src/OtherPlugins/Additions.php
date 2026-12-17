@@ -222,6 +222,22 @@ final class Additions
         return array(...\TuurioId\WordPress\OtherPlugins\EntryVersionsCheck::all(), new \TuurioId\WordPress\OtherPlugins\WooCommerceTemplatesCheck());
     }
     /**
+     * Returns where the properties of the registration of an entry point of another plugin stand in the
+     * code (ANF-WP-511 (5)), for the settings to show apart from its sentences.
+     *
+     * @param string $entry_id The identifier of the entry point.
+     *
+     * @return list<string> The references; empty for an entry point of no other plugin.
+     */
+    public static function sources_of(string $entry_id): array
+    {
+        return match ($entry_id) {
+            \TuurioId\WordPress\OtherPlugins\Families::WOOCOMMERCE_ENTRY => \TuurioId\WordPress\OtherPlugins\WooCommerceRegistration::sources(),
+            \TuurioId\WordPress\OtherPlugins\Families::BUDDYPRESS_ENTRY => \TuurioId\WordPress\OtherPlugins\BuddyPressRegistration::sources(),
+            default => array(),
+        };
+    }
+    /**
      * Returns the entry point of a plugin that takes the registration of WordPress over while it
      * registers, whose accounts that plugin creates (ANF-WP-511).
      *
@@ -232,7 +248,8 @@ final class Additions
         if (!\TuurioId\WordPress\OtherPlugins\BuddyPressRegistration::registers()) {
             return null;
         }
-        return new EntryPointInfo(\TuurioId\WordPress\OtherPlugins\Families::BUDDYPRESS_ENTRY, __('BuddyPress: registration', 'tuurio-id-passkey-login-sso-2fa'), Plugin::ACCOUNT_POOL, null, null, \true, \TuurioId\WordPress\OtherPlugins\BuddyPressRegistration::facts());
+        $describe = did_action('init') > 0;
+        return new EntryPointInfo(\TuurioId\WordPress\OtherPlugins\Families::BUDDYPRESS_ENTRY, $describe ? __('BuddyPress: registration', 'tuurio-id-passkey-login-sso-2fa') : \TuurioId\WordPress\OtherPlugins\Families::BUDDYPRESS_ENTRY, Plugin::ACCOUNT_POOL, null, null, \true, $describe ? \TuurioId\WordPress\OtherPlugins\BuddyPressRegistration::facts() : array());
     }
     /**
      * Returns the further entry points of active plugins: the forms of the shop entry, "My account",
@@ -244,7 +261,10 @@ final class Additions
      * person into the waiting room and tells the administrators (ANF-KERN-116). While the shop or Dokan
      * offers a registration form, the shop creates the accounts of this entry point itself, with its role,
      * fields and consents (ANF-WP-511, variant F); the core then sends the person back into the form
-     * instead of creating an account (ANF-KERN-144).
+     * instead of creating an account (ANF-KERN-144). While neither offers one, the shop decides that no
+     * new customer comes in: the entry point opens no new accounts, and a person without one gets the
+     * fixed message (ANF-WP-502 (i)). One entry point serves "My account" and the checkout, so one
+     * switch on is enough for both.
      *
      * @return list<EntryPointInfo> The entry points.
      */
@@ -254,8 +274,19 @@ final class Additions
             return array();
         }
         $customer = null === Roles::role_gives_backend_access('customer') ? null : 'customer';
-        $registers = 'yes' === get_option('woocommerce_enable_myaccount_registration') || 'yes' === get_option('woocommerce_enable_signup_and_login_from_checkout') || class_exists('WeDevs_Dokan', \false);
-        return array(new EntryPointInfo(\TuurioId\WordPress\OtherPlugins\Families::WOOCOMMERCE_ENTRY, __('WooCommerce: My account and checkout', 'tuurio-id-passkey-login-sso-2fa'), Plugin::ACCOUNT_POOL, null === $customer ? null : \true, $customer, $registers, $registers ? \TuurioId\WordPress\OtherPlugins\WooCommerceRegistration::facts() : array()));
+        $registers = self::shop_registers();
+        $describe = did_action('init') > 0;
+        return array(new EntryPointInfo(\TuurioId\WordPress\OtherPlugins\Families::WOOCOMMERCE_ENTRY, $describe ? __('WooCommerce: My account and checkout', 'tuurio-id-passkey-login-sso-2fa') : \TuurioId\WordPress\OtherPlugins\Families::WOOCOMMERCE_ENTRY, Plugin::ACCOUNT_POOL, null === $customer ? null : \true, $customer, $registers, $describe && $registers ? \TuurioId\WordPress\OtherPlugins\WooCommerceRegistration::facts() : array(), $registers));
+    }
+    /**
+     * Tells whether the shop or Dokan offers a registration form now: "My account", the checkout or the
+     * vendor registration of Dokan (ANF-WP-502 (e), (i)).
+     *
+     * @return bool True while new customers can register in the shop.
+     */
+    public static function shop_registers(): bool
+    {
+        return 'yes' === get_option('woocommerce_enable_myaccount_registration') || 'yes' === get_option('woocommerce_enable_signup_and_login_from_checkout') || class_exists('WeDevs_Dokan', \false);
     }
     /**
      * Returns the examples of plugins with a registration of their own the settings name: the plugins of

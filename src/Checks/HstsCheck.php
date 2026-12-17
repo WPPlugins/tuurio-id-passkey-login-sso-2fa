@@ -20,7 +20,8 @@ use TuurioId\Core\Diagnostics\Api\HostDiagnosisCheck;
  * Reads `Strict-Transport-Security` from the website's answer to itself ({@see LoopbackProbe}).
  *
  * A header with `max-age` above zero counts; a missing header or `max-age=0` gives a hint. Without
- * the request the check reports "not checked" and says how to check by hand.
+ * the request, which runs only when the operator allows it, the check is not switched on: it reports
+ * "not checked", says how to check by hand and is not open.
  */
 final class HstsCheck implements HostDiagnosisCheck
 {
@@ -56,7 +57,9 @@ final class HstsCheck implements HostDiagnosisCheck
     public function run(): HostCheckOutcome
     {
         if (!$this->probe->allowed()) {
-            return new HostCheckOutcome(DiagnosisStatus::NotChecked, 'hsts_not_checked', array(), array('loopback_allowed' => 0));
+            // The request runs only when the operator allows it; not allowed, the check is not switched on
+            // and is not open (ANF-KERN-638 (b), ANF-KERN-746 (f)). It still never counts as in order.
+            return new HostCheckOutcome(DiagnosisStatus::NotChecked, 'hsts_not_checked', array(), array('loopback_allowed' => 0), \false, \true);
         }
         $headers = $this->probe->headers();
         if (null === $headers) {

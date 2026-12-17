@@ -30,6 +30,7 @@ use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Oidc\Api\OidcFailure;
 use TuurioId\Core\Oidc\Api\VerifiedSignIn;
+use TuurioId\Core\Session\Api\LogoutMarks;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
@@ -164,7 +165,7 @@ final class CriticalOperations
             if ($actorLink === null || $this->renewed->isNeeded($current, \true, $relink)) {
                 return $this->toTuurio($browser, $current, $request, $state, $target, $relink, $logContext);
             }
-            return $this->proceed($browser, $request, $state, $actor, $actorLink, $target);
+            return $this->proceed($browser, $request, $state, $actor, $actorLink, $target, $current->id, null);
         } catch (\Throwable $unexpected) {
             return $this->unexpected($target, $unexpected, $logContext);
         }
@@ -210,9 +211,9 @@ final class CriticalOperations
             if ($result !== \TuurioId\Core\Protection\Api\ReauthenticationResult::Accepted) {
                 return $this->refused($target, \TuurioId\Core\Protection\Api\RenewedSignIn::refusal($result), 'renewed sign-in not accepted: ' . $result->value, $logContext);
             }
-            $this->sessions->rotate($current->id);
+            $sessionId = $this->sessions->rotate($current->id);
             $this->logger->info('tuurio-id.critical-operation.signed-in-again', $logContext);
-            return $this->proceed($browser, $request, $pending['state'], $actor, $verified->identity->tuurioAccount, $target);
+            return $this->proceed($browser, $request, $pending['state'], $actor, $verified->identity->tuurioAccount, $target, $sessionId, $verified);
         } catch (\Throwable $unexpected) {
             return $this->unexpected($target, $unexpected, $logContext);
         }
@@ -255,14 +256,35 @@ final class CriticalOperations
      * @param AccountRef             $actor       The requester.
      * @param TuurioAccountId        $actorTuurio The Tuurio account of the requester's renewed sign-in.
      * @param string                 $target      The return page.
+     * @param string                 $sessionId   The session that authorised the request.
+     * @param VerifiedSignIn|null    $verified    The renewed sign-in, or null for a fresh session.
      *
      * @return ResponseInterface The redirect with the outcome.
      *
      * @throws \RuntimeException If a store fails.
      */
-    private function proceed(ServerRequestInterface $browser, \TuurioId\Core\Protection\Api\OperationRequest $request, string $state, AccountRef $actor, TuurioAccountId $actorTuurio, string $target): ResponseInterface
+    private function proceed(ServerRequestInterface $browser, \TuurioId\Core\Protection\Api\OperationRequest $request, string $state, AccountRef $actor, TuurioAccountId $actorTuurio, string $target, string $sessionId, ?VerifiedSignIn $verified): ResponseInterface
     {
-        if ($this->fourEyes->applies($request->operation)) {
+        $approval = $this->fourEyes->applies($request->operation);
+        $current = $this->sessions->current();
+        if ($current === null || $current->id !== $sessionId || !$actor->equals($current->account)) {
+            return $this->responses->withMessage($target, UserMessage::CriticalOperationExpired);
+        }
+        // Check the proof after the host read. A hook may have ended the session during that read.
+        if ($verified !== null) {
+            $after = $this->renewed->check($verified, $actor, $request->operation === \TuurioId\Core\Protection\Api\CriticalOperation::LinkOwnAccount->value);
+            if ($after !== \TuurioId\Core\Protection\Api\ReauthenticationResult::Accepted) {
+                return $this->responses->withMessage($target, \TuurioId\Core\Protection\Api\RenewedSignIn::refusal($after));
+            }
+        } elseif ($this->renewed->isNeeded($current, \true, \false)) {
+            return $this->responses->withMessage($target, UserMessage::CriticalOperationExpired);
+        }
+        // UC-06 proves the new issuer. A refusal at the old issuer still cancels the change,
+        // measured from the local start of the operation even when the issuer's clock is ahead.
+        if ($request->operation === \TuurioId\Core\Protection\Api\CriticalOperation::ChangeTenantDomain->value && isset($request->payload['started_at']) && (new LogoutMarks($this->store))->covers($actorTuurio, null, (int) $request->payload['started_at'])) {
+            return $this->responses->withMessage($target, UserMessage::CriticalOperationExpired);
+        }
+        if ($approval) {
             return $this->fourEyes->request($browser, $request, $state, $actor, $actorTuurio, $target);
         }
         return $this->responses->withMessage($target, $this->runner->run($request, $state, new \TuurioId\Core\Protection\Api\OperationActors($actor, $actorTuurio)));

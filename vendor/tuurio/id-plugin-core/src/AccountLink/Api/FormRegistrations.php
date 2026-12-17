@@ -23,6 +23,7 @@ use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Oidc\Api\IdentityClaims;
 use TuurioId\Core\Oidc\Api\VerifiedSignIn;
 use TuurioId\Core\Protection\Api\BrowserBinding;
+use TuurioId\Core\Session\Api\LogoutMarks;
 use TuurioId\Core\Settings\Api\Connection;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
@@ -161,7 +162,9 @@ final class FormRegistrations
      * pending registration and hands it to {@see self::linkHeld()} when the account exists. The record names
      * the Tuurio account, the address, the entry point, the pool, the area and the time at which the sign-in
      * was kept, so that holding it back does not extend its period; it holds no token and gives no session.
-     * It is redeemed in one step of the store, like {@see self::link()}.
+     * The browser registration is redeemed in one step of the store, like {@see self::link()}.
+     * An independent reference binds the returned data to a local logout check until the original
+     * deadline. The other extension never receives a provider session identifier.
      *
      * @param ServerRequestInterface $request The request of the form.
      *
@@ -177,7 +180,33 @@ final class FormRegistrations
         }
         $tuurioAccount = new TuurioAccountId(Issuer::fromString($record['iss']), $record['sub']);
         $this->audit->record('tuurio-id.form-registration.held', null, null, $tuurioAccount, ['entry' => $record['entry'], 'pool' => $record['pool'], 'area' => $record['area']]);
-        return StrictJson::encode(['f' => self::FORMAT, 'iss' => $record['iss'], 'sub' => $record['sub'], 'email' => $record['email'], 'entry' => $record['entry'], 'pool' => $record['pool'], 'area' => $record['area'], 'at' => $record['at']]);
+        $fields = ['f' => self::FORMAT, 'iss' => $record['iss'], 'sub' => $record['sub'], 'email' => $record['email'], 'entry' => $record['entry'], 'pool' => $record['pool'], 'area' => $record['area'], 'at' => $record['at']];
+        $remaining = self::SECONDS - ($this->now() - $record['at']);
+        if ($remaining <= 0) {
+            // Redemption succeeded, but the form expired during the handover.
+            return StrictJson::encode($fields);
+        }
+        $proof = StrictJson::encode(array_filter(['iat' => $record['iat'], 'sid' => $record['sid']], static fn(mixed $value): bool => $value !== null));
+        try {
+            $held = StrictJson::encode($fields + ['reference' => bin2hex(random_bytes(16))]);
+            $this->store->put(self::heldKey($held), $proof, min(self::SECONDS, $remaining));
+        } catch (\RuntimeException|\Random\RandomException) {
+            // The browser registration has already been consumed. The binding still needs a
+            // record for the waiting room, even if a failed write actually reached the store.
+            return StrictJson::encode($fields);
+        }
+        return $held;
+    }
+    /**
+     * Binds the local logout check to the complete registration taken over by the binding.
+     *
+     * @param string $held The exact registration returned by {@see self::hold()}.
+     *
+     * @return string The store key, containing only a digest.
+     */
+    private static function heldKey(string $held): string
+    {
+        return 'tuurio-id:held-registration:' . hash('sha256', $held);
     }
     /**
      * Links the account the other extension created from a held registration, or leaves it "link
@@ -211,8 +240,22 @@ final class FormRegistrations
         if (preg_match(EntryPointInfo::ID_PATTERN, $record['entry']) !== 1) {
             return \TuurioId\Core\AccountLink\Api\FormRegistrationLink::none();
         }
-        $expired = $this->now() - $keptAt > self::SECONDS ? 'the kept sign-in expired before the other extension created the account' : null;
-        return $this->decide($record, $account, $expired) ? \TuurioId\Core\AccountLink\Api\FormRegistrationLink::linkedWithoutSession() : \TuurioId\Core\AccountLink\Api\FormRegistrationLink::pending();
+        $record['at'] = $keptAt;
+        $reason = $this->expired($keptAt) ? 'the kept sign-in expired before the other extension created the account' : null;
+        if ($reason === null && !isset($data['reference'])) {
+            $reason = 'the held registration has no local logout check';
+        }
+        if ($reason === null) {
+            try {
+                $proof = StrictJson::decodeObject($this->store->get(self::heldKey($held)) ?? '');
+                $record['iat'] = StrictJson::requiredInt($proof, 'iat');
+                $record['sid'] = StrictJson::optionalString($proof, 'sid');
+            } catch (\RuntimeException) {
+                // A failed read and an absent or unreadable local record both need a decision.
+                $reason = 'the kept sign-in could not be checked for logout';
+            }
+        }
+        return $this->decide($record, $account, $reason) ? \TuurioId\Core\AccountLink\Api\FormRegistrationLink::linkedWithoutSession() : \TuurioId\Core\AccountLink\Api\FormRegistrationLink::pending();
     }
     /**
      * Links the new account after its checks, or keeps it "link pending" in the waiting room.
@@ -223,7 +266,7 @@ final class FormRegistrations
      * link, removes the own link again and leaves the account pending. With backend
      * access the linked administrators learn of it as of any raise of rights (ANF-KERN-145, ANF-KERN-124).
      *
-     * @param array{iss: string, sub: string, email: string, entry: string, pool: string, area: string} $record  The kept sign-in.
+     * @param array{iss: string, sub: string, email: string, entry: string, pool: string, area: string, at: int, iat?: int, sid?: string|null} $record The kept sign-in.
      * @param AccountRef                                                                             $account The new account.
      * @param string|null                                                                            $reason  A reason against the link found before, or null.
      *
@@ -252,6 +295,18 @@ final class FormRegistrations
         return \true;
     }
     /**
+     * Checks the original deadline for both forms of registration. The store may have started
+     * counting its own lifetime later, when the write finished.
+     *
+     * @param int $keptAt The time the registration began, in Unix seconds.
+     *
+     * @return bool True once the full registration period has elapsed.
+     */
+    private function expired(int $keptAt): bool
+    {
+        return $this->now() - $keptAt >= self::SECONDS;
+    }
+    /**
      * Returns the current time.
      *
      * @return int Unix time, from the core's clock where one was given.
@@ -263,7 +318,7 @@ final class FormRegistrations
     /**
      * Checks the new account against the kept sign-in, read fresh after its creation.
      *
-     * @param array{email: string, entry: string, pool: string, area: string} $record The kept sign-in.
+     * @param array{iss: string, sub: string, email: string, entry: string, pool: string, area: string, at: int, iat?: int, sid?: string|null} $record The kept sign-in.
      * @param AccountRef                                                      $account The new account.
      *
      * @return string|null Null if it may be linked now; otherwise why not, for the log.
@@ -281,6 +336,17 @@ final class FormRegistrations
         }
         if (!$this->settings->autoCreate($record['area'], $record['entry'])) {
             return 'the entry point puts new accounts into the waiting room';
+        }
+        $person = new TuurioAccountId(Issuer::fromString($record['iss']), $record['sub']);
+        try {
+            if (!isset($record['iat']) || (new LogoutMarks($this->store))->covers($person, $record['sid'] ?? null, $record['iat'])) {
+                return 'the kept sign-in is no longer valid';
+            }
+        } catch (\RuntimeException) {
+            return 'the kept sign-in could not be checked for logout';
+        }
+        if ($this->expired($record['at'])) {
+            return 'the kept sign-in expired while linking the account';
         }
         return null;
     }
@@ -332,11 +398,12 @@ final class FormRegistrations
             if (StrictJson::requiredInt($record, 'f') !== self::FORMAT) {
                 return null;
             }
+            $keptAt = StrictJson::requiredInt($record, 'at');
             $entry = StrictJson::requiredString($record, 'entry');
-            if (preg_match(EntryPointInfo::ID_PATTERN, $entry) !== 1) {
+            if ($this->expired($keptAt) || preg_match(EntryPointInfo::ID_PATTERN, $entry) !== 1) {
                 return null;
             }
-            return ['iss' => StrictJson::requiredString($record, 'iss'), 'sub' => StrictJson::requiredString($record, 'sub'), 'email' => StrictJson::requiredString($record, 'email'), 'entry' => $entry, 'pool' => StrictJson::requiredString($record, 'pool'), 'area' => StrictJson::requiredString($record, 'area'), 'auth_time' => StrictJson::requiredInt($record, 'auth_time'), 'iat' => StrictJson::requiredInt($record, 'iat'), 'id_token' => StrictJson::requiredString($record, 'id_token'), 'conn_iss' => StrictJson::requiredString($record, 'conn_iss'), 'conn_client' => StrictJson::requiredString($record, 'conn_client'), 'at' => StrictJson::requiredInt($record, 'at'), 'sid' => StrictJson::optionalString($record, 'sid'), 'tenant' => StrictJson::optionalString($record, 'tenant'), 'name' => StrictJson::optionalString($record, 'name')];
+            return ['iss' => StrictJson::requiredString($record, 'iss'), 'sub' => StrictJson::requiredString($record, 'sub'), 'email' => StrictJson::requiredString($record, 'email'), 'entry' => $entry, 'pool' => StrictJson::requiredString($record, 'pool'), 'area' => StrictJson::requiredString($record, 'area'), 'auth_time' => StrictJson::requiredInt($record, 'auth_time'), 'iat' => StrictJson::requiredInt($record, 'iat'), 'id_token' => StrictJson::requiredString($record, 'id_token'), 'conn_iss' => StrictJson::requiredString($record, 'conn_iss'), 'conn_client' => StrictJson::requiredString($record, 'conn_client'), 'at' => $keptAt, 'sid' => StrictJson::optionalString($record, 'sid'), 'tenant' => StrictJson::optionalString($record, 'tenant'), 'name' => StrictJson::optionalString($record, 'name')];
         } catch (InvalidInput) {
             return null;
         }

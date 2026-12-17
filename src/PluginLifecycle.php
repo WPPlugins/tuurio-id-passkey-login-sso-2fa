@@ -43,6 +43,12 @@ final class PluginLifecycle
      */
     public const VERSION_OPTION = 'tuurio_id_version';
     /**
+     * Network option that remembers that the core found the values of the entry points of WordPress
+     * taken over (ANF-KERN-607 "Update"), so that a request does not read the settings for it again. The
+     * core decides by its own mark; this option only saves the reading.
+     */
+    public const SYSTEM_ENTRIES_OPTION = 'tuurio_id_system_entries';
+    /**
      * File name of the main file, which WordPress and other plugins know the plugin by.
      */
     public const MAIN_FILE_NAME = 'tuurio-id-passkey-login-sso-2fa.php';
@@ -112,8 +118,9 @@ final class PluginLifecycle
     /**
      * Activates the plugin, or refuses with the reasons when it may not be activated.
      *
-     * Refused are the activation for a single site of a network (ANF-WP-112 (1)) and every activation
-     * the core objects to, for example on a PHP version below 8.2 (ANF-KERN-606). Then the tables are
+     * Refused are the activation for a single site of a network (ANF-WP-112 (1)), an activation while
+     * another plugin keeps the sessions of WordPress (ANF-WP-301) and every activation the core objects
+     * to, for example on a PHP version below 8.2 (ANF-KERN-606). Then the tables are
      * created (ANF-WP-113), the periodic checks scheduled (ANF-WP-405) and the activation reported to
      * the core (ANF-KERN-630), which refuses it if a step did not finish
      * ({@see self::complete_activation()}). Last, the way to the setup is prepared
@@ -129,12 +136,18 @@ final class PluginLifecycle
         if (array() !== $reasons) {
             self::refuse($reasons);
         }
-        \TuurioId\WordPress\Schema::install();
+        // Without every table nothing of the plugin can work; the activation is refused before anything
+        // is scheduled or recorded, and the next one tries again (ANF-WP-113, ANF-KERN-630).
+        if (array() !== \TuurioId\WordPress\Schema::install()) {
+            self::refuse(array(self::step_failed()));
+        }
         \TuurioId\WordPress\Cron::schedule();
         if (!is_string(get_site_option(self::VERSION_OPTION, \false))) {
             update_site_option(self::VERSION_OPTION, \TuurioId\WordPress\Plugin::VERSION);
         }
         self::complete_activation($events);
+        // The plugin runs again with WordPress's own store of sessions: a later replacement is mailed anew (ANF-WP-301).
+        \TuurioId\WordPress\CoreServices::instance()->session_store_notices->ended(\TuurioId\WordPress\Checks\SessionStoreCheck::CAUSE);
         // The administrator who activated is led to the setup with the next page (ANF-WP-421 (1)).
         \TuurioId\WordPress\SetupRedirect::remember();
     }
@@ -159,8 +172,17 @@ final class PluginLifecycle
         }
         if (!$finished) {
             \TuurioId\WordPress\Cron::unschedule();
-            self::refuse(array(__('Not every step of activating the plugin could be completed, so it was not activated. Please try again; if it happens again, contact wpsupport@tuurio.com.', 'tuurio-id-passkey-login-sso-2fa')));
+            self::refuse(array(self::step_failed()));
         }
+    }
+    /**
+     * Returns the reason of an activation refused because one of its steps failed.
+     *
+     * @return string The reason, translated; not escaped.
+     */
+    private static function step_failed(): string
+    {
+        return __('The plugin wasn\'t activated because one of the steps failed. Try again and email wpsupport@tuurio.com if it fails again.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Lists the reasons against an activation.
@@ -176,7 +198,22 @@ final class PluginLifecycle
         if ($in_network && !$network_wide) {
             return array(sprintf(
                 /* translators: 1: The name of the product, Tuurio ID. */
-                __('In a network, %1$s can only be activated for the whole network. Please activate it in the network administration under Plugins with "Network Activate".', 'tuurio-id-passkey-login-sso-2fa'),
+                __('In a multisite network, %1$s can only be activated for the whole network. Go to Network Admin → Plugins and click "Network Activate".', 'tuurio-id-passkey-login-sso-2fa'),
+                \TuurioId\WordPress\Wording::product()
+            ));
+        }
+        if (\TuurioId\WordPress\Checks\NetworksCheck::several()) {
+            return array(sprintf(
+                /* translators: 1: The name of the product, Tuurio ID. */
+                __('This installation has more than one network, so %1$s can\'t run. It works with one network only.', 'tuurio-id-passkey-login-sso-2fa'),
+                \TuurioId\WordPress\Wording::product()
+            ));
+        }
+        if (!\TuurioId\WordPress\SessionHooks::session_store_is_wordpress()) {
+            return array(sprintf(
+                /* translators: 1: Names of plugins, or the words "another plugin or the theme". 2: The name of the product, Tuurio ID. */
+                __('%2$s can\'t run while %1$s stores login sessions instead of WordPress. Turn off session storage there, then reactivate %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
+                \TuurioId\WordPress\Checks\SessionStoreCheck::names(new \TuurioId\WordPress\Checks\CallbackOwners(WP_PLUGIN_DIR, WPMU_PLUGIN_DIR)),
                 \TuurioId\WordPress\Wording::product()
             ));
         }
@@ -184,7 +221,7 @@ final class PluginLifecycle
             $objections = $events->objectionsToActivation();
         } catch (\RuntimeException $failure) {
             unset($failure);
-            return array(__('The plugin could not check whether it may run on this server, so it was not activated. Please try again; if it happens again, contact wpsupport@tuurio.com.', 'tuurio-id-passkey-login-sso-2fa'));
+            return array(__('The plugin couldn\'t check whether it can run on this server, so it wasn\'t activated. Retry and email wpsupport@tuurio.com if it fails again.', 'tuurio-id-passkey-login-sso-2fa'));
         }
         return array_map(static fn(UserMessage $message): string => \TuurioId\WordPress\Wording::text($message), $objections);
     }
@@ -216,24 +253,55 @@ final class PluginLifecycle
      * Brings tables, schedule and stored data to the current version; hooked into `plugins_loaded`.
      *
      * On a request without a change of the version it costs the two option reads of the layout of
-     * the tables and of the version, which WordPress keeps in its cache, and the look at the schedule.
-     * A first installation without a recorded version records the current one, because there is
-     * nothing to take over.
+     * the tables and of the version, which WordPress keeps in its cache, the look at the schedule and
+     * the read of {@see self::SYSTEM_ENTRIES_OPTION}. A first installation without a recorded version
+     * records the current one, because there is nothing to take over. The takeover of the values of
+     * WordPress's own entry points follows the update of the stored data and waits while it failed.
      */
     public static function upgrade(): void
     {
         \TuurioId\WordPress\Schema::upgrade();
         \TuurioId\WordPress\Cron::schedule();
+        self::$update_failed = \false;
         $stored = get_site_option(self::VERSION_OPTION, '');
-        if (\TuurioId\WordPress\Plugin::VERSION === $stored) {
-            return;
-        }
-        if (!is_string($stored) || '' === $stored) {
+        if (\TuurioId\WordPress\Plugin::VERSION !== $stored && (!is_string($stored) || '' === $stored)) {
             update_site_option(self::VERSION_OPTION, \TuurioId\WordPress\Plugin::VERSION);
+        } elseif (\TuurioId\WordPress\Plugin::VERSION !== $stored) {
+            $services = \TuurioId\WordPress\CoreServices::instance();
+            self::$update_failed = !self::update($services->host_events, $services->parts->short_lived, $stored);
+        }
+        // The takeover reads the data in the form the update of the core left them: only once the
+        // current version is recorded, which the update does last. While the update fails, or runs in
+        // another request, it waits for a later request.
+        if (\TuurioId\WordPress\Plugin::VERSION === get_site_option(self::VERSION_OPTION, '')) {
+            self::take_over_system_entries();
+        }
+    }
+    /**
+     * Takes the values an earlier version stored for the sign-in page and the registration form of
+     * WordPress over into the settings of their site, once (ANF-KERN-607 "Update", ANF-KERN-144 (7)).
+     *
+     * The takeover hangs on the core's mark, not on the version: it runs also when the stored version is
+     * the current one, and on a new installation, where it only sets the mark. Running it again changes
+     * nothing. A failure leaves everything as it was, shows administrators the notice of a failed update
+     * ({@see self::update_notice()}) and lets the next request try again (ANF-KERN-627).
+     */
+    private static function take_over_system_entries(): void
+    {
+        if ('1' === get_site_option(self::SYSTEM_ENTRIES_OPTION, '')) {
             return;
         }
-        $services = \TuurioId\WordPress\CoreServices::instance();
-        self::$update_failed = !self::update($services->host_events, $services->parts->short_lived, $stored);
+        try {
+            $update = \TuurioId\WordPress\CoreServices::instance()->system_entries;
+            if ($update->due()) {
+                $update->run();
+            }
+            update_site_option(self::SYSTEM_ENTRIES_OPTION, '1');
+        } catch (\RuntimeException $failure) {
+            // The core logged the failure; the next request runs the takeover again (ANF-KERN-627).
+            unset($failure);
+            self::$update_failed = \true;
+        }
     }
     /**
      * Runs the core's update from an earlier version and records the new version on success.
@@ -371,7 +439,11 @@ final class PluginLifecycle
                 \TuurioId\WordPress\Cron::unschedule();
                 $core = \TuurioId\WordPress\CoreServices::instance();
                 try {
-                    self::lock_past_page($core);
+                    // A plugin that switches itself off because another plugin keeps the sessions locks
+                    // nobody: the accounts sign in with a password until Tuurio ID is back (ANF-WP-301).
+                    if (!\TuurioId\WordPress\SessionStoreSwitch::switching_off()) {
+                        self::lock_past_page($core);
+                    }
                 } catch (\Throwable $failure) {
                     $core->log->error('tuurio-id.wp.lock-at-deactivation-failed', array('error' => $failure::class));
                 }

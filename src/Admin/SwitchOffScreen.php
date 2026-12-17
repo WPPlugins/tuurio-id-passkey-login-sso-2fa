@@ -106,7 +106,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     {
         check_admin_referer(\TuurioId\WordPress\Admin\Forms::ACTION_PREFIX . RemovePluginOperation::FORM);
         if (!\TuurioId\WordPress\Admin\Forms::installation_admin()) {
-            wp_die(esc_html(\TuurioId\WordPress\Admin\AdminTexts::not_allowed()), 403);
+            wp_die(esc_html(\TuurioId\WordPress\Admin\CheckTexts::not_allowed()), 403);
         }
         return RemovePluginOperation::ask($core, $request, AdminPages::url(self::PAGE));
     }
@@ -142,9 +142,9 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
         $names = array();
         foreach (array_slice($affected, 0, self::NAMED) as $account) {
             $user = Accounts::user($account);
-            $names[] = null === $user ? \TuurioId\WordPress\Admin\AdminTexts::account_gone() : Accounts::name($user);
+            $names[] = null === $user ? \TuurioId\WordPress\Admin\LinksTexts::account_gone() : Accounts::name($user);
         }
-        return new self($core->switch_off->page($request), $names, count($affected), \TuurioId\WordPress\Admin\Html::service($core), $message, RemovePluginOperation::outcome_from_address($message));
+        return new self($core->switch_off->page($request), $names, count($affected), \TuurioId\WordPress\Admin\Html::service(), $message, RemovePluginOperation::outcome_from_address($message));
     }
     /**
      * Lists the accounts switching off would affect (ANF-KERN-628 (1)): every linked account and every
@@ -212,9 +212,9 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     {
         $count = count(self::affected($core));
         if ($count > 0) {
-            return \TuurioId\WordPress\Admin\AdminTexts::before_deactivating_accounts($count, \TuurioId\WordPress\Admin\Html::service($core));
+            return \TuurioId\WordPress\Admin\SwitchOffTexts::before_deactivating_accounts($count, \TuurioId\WordPress\Admin\Html::service());
         }
-        return $core->settings->passwordLoginForUnlinked() ? null : \TuurioId\WordPress\Admin\AdminTexts::before_deactivating_password_off(\TuurioId\WordPress\Admin\Html::service($core));
+        return $core->settings->passwordLoginForUnlinked() ? null : \TuurioId\WordPress\Admin\SwitchOffTexts::before_deactivating_password_off(\TuurioId\WordPress\Admin\Html::service());
     }
     /**
      * Returns the address of WordPress's own deactivation of the plugin, with its nonce.
@@ -255,7 +255,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     {
         $page = $this->page;
         echo '<div class="wrap tuurio-id-switch-off">';
-        \TuurioId\WordPress\Admin\Html::head(\TuurioId\WordPress\Admin\AdminTexts::switch_off_title());
+        \TuurioId\WordPress\Admin\Html::head(\TuurioId\WordPress\Admin\SwitchOffTexts::switch_off_title());
         if (null === $this->removed) {
             \TuurioId\WordPress\Admin\Html::message($this->message, $this->service);
             \TuurioId\WordPress\Admin\Html::pending_operation(CoreServices::instance(), $this->service);
@@ -275,11 +275,11 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
                 echo '<p>' . esc_html(\TuurioId\WordPress\Admin\Html::say($notice, $this->service)) . '</p>';
             }
         }
-        echo '<div class="card"><h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::own_password_heading()) . '</h2><p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::own_password_offer()) . '</p>';
-        echo '<p><a class="button" href="' . esc_url(self_admin_url('profile.php') . '#password') . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::set_password()) . '</a></p></div>';
-        echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::affected_heading($this->count)) . '</h2>';
+        echo '<div class="card"><h2>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::own_password_heading()) . '</h2><p>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::own_password_offer()) . '</p>';
+        echo '<p><a class="button" href="' . esc_url(self_admin_url('profile.php') . '#password') . '">' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::set_password()) . '</a></p></div>';
+        echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::affected_heading($this->count)) . '</h2>';
         if (array() === $this->affected) {
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::affected_none()) . '</p>';
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::affected_none()) . '</p>';
         } else {
             echo '<ul class="ul-disc">';
             foreach ($this->affected as $name) {
@@ -287,7 +287,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
             }
             echo '</ul>';
             if ($this->count > count($this->affected)) {
-                echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::affected_more($this->count - count($this->affected))) . '</p>';
+                echo '<p>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::affected_more($this->count - count($this->affected))) . '</p>';
             }
         }
         $this->switch_off_form($page);
@@ -306,7 +306,9 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
         $service = '' === $removed['service'] ? $this->service : $removed['service'];
         echo '<div class="notice notice-success inline"><p>' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::RemovedStillAtTuurio, $service)) . '</p>';
         if (null !== $removed['admin']) {
-            echo '<p><a class="button" href="' . esc_url($removed['admin']) . '" rel="noopener noreferrer" target="_blank">' . esc_html(self::open_tenant_admin()) . '</a></p>';
+            echo '<p>';
+            \TuurioId\WordPress\Admin\ExternalLink::write($removed['admin'], self::open_tenant_admin(), 'button');
+            echo '</p>';
         }
         echo '<p>' . esc_html(self::still_installed()) . ' <a href="' . esc_url(self_admin_url('plugins.php')) . '">' . esc_html(self::to_plugin_list()) . '</a></p></div>';
     }
@@ -334,10 +336,10 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
         \TuurioId\WordPress\Admin\Html::hidden(FormTokens::FIELD, $token->value);
         \TuurioId\WordPress\Admin\Html::hidden(SwitchOff::LIST_FIELD, (string) $page->fingerprint);
         if (array() !== $page->lockable) {
-            echo '<fieldset><legend>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::lock_legend()) . '</legend>';
+            echo '<fieldset><legend>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::lock_legend()) . '</legend>';
             foreach ($page->lockable as $index => $account) {
                 $name = $page->names[$account->pool . '|' . $account->id] ?? '';
-                echo '<p><label><input type="checkbox" name="' . esc_attr(SwitchOff::keepField($index)) . '" value="' . esc_attr(SwitchOff::KEEP_YES) . '"> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::keep_unlocked('' === $name ? '#' . $account->id : $name)) . '</label></p>';
+                echo '<p><label><input type="checkbox" name="' . esc_attr(SwitchOff::keepField($index)) . '" value="' . esc_attr(SwitchOff::KEEP_YES) . '"> ' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::keep_unlocked('' === $name ? '#' . $account->id : $name)) . '</label></p>';
             }
             echo '</fieldset>';
         }
@@ -350,7 +352,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
      */
     private static function remove_heading(): string
     {
-        return __('Remove all data of the plugin', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Remove all plugin data', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns what the removal deletes and what stays (ANF-KERN-629).
@@ -362,7 +364,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     private static function remove_effect(string $service): string
     {
         /* translators: %1$s: name of the sign-in service */
-        return sprintf(__('This deletes the connections of the accounts, the waiting room, open requests, the settings, the access data and the log of the plugin. The accounts of this website stay. Every sign-in through %1$s ends, yours as well.', 'tuurio-id-passkey-login-sso-2fa'), $service);
+        return sprintf(__('The plugin deletes account links, logins awaiting approval, requests, settings, client credentials and the activity log. All sessions started with %1$s end, but user accounts are kept. On multisite, the plugin locks the listed accounts unless exempted below.', 'tuurio-id-passkey-login-sso-2fa'), $service);
     }
     /**
      * Returns the checks before the removal (ANF-KERN-421, ANF-KERN-423).
@@ -374,7 +376,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     private static function remove_checks(string $service): string
     {
         /* translators: %1$s: name of the sign-in service */
-        return sprintf(__('First you will be asked to sign in again at %1$s. If two-person approval is switched on, the data are deleted only after that approval.', 'tuurio-id-passkey-login-sso-2fa'), $service);
+        return sprintf(__('First, you\'ll be asked to log in again with %1$s. With two-person approval on, data is deleted only after another administrator approves.', 'tuurio-id-passkey-login-sso-2fa'), $service);
     }
     /**
      * Returns the label of the link to the tenant's administration.
@@ -383,7 +385,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
      */
     private static function open_tenant_admin(): string
     {
-        return __('Open the administration of your tenant', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Open the Tuurio ID admin dashboard', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns what applies to the plugin after the removal of its data.
@@ -392,7 +394,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
      */
     private static function still_installed(): string
     {
-        return __('The plugin stays installed and active, without data, as after a new installation. You can set it up again, or deactivate and delete it on the Plugins page of WordPress.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('The plugin stays active without data, as if newly installed. You can set it up again, or deactivate and delete it under Plugins.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the label of the link to the list of plugins.
@@ -401,7 +403,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
      */
     private static function to_plugin_list(): string
     {
-        return __('Go to the Plugins page of WordPress', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Go to the WordPress Plugins page', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Writes the lock list with the form that locks and leads to the deactivation of WordPress.
@@ -411,20 +413,23 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
     private function switch_off_form(SwitchOffPage $page): void
     {
         $token = $page->switchOffToken;
+        $lock = null !== $token && array() !== $page->lockable;
         echo '<div class="card">';
-        if (null !== $token && array() !== $page->lockable) {
-            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::lock_heading()) . '</h2>';
+        if ($lock) {
+            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::lock_heading()) . '</h2>';
             \TuurioId\WordPress\Admin\Html::form('switch_off', $token, array(SwitchOff::LIST_FIELD => (string) $page->fingerprint));
-            echo '<fieldset><legend>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::lock_legend()) . '</legend>';
+            echo '<fieldset><legend>' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::lock_legend()) . '</legend>';
             foreach ($page->lockable as $index => $account) {
                 $name = $page->names[$account->pool . '|' . $account->id] ?? '';
-                echo '<p><label><input type="checkbox" name="' . esc_attr(SwitchOff::keepField($index)) . '" value="' . esc_attr(SwitchOff::KEEP_YES) . '"> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::keep_unlocked('' === $name ? '#' . $account->id : $name)) . '</label></p>';
+                echo '<p><label><input type="checkbox" name="' . esc_attr(SwitchOff::keepField($index)) . '" value="' . esc_attr(SwitchOff::KEEP_YES) . '"> ' . esc_html(\TuurioId\WordPress\Admin\SwitchOffTexts::keep_unlocked('' === $name ? '#' . $account->id : $name)) . '</label></p>';
             }
             echo '</fieldset><p class="tuurio-id-actions">';
-            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\AdminTexts::lock_and_deactivate(), \true);
+            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\SwitchOffTexts::lock_and_deactivate(), \true);
             echo '</p></form>';
         }
-        echo '<p><a class="button" href="' . esc_url(self::deactivation_url()) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::deactivate_now()) . '</a></p></div>';
+        // The direct way locks the whole list with the default "lock" ({@see PluginLifecycle::lock_past_page()}),
+        // so its label says so whenever the list offers a lock (ANF-KERN-628).
+        echo '<p><a class="button" href="' . esc_url(self::deactivation_url()) . '">' . esc_html($lock ? \TuurioId\WordPress\Admin\SwitchOffTexts::deactivate_locking_all() : \TuurioId\WordPress\Admin\SwitchOffTexts::deactivate_now()) . '</a></p></div>';
     }
     /**
      * Writes the accounts locked at switching off, each with the form that lifts its lock.
@@ -440,7 +445,7 @@ final class SwitchOffScreen implements \TuurioId\WordPress\Admin\Screen
         echo '<h2>' . esc_html(Texts::text(UserMessage::LockedAtSwitchOff)) . '</h2><ul>';
         foreach ($page->locked as $account) {
             $user = Accounts::user($account);
-            echo '<li>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\AdminTexts::account_gone() : Accounts::name($user)) . ' ';
+            echo '<li>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\LinksTexts::account_gone() : Accounts::name($user)) . ' ';
             \TuurioId\WordPress\Admin\Html::form('unlock_account', $token, array(SwitchOff::ACCOUNT_FIELD => SwitchOff::lockKey($account)));
             \TuurioId\WordPress\Admin\Html::submit(Texts::text(UserMessage::UnlockAfterCheck));
             echo '</form></li>';

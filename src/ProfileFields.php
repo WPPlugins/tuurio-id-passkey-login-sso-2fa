@@ -22,6 +22,7 @@ defined('ABSPATH') || exit;
 use TuurioId\Core\AccountLink\Api\ProfileBoxView;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\UserMessage;
+use TuurioId\WordPress\Admin\ExternalLink;
 /**
  * Asks the core whether an account is linked and what its box says, and shows it with the host's
  * markup.
@@ -45,12 +46,12 @@ final class ProfileFields
      */
     public const NOTE_ID = 'tuurio-id-email-note';
     /**
-     * The only element the note on the address holds besides escaped text, for `wp_kses()`: the link
-     * to the account page at the sign-in service (ANF-KERN-433).
+     * What the note on the address holds besides escaped text, for `wp_kses()`: the link to the account
+     * page at the sign-in service, which opens a new tab (ANF-KERN-433, ANF-KERN-612).
      *
      * @var array<string, array<string, bool>>
      */
-    public const NOTE_HTML = array('a' => array('href' => \true));
+    public const NOTE_HTML = ExternalLink::ALLOWED_HTML;
     /**
      * Prevents instances; the class offers static entry points only.
      */
@@ -86,8 +87,15 @@ final class ProfileFields
         if (null === $box) {
             return;
         }
+        // The same section appears on the user's own profile and in the editor (ANF-KERN-610).
         $name = self::service_name($box);
-        echo '<h2>' . esc_html(\TuurioId\WordPress\Wording::product()) . '</h2><table class="form-table" role="presentation"><tbody>';
+        if (null === self::display_name($box)) {
+            $heading = __('Linked account', 'tuurio-id-passkey-login-sso-2fa');
+        } else {
+            /* translators: %s: Name of the login service as shown to visitors. */
+            $heading = sprintf(__('Account at “%s”', 'tuurio-id-passkey-login-sso-2fa'), $name);
+        }
+        echo '<h2>' . esc_html($heading) . '</h2><table class="form-table" role="presentation"><tbody>';
         echo '<tr><th scope="row">' . esc_html__('Connection', 'tuurio-id-passkey-login-sso-2fa') . '</th><td>';
         self::print_box_body($box, $name);
         echo '</td></tr></tbody></table>';
@@ -172,6 +180,10 @@ final class ProfileFields
      * Builds the note that the address is managed at the sign-in service, with the link to the
      * account page.
      *
+     * The link leads out of a form with entries, so it opens a new tab and comes from the one place for
+     * such links (ANF-KERN-612). At a website that is not connected the core names no account page, and
+     * the note stands without the link (ANF-KERN-748).
+     *
      * @param ProfileBoxView $box The box.
      *
      * @return string Escaped HTML.
@@ -179,8 +191,10 @@ final class ProfileFields
     public static function note(ProfileBoxView $box): string
     {
         $name = self::service_name($box);
+        $note = esc_html(\TuurioId\WordPress\Texts::format(UserMessage::ProfileBoxEmailNote, array($name)));
         // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- Property of the core's view.
-        return esc_html(\TuurioId\WordPress\Texts::format(UserMessage::ProfileBoxEmailNote, array($name))) . ' <a href="' . esc_url($box->accountPage) . '">' . esc_html(\TuurioId\WordPress\Texts::format(UserMessage::ProfileBoxAccountPage, array($name))) . '</a>';
+        $page = $box->accountPage;
+        return null === $page ? $note : $note . ' ' . ExternalLink::markup($page, \TuurioId\WordPress\Texts::format(UserMessage::ProfileBoxAccountPage, array($name)));
     }
     /**
      * Returns the service's name of a box.
@@ -191,8 +205,19 @@ final class ProfileFields
      */
     public static function service_name(ProfileBoxView $box): string
     {
+        return self::display_name($box) ?? \TuurioId\WordPress\Texts::text(UserMessage::ServiceNeutral);
+    }
+    /**
+     * Returns the visitor's service name before the fallback for running text.
+     *
+     * @param ProfileBoxView $box The box.
+     *
+     * @return string|null The display name, or null without branding.
+     */
+    private static function display_name(ProfileBoxView $box): ?string
+    {
         // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- Property of the core's view.
-        return $box->serviceName ?? \TuurioId\WordPress\Texts::text(UserMessage::ServiceNeutral);
+        return $box->serviceName;
     }
     /**
      * Returns the core's box for an account.
@@ -245,7 +270,7 @@ final class ProfileFields
      */
     public static function refused_text(): string
     {
-        return esc_html__('The e-mail address of this account is managed at the sign-in service and cannot be changed here.', 'tuurio-id-passkey-login-sso-2fa');
+        return esc_html__('The email address of this account is managed by the login service and cannot be changed here.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the core's reference of an account of WordPress.

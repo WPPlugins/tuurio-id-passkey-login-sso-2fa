@@ -119,7 +119,7 @@ final class SetupRedirect
      */
     private static function single_activation(): bool
     {
-        global $pagenow;
+        $pagenow = \TuurioId\WordPress\Site::admin_page_global('pagenow');
         // phpcs:disable WordPress.Security.NonceVerification.Recommended -- WordPress checked the nonce of the activation before it called the hook; this only reads which request it is.
         $action = isset($_GET['action']) && is_string($_GET['action']) ? sanitize_key(wp_unslash($_GET['action'])) : '';
         $plugin = isset($_GET['plugin']) && is_string($_GET['plugin']) ? sanitize_text_field(wp_unslash($_GET['plugin'])) : '';

@@ -9,7 +9,7 @@
  * the plugin; without such a lock no offer but the notice; a warning if the acting administrator may not
  * get back in), ANF-KERN-629 (1) to (3) (lock query first, then every session through Tuurio ends, then
  * every piece of data is deleted, website accounts stay; at the end the notice that the website stays at
- * Tuurio with the link to the tenant's administration Tuurio named), ANF-KERN-630 (1) (the locked
+ * Tuurio with the link to the clients in the tenant's administration), ANF-KERN-630 (1) (the locked
  * accounts are shown and stay locked until an administrator lifts the lock), ANF-KERN-204, ANF-KERN-429
  * and ANF-KERN-631.
  *
@@ -238,8 +238,8 @@ final class SwitchOff
             if ($this->lockChosen($lockable, $fields, $current->account, 'page') > 0) {
                 return \TuurioId\Core\Settings\Api\RemovalOutcome::refused($this->responses->withMessage($target, UserMessage::SwitchOffLockFailed));
             }
-            // Read before the deletion: the link to the tenant's administration that Tuurio named.
-            $adminUrl = \TuurioId\Core\Settings\Api\CoreSettings::tenantAdministrationIn($this->settings->snapshot());
+            // Read before the deletion: the link to the clients in the tenant's administration (ANF-KERN-748).
+            $adminUrl = \TuurioId\Core\Settings\Api\TuurioLinks::in($this->settings->snapshot(), \TuurioId\Core\Settings\Api\TuurioTarget::Clients);
             $this->lifecycle->endSignIn(SessionsLeftCheck::REMOVED);
             $wait = $this->waitBeforeDeletion($current->account);
             if ($wait > 0) {
@@ -304,7 +304,7 @@ final class SwitchOff
     public function removalState(AccountRef $requester): string
     {
         $stored = $this->settings->snapshot();
-        return hash('sha256', implode("\n", [self::fingerprint($this->lockable($requester)), (string) \TuurioId\Core\Settings\Api\CoreSettings::tenantAdministrationIn($stored), (string) \TuurioId\Core\Settings\Api\CoreSettings::connectionIn($stored)?->issuer->value]));
+        return hash('sha256', implode("\n", [self::fingerprint($this->lockable($requester)), (string) \TuurioId\Core\Settings\Api\TuurioLinks::in($stored, \TuurioId\Core\Settings\Api\TuurioTarget::Clients), (string) \TuurioId\Core\Settings\Api\CoreSettings::connectionIn($stored)?->issuer->value]));
     }
     /**
      * Removes the plugin's data for a checked critical operation: locks, end of every session through
@@ -361,8 +361,8 @@ final class SwitchOff
         if ($this->lockChosen($list, $fields, $acting, 'page') > 0) {
             throw new \RuntimeException('An account could not be locked; the plugin data stay');
         }
-        // Read before the deletion: the link to the tenant's administration that Tuurio named.
-        $adminUrl = \TuurioId\Core\Settings\Api\CoreSettings::tenantAdministrationIn($this->settings->snapshot());
+        // Read before the deletion: the link to the clients in the tenant's administration (ANF-KERN-748).
+        $adminUrl = \TuurioId\Core\Settings\Api\TuurioLinks::in($this->settings->snapshot(), \TuurioId\Core\Settings\Api\TuurioTarget::Clients);
         $this->lifecycle->endSignIn(SessionsLeftCheck::REMOVED);
         $wait = $this->waitBeforeDeletion($acting);
         if ($wait > 0) {

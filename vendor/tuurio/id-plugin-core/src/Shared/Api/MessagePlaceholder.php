@@ -24,10 +24,15 @@ namespace TuurioId\Core\Shared\Api;
 enum MessagePlaceholder : string
 {
     /**
-     * The name of the sign-in service: `Tuurio`, the tenant's own name, or the text of
+     * The name of the sign-in service: the tenant's own name, or the text of
      * {@see UserMessage::ServiceNeutral} when the tenant names none (ANF-KERN-610).
      */
     case ServiceName = 'service_name';
+    /**
+     * The tenant's display name as the name of its sign-in page, in the addition
+     * {@see UserMessage::ServiceSignInPage} of a text of the administration (ANF-KERN-610).
+     */
+    case SignInPageName = 'sign_in_page_name';
     /**
      * The address of the website, for example `https://www.example.org`.
      */
@@ -115,7 +120,7 @@ enum MessagePlaceholder : string
     /**
      * The address of the website without its scheme and closing slash, at the start of the subject of
      * an e-mail to administrators, so that a person who looks after several websites sees which one it
-     * is about (ANF-KERN-616; Marcus: the recipient understands the e-mail).
+     * is about (ANF-KERN-616, so that the recipient understands the e-mail).
      */
     case WebsiteHost = 'website_host';
     /**
@@ -134,6 +139,13 @@ enum MessagePlaceholder : string
      */
     case ExtensionName = 'extension_name';
     /**
+     * The main domain of the website, without its subdomains, for example `example.org` for
+     * `https://shop.example.org`; it follows the `@` of the example address under the sender details
+     * of the e-mails (ANF-KERN-742 (d)), so that the example looks like the operator's own address
+     * ({@see MessageValues::domain()}).
+     */
+    case WebsiteDomain = 'website_domain';
+    /**
      * Returns the note that tells translators what the placeholder holds.
      *
      * @return string One English sentence, shown to translators next to the text.
@@ -142,6 +154,7 @@ enum MessagePlaceholder : string
     {
         return match ($this) {
             self::ServiceName => 'The name of the sign-in service, for example Tuurio, or the replacement for an unnamed service, "the sign-in service".',
+            self::SignInPageName => 'The name the sign-in pages of the tenant show, for example Member Login; keep it inside the quotation marks of your language.',
             self::WebsiteAddress => 'The address of this website, for example https://www.example.org.',
             self::WebsiteName => 'The name of this website, for example My shop.',
             self::TenantDomain => 'The domain of the tenant at the sign-in service, for example example.id.tuurio.com.',
@@ -153,7 +166,7 @@ enum MessagePlaceholder : string
             self::AccountName => 'The name of an account on this website: its display name, with its user name in brackets when the two differ, for example Jane Smith (jsmith).',
             self::SettingNames => 'The changed settings, each with its label and its new value, for example "Four-eyes approval: off".',
             self::EmailAddress => 'An e-mail address, inserted exactly as given, for example jane@example.org.',
-            self::ChangeSummary => 'What the requested change does, as one sentence of the plugin without its full stop, for example "Remove the connection of the website account jsmith, which has access to the administration".',
+            self::ChangeSummary => 'What the requested change does, as one sentence of the plugin without its full stop, for example "Remove the connection of the website account jsmith, which has access to the admin area".',
             self::Link => 'A web address or an e-mail address, inserted exactly as given, for example https://www.example.org/confirm?code=… or support@example.org; keep it on a line of its own if the language needs that.',
             self::ConfirmationAddress => 'The address of the confirmation link; it must stay complete and unchanged.',
             self::NetworkAddress => 'An IP address or a network, inserted exactly as given, for example 192.0.2.1/32.',
@@ -162,6 +175,7 @@ enum MessagePlaceholder : string
             self::ExtensionList => 'One or more complete sentences about other extensions, each naming the extension, what it does to the sign-in and what to do; inserted as given, so put a space before and after it.',
             self::WebsiteHost => 'The address of this website without https:// and without the closing slash, for example www.example.org.',
             self::ExtensionName => 'The name of another plugin of this website, with its version where it is known, for example Example plugin 2.10.1.',
+            self::WebsiteDomain => 'The main domain of this website without subdomains, for example example.org; it follows the @ of an example e-mail address, so keep the @ right before it.',
             self::RoleName => 'The name of a user role of this website as the system shows it, for example Customer.',
             self::Sentence => 'A complete sentence that depends on the case, translated on its own; it may be empty, so keep it apart from the sentences around it.',
         };

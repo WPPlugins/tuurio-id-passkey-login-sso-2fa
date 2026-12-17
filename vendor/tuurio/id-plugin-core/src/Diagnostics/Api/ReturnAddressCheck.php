@@ -49,6 +49,13 @@ final class ReturnAddressCheck implements \TuurioId\Core\Diagnostics\Api\Diagnos
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         $value = Base64Url::encode($this->random->bytes(32));

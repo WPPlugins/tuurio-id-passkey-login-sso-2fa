@@ -28,6 +28,7 @@ use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AdminPage;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\PersonalDataItem;
@@ -38,7 +39,8 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -438,7 +440,7 @@ final class FurtherAdministrators implements PeriodicTask
         try {
             $name = $this->profiles->profile($account)?->label($account->id) ?? $account->id;
             $home = $this->site->currentSite()->homeUrl;
-            $result = $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::FurtherAdminUnseenSubject, UserMessage::FurtherAdminUnseenBody, [MessageValues::host($home), $name, $home, gmdate('Y-m-d', $seen), $this->administratorMail->pageAddress(AdminPage::LinkedAdministrators) ?: $home, MessageValues::provider()]);
+            $result = $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::FurtherAdminUnseenSubject, UserMessage::FurtherAdminUnseenBody, MailValues::website($home)->with(MessagePlaceholder::AccountName, $name)->with(MessagePlaceholder::Date, gmdate('Y-m-d', $seen))->with(MessagePlaceholder::Link, $this->administratorMail->entryAddress(AdminPage::LinkedAdministrators, EntryAnchor::account($account)) ?: $home));
         } catch (\Throwable $failure) {
             $this->logger->error('tuurio-id.further-administrators.notice-failed', ['account' => $account->id, 'pool' => $account->pool, 'error' => $failure::class]);
             return \false;

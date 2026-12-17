@@ -53,8 +53,12 @@ final class GuidedSetupPage
      *                                          Unix time, so that the page can show it (UC-01 step 3).
      * @param int|null          $interval       Seconds Tuurio asks to wait between two requests of an
      *                                          open run, so that a page asking by itself keeps it.
+     * @param bool              $newClient      True on a connected website: the guided way changes it
+     *                                          to a new client of the same tenant (ANF-KERN-749).
+     * @param ClientRenewalOutcome|null $outcome How the last change to a new client ended, with the
+     *                                          values to show under its message.
      */
-    public function __construct(public readonly \TuurioId\Core\Settings\Api\GuidedStep $step, public readonly ?UserMessage $reason = null, public readonly ?SiteAddress $main = null, public readonly array $additional = [], public readonly ?string $fingerprint = null, public readonly ?FormToken $startToken = null, public readonly ?FormToken $continueToken = null, public readonly ?FormToken $cancelToken = null, public readonly ?string $browserUrl = null, public readonly ?int $validUntil = null, public readonly ?int $interval = null)
+    public function __construct(public readonly \TuurioId\Core\Settings\Api\GuidedStep $step, public readonly ?UserMessage $reason = null, public readonly ?SiteAddress $main = null, public readonly array $additional = [], public readonly ?string $fingerprint = null, public readonly ?FormToken $startToken = null, public readonly ?FormToken $continueToken = null, public readonly ?FormToken $cancelToken = null, public readonly ?string $browserUrl = null, public readonly ?int $validUntil = null, public readonly ?int $interval = null, public readonly bool $newClient = \false, public readonly ?\TuurioId\Core\Settings\Api\ClientRenewalOutcome $outcome = null)
     {
     }
     /**

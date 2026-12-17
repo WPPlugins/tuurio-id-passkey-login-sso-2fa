@@ -19,8 +19,10 @@ namespace TuurioId\WordPress;
 defined('ABSPATH') || exit;
 use TuurioId\Core\Binding\Api\AreaMembership;
 use TuurioId\Core\Binding\Api\SiteArea;
+use TuurioId\Core\Binding\Api\DividedInstallation;
 use TuurioId\Core\Binding\Api\SiteAreas;
 use TuurioId\Core\Shared\Api\AccountRef;
+use TuurioId\Core\Shared\Api\InvalidInput;
 /**
  * Reads sites, members and administrators from WordPress at every query, never from the request.
  *
@@ -29,8 +31,10 @@ use TuurioId\Core\Shared\Api\AccountRef;
  * {@see Site::currentSite()} builds it from the site's stored settings. On a single site every existing
  * account is a member, and the administrators of the one area are those of the whole installation, so
  * {@see self::administrators()} names none there (the interface leaves those out).
+ *
+ * @implements \IteratorAggregate<string, \Closure(): list<string>>
  */
-final class Areas implements SiteAreas, AreaMembership
+final class Areas implements SiteAreas, AreaMembership, DividedInstallation, \IteratorAggregate
 {
     /**
      * The actions of WordPress that report a stored change of a value of an account.
@@ -46,34 +50,117 @@ final class Areas implements SiteAreas, AreaMembership
     /**
      * {@inheritDoc}
      *
+     * A network of sites is divided into sites, also while one site is active (ANF-KERN-140).
+     */
+    public function dividedIntoAreas(): bool
+    {
+        return is_multisite();
+    }
+    /**
+     * {@inheritDoc}
+     *
      * In a network every site that is neither deleted, archived nor marked as spam, because only those
      * answer requests. The main site of the network comes first (`get_main_site_id()`), whatever its
      * ID: its first address is the main address whose logout notification address is registered at
      * Tuurio (ANF-KERN-138 (1), ANF-WP-112). The order of `get_sites()` alone, by ID, does not ensure
      * that, as the main site of a network need not have the lowest ID.
      *
-     * @throws \TuurioId\Core\Shared\Api\InvalidInput If the stored address of a site is not an `https`
-     *                                                address.
+     * Only sites with valid addresses can be return targets. Never silently designate a different
+     * main site for logout notifications (ANF-KERN-138). The network check lists faulty site IDs.
+     *
+     * @throws InvalidInput If the main site or the single site has no usable address.
      */
     public function areas(): array
     {
         if (!is_multisite()) {
             return array(self::area_of_current_site());
         }
-        $main = get_main_site_id();
-        $ids = array_map('intval', get_sites(array('fields' => 'ids', 'number' => 0, 'deleted' => 0, 'archived' => 0, 'spam' => 0)));
+        $network = self::network_sites();
+        if (($network['areas'][0]->area ?? null) !== $network['main']) {
+            throw new InvalidInput('The main site has no usable address');
+        }
+        return $network['areas'];
+    }
+    /**
+     * Returns the site IDs for the network diagnosis, without publishing any invalid URL.
+     *
+     * @return list<string> The affected sites, in network order.
+     */
+    public static function invalid_sites(): array
+    {
+        return is_multisite() ? self::network_sites()['invalid'] : array();
+    }
+    /**
+     * Lists all active site IDs without depending on their addresses (ANF-KERN-140, ANF-KERN-615).
+     *
+     * @return \Traversable<string, \Closure(): list<string>> Active IDs and lazy base addresses for imprints.
+     */
+    public function getIterator(): \Traversable
+    {
+        if (!is_multisite()) {
+            yield $this->currentArea() => static fn(): array => array(\TuurioId\WordPress\Site::base_url());
+            return;
+        }
+        foreach (self::active_sites(get_main_site_id()) as $id) {
+            yield (string) $id => static function () use ($id): array {
+                $home = self::site_option($id, 'home');
+                return is_string($home) && '' !== $home ? array(trailingslashit($home)) : array();
+            };
+        }
+    }
+    /**
+     * Identifies the selected site when it cannot supply a usable sign-in address (UC-02).
+     *
+     * @param string $area The active site ID from the settings form.
+     * @return string The name and ID, or just the ID if the name is missing.
+     */
+    public static function site_label(string $area): string
+    {
+        $id = \TuurioId\WordPress\NetworkSites::id($area);
+        $name = null === $id ? null : self::site_option($id, 'blogname');
+        return is_string($name) && '' !== $name ? html_entity_decode($name, \ENT_QUOTES, 'UTF-8') . ' (#' . $area . ')' : '#' . $area;
+    }
+    /**
+     * Restores the caller's site if a callback interrupts the host's own switch back (ANF-WP-114).
+     *
+     * @param int    $id  The active site ID.
+     * @param string $key The site option.
+     * @return mixed The option as stored by the host.
+     */
+    private static function site_option(int $id, string $key): mixed
+    {
+        return \TuurioId\WordPress\NetworkSites::on_site($id, static fn(): mixed => get_blog_option($id, $key));
+    }
+    /**
+     * Reads the network in the same order for identifiers and addresses.
+     *
+     * @param int $main The main site ID.
+     * @return list<int> Every active site once, main site first.
+     */
+    private static function active_sites(int $main): array
+    {
+        $ids = \TuurioId\WordPress\NetworkSites::query(array('deleted' => 0, 'archived' => 0, 'spam' => 0))->ids();
         $first = array_values(array_filter($ids, static fn(int $id): bool => $id === $main));
+        return array_merge($first, array_values(array_diff($ids, $first)));
+    }
+    /**
+     * Reads addresses afresh so that repairing a site takes effect on the next query.
+     *
+     * @return array{main: string, areas: list<SiteArea>, invalid: list<string>} Main ID, usable areas and rejected site IDs.
+     */
+    private static function network_sites(): array
+    {
+        $main = get_main_site_id();
         $areas = array();
-        foreach (array_merge($first, array_values(array_diff($ids, $first))) as $site_id) {
-            $depth = self::switch_depth();
+        $invalid = array();
+        foreach (self::active_sites($main) as $site_id) {
             try {
-                switch_to_blog((int) $site_id);
-                $areas[] = self::area_of_current_site();
-            } finally {
-                self::restore_site($depth);
+                $areas[] = \TuurioId\WordPress\NetworkSites::on_site($site_id, static fn(): SiteArea => self::area_of_current_site());
+            } catch (InvalidInput) {
+                $invalid[] = (string) $site_id;
             }
         }
-        return $areas;
+        return array('main' => (string) $main, 'areas' => $areas, 'invalid' => $invalid);
     }
     /**
      * {@inheritDoc}
@@ -156,7 +243,7 @@ final class Areas implements SiteAreas, AreaMembership
      */
     public function admit(AccountRef $account, string $area, string $role): string
     {
-        $depth = self::switch_depth();
+        $depth = \TuurioId\WordPress\NetworkSites::switch_depth();
         try {
             $site_id = self::site_id($area);
             $user = \TuurioId\WordPress\Accounts::user($account);
@@ -172,7 +259,7 @@ final class Areas implements SiteAreas, AreaMembership
             }
             return self::admit_to_site($user_id, $site_id, $role);
         } finally {
-            self::restore_site($depth);
+            \TuurioId\WordPress\NetworkSites::restore_site($depth);
         }
     }
     /**
@@ -194,8 +281,11 @@ final class Areas implements SiteAreas, AreaMembership
         $own = null;
         $writing = \false;
         $guard = static function (mixed $allowed, mixed $for_user = 0, mixed $for_role = '', mixed $for_site = 0) use ($user_id, $site_id, &$writing): mixed {
-            if (\true !== $allowed || $writing || !is_numeric($for_user) || (int) $for_user !== $user_id || !is_numeric($for_site) || (int) $for_site !== $site_id) {
+            if (\true !== $allowed || $writing || !is_numeric($for_user) || (int) $for_user !== $user_id || \TuurioId\WordPress\NetworkSites::id($for_site) !== $site_id) {
                 return $allowed;
+            }
+            if (get_current_blog_id() !== $site_id) {
+                return new \WP_Error('tuurio_id_site_changed', 'The selected site changed during admission');
             }
             if (array() !== self::stored_membership($user_id, $site_id)) {
                 return new \WP_Error(self::MEMBER_ALREADY, 'The account is a member of the site already');
@@ -324,16 +414,21 @@ final class Areas implements SiteAreas, AreaMembership
      * @return list<string> The stored values in their stored form: none if the account is no member,
      *                      one for a member.
      *
-     * @throws \RuntimeException If the database does not answer the read.
+     * @throws \RuntimeException If the database does not answer or a query filter changes sites.
      *
      * @phpstan-impure
      */
     private static function stored_membership(int $user_id, int $site_id): array
     {
         global $wpdb;
+        $caller = get_current_blog_id();
         $stored = array();
         foreach (\TuurioId\WordPress\Database::column($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id = %d AND meta_key = %s ORDER BY umeta_id', $wpdb->usermeta, $user_id, self::membership_key($site_id))) as $value) {
             $stored[] = is_scalar($value) ? (string) $value : '';
+        }
+        // Both admission and rollback use this result immediately before WordPress writes.
+        if (get_current_blog_id() !== $caller) {
+            throw new \RuntimeException('The current site changed while reading membership');
         }
         return $stored;
     }
@@ -371,45 +466,26 @@ final class Areas implements SiteAreas, AreaMembership
             return;
         }
         clean_user_cache($user_id);
+        // Role checks may visit other sites and return. Check the target after those callbacks,
+        // immediately before WordPress takes the membership away.
+        $guard = static function (int $account, int $site) use ($user_id, $site_id, $own): void {
+            if ($account === $user_id && $site === $site_id && (get_current_blog_id() !== $site_id || array($own) !== self::stored_membership($user_id, $site_id))) {
+                throw new \RuntimeException('The membership changed during rollback');
+            }
+        };
+        add_action('remove_user_from_blog', $guard, \PHP_INT_MAX, 2);
         try {
-            $removed = remove_user_from_blog($user_id, $site_id);
+            $removed = \TuurioId\WordPress\NetworkSites::on_site($site_id, static fn() => remove_user_from_blog($user_id, $site_id));
         } catch (\Throwable $failure) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A fixed message; the previous failure is kept for the log, never shown.
             throw new \RuntimeException('WordPress could not undo the admission', 0, $failure);
+        } finally {
+            remove_action('remove_user_from_blog', $guard, \PHP_INT_MAX);
         }
         clean_user_cache($user_id);
         if (is_wp_error($removed) || array() !== self::stored_membership($user_id, $site_id)) {
             // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- A fixed message; the previous failure is kept for the log, never shown.
             throw new \RuntimeException('WordPress could not undo the admission', 0, $cause);
-        }
-    }
-    /**
-     * Counts the sites WordPress is switched through at this moment.
-     *
-     * @return int The depth of WordPress's stack of switched sites; 0 if it is on the site of the request.
-     */
-    private static function switch_depth(): int
-    {
-        $stack = $GLOBALS['_wp_switched_stack'] ?? null;
-        return is_array($stack) ? count($stack) : 0;
-    }
-    /**
-     * Switches back until WordPress is no deeper in switched sites than a caller was.
-     *
-     * `add_user_to_blog()` and `remove_user_from_blog()` switch to the site and switch back at their
-     * end; a hook that throws in between skips that, and a hook that throws while WordPress switches
-     * leaves the switch standing as well. Switching back as often as the stack grew restores
-     * the caller's site, the roles of that site and the current account's view of it, which WordPress
-     * all moves with every switch (ANF-KERN-502).
-     *
-     * @param int $depth The depth to return to ({@see self::switch_depth()}).
-     */
-    private static function restore_site(int $depth): void
-    {
-        while (self::switch_depth() > $depth) {
-            if (!restore_current_blog()) {
-                break;
-            }
         }
     }
     /**
@@ -426,9 +502,7 @@ final class Areas implements SiteAreas, AreaMembership
         if (null === $site_id || !is_multisite()) {
             return array();
         }
-        $depth = self::switch_depth();
-        try {
-            switch_to_blog($site_id);
+        return \TuurioId\WordPress\NetworkSites::on_site($site_id, static function () use ($site_id): array {
             $administrators = array();
             foreach (get_users(array('blog_id' => $site_id, 'capability' => \TuurioId\WordPress\Plugin::ADMIN_CAPABILITY, 'fields' => 'ID')) as $id) {
                 $user = new \WP_User((int) $id);
@@ -437,9 +511,7 @@ final class Areas implements SiteAreas, AreaMembership
                 }
             }
             return $administrators;
-        } finally {
-            self::restore_site($depth);
-        }
+        });
     }
     /**
      * Returns the site of an area.
@@ -451,15 +523,15 @@ final class Areas implements SiteAreas, AreaMembership
      */
     public static function site_id(string $area): ?int
     {
-        if (1 !== preg_match('/^[1-9][0-9]{0,18}$/D', $area)) {
+        $site_id = \TuurioId\WordPress\NetworkSites::id($area);
+        if (null === $site_id) {
             return null;
         }
-        $site_id = (int) $area;
         if (!is_multisite()) {
             return get_current_blog_id() === $site_id ? $site_id : null;
         }
-        $site = get_site($site_id);
-        return $site instanceof \WP_Site && '1' !== (string) $site->deleted ? $site_id : null;
+        $site = \TuurioId\WordPress\NetworkSites::on_site(get_current_blog_id(), static fn() => get_site($site_id));
+        return $site instanceof \WP_Site && \TuurioId\WordPress\NetworkSites::id($site->blog_id) === $site_id && '1' !== (string) $site->deleted ? $site_id : null;
     }
     /**
      * Describes the current site as an area.
@@ -481,18 +553,12 @@ final class Areas implements SiteAreas, AreaMembership
      */
     private static function roles_on(int $site_id): array
     {
-        $depth = self::switch_depth();
-        try {
-            if (get_current_blog_id() !== $site_id) {
-                switch_to_blog($site_id);
-            }
+        return \TuurioId\WordPress\NetworkSites::on_site($site_id, static function (): array {
             $roles = array();
             foreach (wp_roles()->roles as $role => $definition) {
                 $roles[(string) $role] = is_array($definition['capabilities'] ?? null) ? $definition['capabilities'] : array();
             }
             return $roles;
-        } finally {
-            self::restore_site($depth);
-        }
+        });
     }
 }

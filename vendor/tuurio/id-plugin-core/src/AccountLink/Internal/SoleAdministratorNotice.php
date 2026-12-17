@@ -19,9 +19,11 @@ use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\AccountRef;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Used by the removal of a link and by the reports of the host, which each know when the account goes.
@@ -88,7 +90,7 @@ final class SoleAdministratorNotice
         try {
             $home = $this->site->currentSite()->homeUrl;
             // The e-mail leads to the task "further administrator" and to the connected accounts.
-            $values = [MessageValues::host($home), $this->name($affected), $home, $this->administrators?->pageAddress(AdminPage::YourAccess) ?? '' ?: $home, $this->administrators?->pageAddress(AdminPage::LinkedAccounts) ?? '' ?: $home];
+            $values = MailValues::website($home)->with(MessagePlaceholder::AccountName, $this->name($affected))->with(MessagePlaceholder::Link, $this->administrators?->pageAddress(AdminPage::YourAccess) ?? '' ?: $home)->with(MessagePlaceholder::Link, $this->administrators?->pageAddress(AdminPage::LinkedAccounts) ?? '' ?: $home);
             if ($actor === null) {
                 $body = UserMessage::SoleAdminLeftBody;
             } else {
@@ -97,9 +99,8 @@ final class SoleAdministratorNotice
                     self::CAUSE_RIGHTS => UserMessage::SoleAdminLeftRightsBody,
                     default => UserMessage::SoleAdminLeftUnlinkedBody,
                 };
-                $values[] = $this->name($actor);
+                $values = $values->with(MessagePlaceholder::AccountName, $this->name($actor));
             }
-            $values[] = MessageValues::provider();
         } catch (\Throwable $failure) {
             $this->audit->record('tuurio-id.administrators.sole-notice-failed', $actor, $affected, null, ['cause' => $cause, 'error' => $failure::class]);
             return;
@@ -107,7 +108,7 @@ final class SoleAdministratorNotice
         $this->audit->record('tuurio-id.administrators.sole-left', $actor, $affected, null, ['cause' => $cause, 'remaining' => $remaining->pool . '|' . $remaining->id]);
         foreach ($affected->equals($remaining) ? [$affected] : [$affected, $remaining] as $recipient) {
             try {
-                $sent = $this->mailer->sendToAccount($recipient, UserMessage::SoleAdminLeftSubject, $body, $values);
+                $sent = NamedMail::toAccount($this->mailer, $recipient, UserMessage::SoleAdminLeftSubject, $body, $values);
             } catch (\Throwable) {
                 $sent = \false;
             }

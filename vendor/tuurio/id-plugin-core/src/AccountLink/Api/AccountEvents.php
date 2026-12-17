@@ -189,8 +189,13 @@ final class AccountEvents implements AccountEventListener, AccountStateListener
         $sole = $change !== HostEvents::CHANGE_WITHDRAW_BACKEND_ACCESS && $this->links->soleAdministratorWithout($account) !== null ? [$change === HostEvents::CHANGE_DELETE ? UserMessage::DeleteSoleAdminWarning : UserMessage::RightsSoleAdminWarning] : [];
         if ($change === HostEvents::CHANGE_WITHDRAW_ADMINISTRATION) {
             // The account keeps its other rights; whether a way into the backend stays is asked with the
-            // withdrawal of the backend access.
-            return $sole;
+            // withdrawal of the backend access. With several areas only the installation's
+            // administrators are a way in, so losing that right can remove the last one even where the
+            // account keeps the backend of one area (ANF-KERN-123, ANF-KERN-140).
+            if (!$this->unlinking->installationAdministratorsOnly() || !$this->links->isUsableLinkedBackendAccount($account) && !$this->isLastUnlinkedPath($account) || $this->unlinking->leavesAccessPath($account)) {
+                return $sole;
+            }
+            return [...$sole, UserMessage::LastAccessPathWarning];
         }
         if (!$this->links->isUsableLinkedBackendAccount($account) && !$this->isLastUnlinkedPath($account)) {
             return $sole;

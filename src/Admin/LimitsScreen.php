@@ -19,8 +19,9 @@ use TuurioId\Core\Diagnostics\Api\DiagnosisStatus;
 use TuurioId\Core\Diagnostics\Api\ResidualRisk;
 use TuurioId\Core\Diagnostics\Api\ResidualRisks;
 use TuurioId\Core\Protection\Api\FormToken;
-use TuurioId\Core\Protection\Api\HardeningLink;
 use TuurioId\Core\Settings\Api\CoreSettings;
+use TuurioId\Core\Settings\Api\TuurioLinks;
+use TuurioId\Core\Settings\Api\TuurioTarget;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\AdminPages;
 use TuurioId\WordPress\Checks\CallbackOwners;
@@ -29,6 +30,7 @@ use TuurioId\WordPress\Checks\PluginPropertyCheck;
 use TuurioId\WordPress\CoreServices;
 use TuurioId\WordPress\HostDiagnosis;
 use TuurioId\WordPress\OtherPlugins\KnownPlugins;
+use TuurioId\WordPress\SettingsScreen;
 use TuurioId\WordPress\Texts;
 /**
  * Shows every entry once, in two groups: first how this website stands for the entries the plugin
@@ -55,8 +57,11 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
     public const PAGE = AdminPages::LIMITS;
     /**
      * The entries the page shows with the state of this website, in the order they are shown.
+     *
+     * `GR-22` stands here only while the two-person approval is switched off by itself (ANF-KERN-425,
+     * ANF-KERN-634 (3)); otherwise it stands with what to keep in mind.
      */
-    public const ON_THIS_WEBSITE = array('GR-05', 'GR-04', 'GR-07', 'GR-10');
+    public const ON_THIS_WEBSITE = array('GR-05', 'GR-04', 'GR-22', 'GR-07', 'GR-10');
     /**
      * The checks of the diagnosis about other plugins whose finding the page points to above its
      * entries: a login form of another plugin, a plugin that cannot cope with a sign-in through
@@ -118,7 +123,7 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
     public static function read(CoreServices $core, ServerRequestInterface $request, ?UserMessage $refused): self
     {
         $pending = $core->residual_risks->pending();
-        return new self($pending, $core->residual_risks->entries(), array() === $pending ? null : $core->residual_risks->form($request), \TuurioId\WordPress\Admin\Html::service($core), $refused, self::site($core));
+        return new self($pending, $core->residual_risks->entries(), array() === $pending ? null : $core->residual_risks->form($request), \TuurioId\WordPress\Admin\Html::service(), $refused, self::site($core));
     }
     /**
      * Tells how this website stands for the entries of {@see self::ON_THIS_WEBSITE}.
@@ -141,10 +146,10 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
      */
     public static function site(CoreServices $core): array
     {
-        $service = \TuurioId\WordPress\Admin\Html::service($core);
-        $diagnosis = array(AdminPages::url(AdminPages::DIAGNOSIS), \TuurioId\WordPress\Admin\AdminTexts::limits_action('diagnosis', $service));
-        $plugins = array(AdminPages::tab(AdminPages::DIAGNOSIS, \TuurioId\WordPress\Admin\DiagnosisScreen::TAB_PLUGINS), \TuurioId\WordPress\Admin\AdminTexts::limits_action('plugins', $service));
-        $sign_in = array(AdminPages::tab(AdminPages::SETTINGS, 'sign-in'), \TuurioId\WordPress\Admin\AdminTexts::limits_action('sign_in', $service));
+        $service = \TuurioId\WordPress\Admin\Html::service();
+        $diagnosis = array(AdminPages::url(AdminPages::DIAGNOSIS), \TuurioId\WordPress\Admin\LimitsTexts::limits_action('diagnosis', $service));
+        $plugins = array(AdminPages::url(AdminPages::OTHER_PLUGINS), \TuurioId\WordPress\Admin\LimitsTexts::limits_action('plugins', $service));
+        $sign_in = array(AdminPages::tab(AdminPages::SETTINGS, SettingsScreen::NEW_ACCOUNTS), \TuurioId\WordPress\Admin\LimitsTexts::limits_action('sign_in', $service));
         $past = (new PluginPropertyCheck(KnownPlugins::SIGN_IN_WAY_PAST, new CallbackOwners(WP_PLUGIN_DIR, WPMU_PLUGIN_DIR)))->run();
         $found = DiagnosisStatus::Ok !== $past->status;
         $runs = DiagnosisStatus::Ok === (new PeriodicChecksCheck())->run()->status;
@@ -155,9 +160,28 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
         } else {
             $create = array(self::IN_ORDER, 'off', null);
         }
-        $connection = $core->settings->connection();
-        $tuurio = null === $connection ? null : HardeningLink::TuurioAdministration->tuurioUrl($connection->issuer);
-        return array('GR-05' => self::fact($found ? self::ATTENTION : self::IN_ORDER, $found ? 'found' : 'none', $found ? $plugins : null, array_map('strval', $past->values)), 'GR-04' => self::fact($runs ? self::IN_ORDER : self::ATTENTION, $runs ? 'running' : 'stopped', $runs ? null : $diagnosis), 'GR-07' => self::fact($create[0], $create[1], $create[2]), 'GR-10' => self::fact(self::TO_CHECK, 'unseen', null === $tuurio ? null : array($tuurio, \TuurioId\WordPress\Admin\AdminTexts::limits_action('tuurio', $service))));
+        $tuurio = TuurioLinks::in($core->settings->snapshot(), TuurioTarget::Administration);
+        $site = array('GR-05' => self::fact($found ? self::ATTENTION : self::IN_ORDER, $found ? 'found' : 'none', $found ? $plugins : null, array_map('strval', $past->values)), 'GR-04' => self::fact($runs ? self::IN_ORDER : self::ATTENTION, $runs ? 'running' : 'stopped', $runs ? null : $diagnosis));
+        if (null !== $core->four_eyes->notice()) {
+            // The case of GR-22: the approval switched itself off and was not switched on again.
+            $site['GR-22'] = self::fact(self::ATTENTION, 'switched_off', array(AdminPages::tab(AdminPages::SETTINGS, 'security'), \TuurioId\WordPress\Admin\LimitsTexts::limits_action('security', $service)));
+        }
+        $site['GR-07'] = self::fact($create[0], $create[1], $create[2]);
+        $site['GR-10'] = self::fact(self::TO_CHECK, 'unseen', null === $tuurio ? null : array($tuurio, \TuurioId\WordPress\Admin\LimitsTexts::limits_action('tuurio', $service)));
+        return $site;
+    }
+    /**
+     * Counts the entries that apply to this website and where the administrator can do something: those
+     * whose state is not "in order" ({@see self::site()}). The last step of the setup names this number
+     * with the way to the page (ANF-KERN-634 (1), ANF-KERN-637 (c)).
+     *
+     * @param array<string, array{state: string, variant: string, names: list<string>, link: array{0: string, 1: string}|null}> $site How this website stands ({@see self::site()}).
+     *
+     * @return int The number of entries.
+     */
+    public static function applicable(array $site): int
+    {
+        return count(array_filter($site, static fn(array $fact): bool => self::IN_ORDER !== $fact['state']));
     }
     /**
      * Counts the checks of {@see self::PLUGIN_WARNINGS} that are not in order on this website.
@@ -169,18 +193,37 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
      */
     public static function plugin_findings(): int
     {
+        return self::plugin_summary()[0];
+    }
+    /**
+     * Keeps the strongest notice and the count from the same readings of the plugin settings.
+     *
+     * @return array{int, string} The number of findings and the WordPress notice type.
+     */
+    private static function plugin_summary(): array
+    {
         $found = 0;
+        $type = 'info';
         foreach (HostDiagnosis::checks() as $check) {
             if (!in_array($check->id(), self::PLUGIN_WARNINGS, \true)) {
                 continue;
             }
             try {
-                $found += DiagnosisStatus::Ok === $check->run()->status ? 0 : 1;
+                $result = $check->run();
             } catch (\Throwable) {
                 continue;
             }
+            if (DiagnosisStatus::Ok === $result->status) {
+                continue;
+            }
+            ++$found;
+            if (DiagnosisStatus::Error === $result->status) {
+                $type = 'error';
+            } elseif ($result->urgent && 'info' === $type) {
+                $type = 'warning';
+            }
         }
-        return $found;
+        return array($found, $type);
     }
     /**
      * Builds what {@see self::site()} says about one entry.
@@ -216,49 +259,33 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
         $fresh = array_values(array_map(static fn(ResidualRisk $entry): string => $entry->id, $this->pending));
         self::entries($this->entries, $this->service, $this->site, $fresh);
         if (null !== $this->token) {
-            self::confirm_form($this->pending, $this->token, array(), null);
+            self::confirm_form($this->pending, $this->token);
         }
         echo '</div>';
     }
     /**
-     * Writes the entries that wait with the form that confirms them.
-     *
-     * @param ResidualRisk[]                                                                                                    $pending The entries.
-     * @param FormToken                                                                                                         $token   The protection value of the form.
-     * @param string                                                                                                            $service The name of the sign-in service.
-     * @param array<string, string>                                                                                             $query   Values of the form's address, for the page it leads back to.
-     * @param string|null                                                                                                       $button  The label of the button, or null for the core's "I have read this".
-     * @param array<string, array{state: string, variant: string, names: list<string>, link: array{0: string, 1: string}|null}> $site    How this website stands ({@see self::site()}).
-     */
-    public static function confirmation(array $pending, FormToken $token, string $service, array $query, ?string $button = null, array $site = array()): void
-    {
-        self::entries($pending, $service, $site);
-        self::confirm_form($pending, $token, $query, $button);
-    }
-    /**
      * Writes the form that confirms the entries the page showed as read.
      *
-     * @param ResidualRisk[]        $pending The entries that wait.
-     * @param FormToken             $token   The protection value of the form.
-     * @param array<string, string> $query   Values of the form's address.
-     * @param string|null           $button  The label of the button, or null for the core's "I have read this".
+     * The confirmation is voluntary; no step of the setup waits for it (ANF-KERN-634 (1)).
+     *
+     * @param ResidualRisk[] $pending The entries that wait.
+     * @param FormToken      $token   The protection value of the form.
      */
-    private static function confirm_form(array $pending, FormToken $token, array $query, ?string $button): void
+    private static function confirm_form(array $pending, FormToken $token): void
     {
-        \TuurioId\WordPress\Admin\Html::form('risks_confirm', $token, array(ResidualRisks::SHOWN_FIELD => implode(',', array_map(static fn(ResidualRisk $entry): string => $entry->id, $pending))), $query);
+        \TuurioId\WordPress\Admin\Html::form('risks_confirm', $token, array(ResidualRisks::SHOWN_FIELD => implode(',', array_map(static fn(ResidualRisk $entry): string => $entry->id, $pending))));
         echo '<p class="tuurio-id-actions">';
-        \TuurioId\WordPress\Admin\Html::submit($button ?? Texts::text(UserMessage::RisksConfirm), \true);
+        \TuurioId\WordPress\Admin\Html::submit(Texts::text(UserMessage::RisksConfirm), \true);
         echo '</p></form>';
     }
     /**
-     * Writes entries in their two groups, below the sentence that says how many of them need the
-     * administrator (ANF-KERN-634).
+     * Writes the entries: on top those that need the administrator and the new ones, below them, folded
+     * with their number, those in order and those that apply only at a later change (ANF-KERN-634 (1),
+     * (1a), (4)).
      *
-     * The first group holds the entries with the state of this website ({@see self::ON_THIS_WEBSITE}),
-     * the second what to keep in mind before a change. Every entry is shown, with a sentence of what
-     * the administrator can do. A group without an entry is left out. Where the state of the website
-     * is shown and a check about other plugins has a finding ({@see self::plugin_findings()}), a
-     * warning above the groups leads to the list of the other plugins (ANF-WP-211).
+     * No entry is left out. Where the state of the website is shown and a check about other plugins has
+     * a finding ({@see self::plugin_findings()}), a notice above the entries leads to the list of the
+     * other plugins (ANF-WP-211).
      *
      * @param ResidualRisk[]                                                                                                    $entries The entries.
      * @param string                                                                                                            $service The name of the sign-in service.
@@ -267,94 +294,100 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
      */
     public static function entries(array $entries, string $service, array $site = array(), array $fresh = array()): void
     {
-        $here = array();
+        $top = array();
+        $fine = array();
         $later = array();
+        $attention = 0;
         foreach ($entries as $entry) {
             $place = array_search($entry->id, self::ON_THIS_WEBSITE, \true);
-            if (\false === $place || !isset($site[$entry->id])) {
-                $later[] = $entry;
+            $fact = \false === $place ? null : $site[$entry->id] ?? null;
+            $row = array($entry, $fact, in_array($entry->id, $fresh, \true));
+            $order = null === $fact ? 100 + count($top) + count($later) : (int) $place;
+            if (null !== $fact && self::ATTENTION === $fact['state']) {
+                ++$attention;
+            }
+            if ($row[2] || null !== $fact && self::IN_ORDER !== $fact['state']) {
+                $top[$order] = $row;
+            } elseif (null !== $fact) {
+                $fine[$order] = $row;
             } else {
-                $here[$place] = $entry;
+                $later[$order] = $row;
             }
         }
-        ksort($here);
-        $attention = count(array_filter($here, static fn(ResidualRisk $entry): bool => self::ATTENTION === $site[$entry->id]['state']));
-        echo '<p class="tuurio-id-lead">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::limits_lead($attention)) . '</p>';
-        $plugins = array() === $site ? 0 : self::plugin_findings();
+        ksort($top);
+        ksort($fine);
+        echo '<p class="tuurio-id-lead">' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_lead($attention)) . '</p>';
+        [$plugins, $type] = array() === $site ? array(0, 'info') : self::plugin_summary();
         if ($plugins > 0) {
-            echo '<div class="notice inline notice-warning tuurio-id-limits-plugins"><p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_plugins_found($plugins)) . ' <a href="' . esc_url(AdminPages::tab(AdminPages::DIAGNOSIS, \TuurioId\WordPress\Admin\DiagnosisScreen::TAB_PLUGINS)) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_tab('plugins')) . '</a></p></div>';
+            echo '<div class="notice inline notice-' . esc_attr($type) . ' tuurio-id-limits-plugins"><p>';
+            if ('info' !== $type) {
+                echo '<strong>' . esc_html('error' === $type ? \TuurioId\WordPress\Admin\DiagnosisScreen::status(DiagnosisStatus::Error) : \TuurioId\WordPress\Admin\LimitsTexts::limits_state(self::ATTENTION)) . '</strong> · ';
+            }
+            echo esc_html(\TuurioId\WordPress\Admin\DiagnosisTexts::diagnosis_plugins_found($plugins)) . ' <a href="' . esc_url(AdminPages::url(AdminPages::OTHER_PLUGINS)) . '">' . esc_html(\TuurioId\WordPress\Admin\DiagnosisTexts::other_plugins_title()) . '</a></p></div>';
         }
-        if (array() !== $here) {
-            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::limits_group('here')) . '</h2><ul class="card tuurio-id-limits-list">';
-            foreach ($here as $entry) {
-                self::site_entry($entry, $site[$entry->id], $service, in_array($entry->id, $fresh, \true));
+        if (array() !== $top) {
+            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_group()) . '</h2><ul class="card tuurio-id-limits-list">';
+            foreach ($top as $row) {
+                self::entry($row[0], $row[1], $service, $row[2]);
             }
             echo '</ul>';
         }
-        if (array() !== $later) {
-            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::limits_group('later')) . '</h2><dl class="card tuurio-id-limits-later">';
-            foreach ($later as $entry) {
-                self::later_entry($entry, $service, in_array($entry->id, $fresh, \true));
+        foreach (array('fine' => $fine, 'later' => $later) as $group => $rows) {
+            if (array() === $rows) {
+                continue;
             }
-            echo '</dl>';
+            echo '<details class="' . esc_attr('tuurio-id-limits-' . $group) . '"><summary>' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_folded($group, count($rows))) . '</summary><ul class="card tuurio-id-limits-list">';
+            foreach ($rows as $row) {
+                self::entry($row[0], $row[1], $service, $row[2]);
+            }
+            echo '</ul></details>';
         }
     }
     /**
-     * Writes one entry with the state of this website: the state, one line that names it, one sentence
-     * of what the administrator can do and, unless it is in order, the button that leads there.
+     * Writes one entry: its state as the heading, then the answers to the two questions of the e-mails
+     * (ANF-KERN-634 (1b), ANF-KERN-616).
      *
-     * @param ResidualRisk                                                                                       $entry   The entry.
-     * @param array{state: string, variant: string, names: list<string>, link: array{0: string, 1: string}|null} $fact    What {@see self::site()} says about it.
-     * @param string                                                                                             $service The name of the sign-in service.
-     * @param bool                                                                                               $fresh   True to mark the entry as new.
+     * The heading says how the entry stands on this website, or that it applies only at a later change.
+     * "What does this mean?" holds the core's sentences of the entry, "What can you do?" its remedy, or
+     * that there is nothing to do while the entry is in order or has no remedy. An entry that needs the
+     * administrator ends with the button that leads there.
+     *
+     * @param ResidualRisk                                                                                            $entry   The entry.
+     * @param array{state: string, variant: string, names: list<string>, link: array{0: string, 1: string}|null}|null $fact    What {@see self::site()} says about it, or null for an entry without a state of the website.
+     * @param string                                                                                                  $service The name of the sign-in service.
+     * @param bool                                                                                                    $fresh   True to mark the entry as new.
      */
-    private static function site_entry(ResidualRisk $entry, array $fact, string $service, bool $fresh): void
+    private static function entry(ResidualRisk $entry, ?array $fact, string $service, bool $fresh): void
     {
-        $state = $fact['state'];
-        $variant = $fact['variant'];
-        $names = implode(', ', $fact['names']);
-        $link = $fact['link'];
+        $state = null === $fact ? 'later' : $fact['state'];
+        $means = null === $entry->risk ? \TuurioId\WordPress\Admin\StartTexts::host_text((string) $entry->hostRiskKey) : \TuurioId\WordPress\Admin\Html::say($entry->risk, $service);
+        $remedy = null === $entry->remedy ? null === $entry->hostRemedyKey ? '' : \TuurioId\WordPress\Admin\StartTexts::host_text($entry->hostRemedyKey) : \TuurioId\WordPress\Admin\Html::say($entry->remedy, $service);
+        $title = null === $fact ? null === $entry->title ? $means : \TuurioId\WordPress\Admin\Html::say($entry->title, $service) : \TuurioId\WordPress\Admin\LimitsTexts::limits_site($entry->id, $fact['variant'], 'title', $service, implode(', ', $fact['names']));
         $icon = match ($state) {
-            self::ATTENTION => 'dashicons-warning',
+            self::ATTENTION => 'dashicons-search',
             self::IN_ORDER => 'dashicons-yes-alt',
+            'later' => 'dashicons-clock',
             default => 'dashicons-info-outline',
         };
         echo '<li class="' . esc_attr('is-' . $state) . '"><span class="dashicons ' . esc_attr($icon) . '" aria-hidden="true"></span><div class="tuurio-id-limit">';
-        echo '<h3><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::limits_state($state)) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::limits_site($entry->id, $variant, 'title', $service, $names));
+        echo '<h3><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_state($state)) . ': </span>' . esc_html($title);
         self::badge($fresh);
-        echo '</h3><p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::limits_site($entry->id, $variant, 'text', $service, $names)) . '</p></div>';
+        echo '</h3>';
+        if (null === $fact) {
+            echo '<p class="tuurio-id-limit-state">' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_state('later')) . '</p>';
+        }
+        echo '<dl class="tuurio-id-limit-answers"><dt>' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_question('what_this_means')) . '</dt><dd>' . esc_html($means) . '</dd>';
+        echo '<dt>' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_question('what_you_can_do')) . '</dt><dd>' . esc_html(self::IN_ORDER === $state || '' === $remedy ? \TuurioId\WordPress\Admin\LimitsTexts::limits_nothing_to_do() : $remedy) . '</dd></dl></div>';
+        $link = null === $fact ? null : $fact['link'];
         if (null !== $link && self::IN_ORDER !== $state) {
-            $away = str_starts_with($link[0], 'https://') && !str_starts_with($link[0], home_url());
-            echo '<a class="button' . (self::ATTENTION === $state ? ' button-primary' : '') . '" href="' . esc_url($link[0]) . '"' . ($away ? ' target="_blank" rel="noopener noreferrer"' : '') . '>' . esc_html($link[1]);
-            if ($away) {
-                echo ' <span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checklist('new_tab', $service)) . '</span><span class="dashicons dashicons-external" aria-hidden="true"></span>';
+            $classes = 'button' . (self::ATTENTION === $state ? ' button-primary' : '');
+            if (str_starts_with($link[0], 'https://') && !str_starts_with($link[0], home_url())) {
+                \TuurioId\WordPress\Admin\ExternalLink::write($link[0], $link[1], $classes);
+            } else {
+                echo '<a class="' . esc_attr($classes) . '" href="' . esc_url($link[0]) . '">' . esc_html($link[1]) . '</a>';
             }
-            echo '</a>';
         }
         echo '</li>';
-    }
-    /**
-     * Writes one entry to keep in mind: the occasion on the left, one sentence on the right.
-     *
-     * An entry without short sentences of this page is shown with the core's heading and sentences.
-     *
-     * @param ResidualRisk $entry   The entry.
-     * @param string       $service The name of the sign-in service.
-     * @param bool         $fresh   True to mark the entry as new.
-     */
-    private static function later_entry(ResidualRisk $entry, string $service, bool $fresh): void
-    {
-        $when = \TuurioId\WordPress\Admin\AdminTexts::limits_later($entry->id, 'when', $service);
-        $then = \TuurioId\WordPress\Admin\AdminTexts::limits_later($entry->id, 'then', $service);
-        if ('' === $when || '' === $then) {
-            $risk = null === $entry->risk ? \TuurioId\WordPress\Admin\AdminTexts::host_text((string) $entry->hostRiskKey) : \TuurioId\WordPress\Admin\Html::say($entry->risk, $service);
-            $remedy = null === $entry->remedy ? null === $entry->hostRemedyKey ? '' : \TuurioId\WordPress\Admin\AdminTexts::host_text($entry->hostRemedyKey) : \TuurioId\WordPress\Admin\Html::say($entry->remedy, $service);
-            $when = null === $entry->title ? $risk : \TuurioId\WordPress\Admin\Html::say($entry->title, $service);
-            $then = trim((null === $entry->title ? '' : $risk . ' ') . ('' === $remedy ? \TuurioId\WordPress\Admin\AdminTexts::limits_nothing_to_do() : \TuurioId\WordPress\Admin\AdminTexts::limits_what_to_do($remedy)));
-        }
-        echo '<dt>' . esc_html($when);
-        self::badge($fresh);
-        echo '</dt><dd>' . esc_html($then) . '</dd>';
     }
     /**
      * Writes the mark of an entry that waits for its confirmation.
@@ -364,7 +397,7 @@ final class LimitsScreen implements \TuurioId\WordPress\Admin\Screen
     private static function badge(bool $fresh): void
     {
         if ($fresh) {
-            echo ' <span class="tuurio-id-badge">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::limits_new()) . '</span>';
+            echo ' <span class="tuurio-id-badge">' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_new()) . '</span>';
         }
     }
     // phpcs:enable

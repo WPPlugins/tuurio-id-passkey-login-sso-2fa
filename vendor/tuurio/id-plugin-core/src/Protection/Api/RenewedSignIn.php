@@ -8,7 +8,8 @@
  * than the deadline, and the Tuurio account the acting account is linked to; after the emergency access
  * the renewed sign-in always, and a Tuurio account linked to no other account), ANF-KERN-203 and
  * ANF-KERN-136 (a logout from Tuurio or a changed connection makes the sign-in ineffective) and
- * ANF-KERN-141 (5) (only within the pool of the acting account).
+ * ANF-KERN-141 (5) (only within the pool of the acting account). A refused session check also
+ * invalidates a pending approval (ANF-KERN-141 (4), ANF-KERN-207).
  *
  * @license GPL-2.0-or-later
  */
@@ -28,7 +29,7 @@ use TuurioId\Core\Oidc\Api\FlowStart;
 use TuurioId\Core\Oidc\Api\OidcFailure;
 use TuurioId\Core\Oidc\Api\VerifiedSignIn;
 use TuurioId\Core\Session\Api\LogoutMarks;
-use TuurioId\Core\Session\Api\WebsiteSessions;
+use TuurioId\Core\Session\Api\TuurioSignInTime;
 use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
@@ -73,7 +74,15 @@ final class RenewedSignIn
      */
     public function isNeeded(HostSession $session, bool $actorLinked, bool $always): bool
     {
-        return $always || \TuurioId\Core\Protection\Api\Reauthentication::isRequired($actorLinked, WebsiteSessions::tuurioSignInTime($session->record), $this->clock->now());
+        $time = TuurioSignInTime::ofRecord($session->record);
+        $now = $this->clock->now();
+        if ($always || $time === null || \TuurioId\Core\Protection\Api\Reauthentication::isRequired($actorLinked, $time, $now)) {
+            return \true;
+        }
+        // The session reader bounds the sign-in time by its original local start, even after
+        // rotation. A later host read cannot move that start beyond a refusal (UC-15, UC-25).
+        $account = $this->links->tuurioAccountFor($session->account);
+        return $account === null || $this->logoutMarks->covers($account, null, min($time, $now));
     }
     /**
      * Redirects to Tuurio for a renewed sign-in.
@@ -129,7 +138,10 @@ final class RenewedSignIn
             return $result;
         }
         $connection = $this->settings->connection();
-        if ($connection === null || !$connection->equals($verified->connection) || $this->logoutMarks->covers($identity->tuurioAccount, $identity->sessionId, $identity->issuedAt)) {
+        // A refusal marks the whole account on the website clock. It invalidates the pending
+        // operation even if the provider's clock puts the new proof beyond that mark. A logout
+        // naming a particular sid still applies only to the matching proof.
+        if ($connection === null || !$connection->equals($verified->connection) || $this->logoutMarks->covers($identity->tuurioAccount, $identity->sessionId, $identity->issuedAt) || $this->logoutMarks->covers($identity->tuurioAccount, null, $verified->context->startedAt)) {
             return \TuurioId\Core\Protection\Api\ReauthenticationResult::NotFresh;
         }
         return \TuurioId\Core\Protection\Api\ReauthenticationResult::Accepted;

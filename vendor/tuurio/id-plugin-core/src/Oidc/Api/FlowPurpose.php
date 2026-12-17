@@ -55,4 +55,9 @@ enum FlowPurpose : string
      * or a link changing (UC-03 D10, ANF-KERN-622, ANF-KERN-201 (2)).
      */
     case TestSignIn = 'test_sign_in';
+    /**
+     * The acting administrator signs in once through a new client whose access data are held back, before
+     * the core takes them over (UC-01 F8, ANF-KERN-749 (e)); the change to the new client completes it.
+     */
+    case ClientProbe = 'client_probe';
 }

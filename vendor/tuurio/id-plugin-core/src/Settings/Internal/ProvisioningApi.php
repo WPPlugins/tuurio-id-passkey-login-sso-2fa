@@ -182,7 +182,14 @@ final class ProvisioningApi
      *
      * @throws ProvisioningFailure If there is no usable answer.
      */
-    private function send(string $method, string $path, ?array $body = null, array $headers = [], bool $repeat = \false): mixed
+    private function send(
+        string $method,
+        string $path,
+        ?array $body = null,
+        #[\SensitiveParameter]
+        array $headers = [],
+        bool $repeat = \false
+    ): mixed
     {
         try {
             return $this->sendOnce($method, $path, $body, $headers);
@@ -206,7 +213,13 @@ final class ProvisioningApi
      *
      * @throws ProvisioningFailure If there is no usable answer.
      */
-    private function sendOnce(string $method, string $path, ?array $body, array $headers): mixed
+    private function sendOnce(
+        string $method,
+        string $path,
+        ?array $body,
+        #[\SensitiveParameter]
+        array $headers
+    ): mixed
     {
         $request = $this->http->requests->createRequest($method, self::BASE . $path)->withHeader('Accept', 'application/json');
         foreach ($headers as $name => $value) {
@@ -220,13 +233,19 @@ final class ProvisioningApi
     /**
      * Sends a request and reads Tuurio's answer.
      *
+     * Request and answer may carry the provisioning session or a new client secret; both are sensitive
+     * parameters, so that no trace of an exception holds them (ANF-KERN-431, ANF-KERN-501).
+     *
      * @param RequestInterface $request The request.
      *
      * @return mixed The `data` member.
      *
      * @throws ProvisioningFailure If there is no usable answer.
      */
-    private function data(RequestInterface $request): mixed
+    private function data(
+        #[\SensitiveParameter]
+        RequestInterface $request
+    ): mixed
     {
         try {
             $response = ($this->http->provisioning ?? $this->http->client)->sendRequest($request);
@@ -258,7 +277,10 @@ final class ProvisioningApi
      *
      * @throws ProvisioningFailure If it is no object.
      */
-    private function object(mixed $data): array
+    private function object(
+        #[\SensitiveParameter]
+        mixed $data
+    ): array
     {
         if (!is_array($data) || $data !== [] && array_is_list($data)) {
             throw new \TuurioId\Core\Settings\Internal\ProvisioningFailure(200, 'application/json');

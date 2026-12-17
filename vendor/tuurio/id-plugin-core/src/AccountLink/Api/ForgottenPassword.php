@@ -17,10 +17,12 @@ namespace TuurioId\Core\AccountLink\Api;
 
 use TuurioId\Core\Binding\Api\LinkStore;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Session\Api\SignInPaths;
 use TuurioId\Core\Shared\Api\AccountRef;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Decides whether the host may send its own e-mail, and where the hint for linked accounts comes from.
@@ -90,7 +92,7 @@ final class ForgottenPassword
             return $answer->result;
         }
         try {
-            $this->mailer->sendToAccount($account, $answer->subject, $answer->body, $answer->parameters);
+            NamedMail::toAccount($this->mailer, $account, $answer->subject, $answer->body, $answer->values);
         } catch (\Throwable) {
             // The hint is a courtesy; the refusal of the host's e-mail is what protects the account.
         }
@@ -114,7 +116,7 @@ final class ForgottenPassword
         $tuurioAccount = $this->store->findByAccount($account);
         if ($tuurioAccount !== null) {
             $home = $this->site->currentSite()->homeUrl;
-            return \TuurioId\Core\AccountLink\Api\ForgottenPasswordAnswer::hostSendsHint(UserMessage::ForgotPasswordLinkedSubject, UserMessage::ForgotPasswordLinkedBody, [MessageValues::host($home), $home, $tuurioAccount->issuer->value]);
+            return \TuurioId\Core\AccountLink\Api\ForgottenPasswordAnswer::hostSendsHint(UserMessage::ForgotPasswordLinkedSubject, UserMessage::ForgotPasswordLinkedBody, MailValues::website($home)->with(MessagePlaceholder::TenantDomain, $tuurioAccount->issuer->value));
         }
         if ($this->states->isUnverified($account) || !$this->paths->mayUsePassword($account)) {
             return \TuurioId\Core\AccountLink\Api\ForgottenPasswordAnswer::refused();

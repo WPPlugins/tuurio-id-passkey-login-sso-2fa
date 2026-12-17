@@ -18,7 +18,8 @@ namespace TuurioId\Core\Settings\Api;
  *
  * A migration only converts values stored under an earlier rule into the current form. It never writes
  * a setting the earlier version did not have: a new setting stays absent, so its safe default applies
- * ({@see CoreSettings}).
+ * ({@see CoreSettings}). A mark of the update itself, which is no setting of the catalog and weakens
+ * nothing, may be written ({@see SenderNoticeUpdate}).
  */
 interface SettingsMigration
 {

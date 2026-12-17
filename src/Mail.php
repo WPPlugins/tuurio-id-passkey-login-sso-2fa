@@ -66,11 +66,13 @@ final class Mail implements Mailer
      */
     public function sendToAccount(AccountRef $account, UserMessage $subject, UserMessage $body, array $parameters): bool
     {
-        $user = \TuurioId\WordPress\Accounts::user($account);
-        if (null === $user) {
+        try {
+            $user = \TuurioId\WordPress\Accounts::user($account);
+            return null !== $user && self::send((string) $user->user_email, $user, $subject, $body, $parameters);
+        } catch (\Throwable) {
+            // A hook can interrupt the lookup, the language switch or the dispatch (ANF-WP-105).
             return \false;
         }
-        return self::send((string) $user->user_email, $user, $subject, $body, $parameters);
     }
     /**
      * {@inheritDoc}
@@ -85,7 +87,12 @@ final class Mail implements Mailer
      */
     public function sendToAddress(string $address, AccountRef $account, UserMessage $subject, UserMessage $body, array $parameters): bool
     {
-        return self::send($address, \TuurioId\WordPress\Accounts::user($account), $subject, $body, $parameters);
+        try {
+            return self::send($address, \TuurioId\WordPress\Accounts::user($account), $subject, $body, $parameters);
+        } catch (\Throwable) {
+            // The same failure contract applies to a previous address.
+            return \false;
+        }
     }
     /**
      * Sends one e-mail and tells whether WordPress accepted it.
@@ -106,7 +113,7 @@ final class Mail implements Mailer
             return \false;
         }
         $values = array_values(array_map(static fn(string $value): string => (string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $value), $parameters));
-        $switched = null !== $recipient && switch_to_user_locale($recipient->ID);
+        $language = \TuurioId\WordPress\MailLanguage::current();
         $failed = \false;
         $watch = static function () use (&$failed): void {
             $failed = \true;
@@ -118,10 +125,10 @@ final class Mail implements Mailer
             $site = trim((string) preg_replace('/[\x00-\x1F\x7F]+/', ' ', $from_name));
             return 'WordPress' === $name && '' !== $site ? $site : $name;
         };
-        add_action('wp_mail_failed', $watch);
-        add_filter('wp_mail_from_name', $sender, \PHP_INT_MAX, 1);
-        $parts = null;
         try {
+            if (null !== $recipient) {
+                switch_to_user_locale($recipient->ID);
+            }
             $translate = static fn(UserMessage $message, array $filled): string => \TuurioId\WordPress\Texts::format($message, array_values(array_map('strval', $filled)));
             [$branding, $logo] = self::branding($translate);
             // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- A property of the core, named in the core's style.
@@ -174,29 +181,53 @@ final class Mail implements Mailer
                     $mailer->addEmbeddedImage($logo['file'], MailBranding::LOGO_CID, $logo['name'], 'base64', $logo['type']);
                 }
             };
+            // A language or translation hook can send a different message before this one.
+            $title = \TuurioId\WordPress\Texts::format($subject, $values);
+            add_action('wp_mail_failed', $watch);
+            add_filter('wp_mail_from_name', $sender, \PHP_INT_MAX, 1);
             // Late, after the mailer's own settings of other plugins; a check after it still sees the parts.
             add_action('phpmailer_init', $embed, \PHP_INT_MAX - 100);
             try {
-                return wp_mail($address, \TuurioId\WordPress\Texts::format($subject, $values), $html, array('Content-Type: text/html; charset=UTF-8', self::MARKER_HEADER . ': ' . $marker)) && !$failed;
+                return wp_mail($address, $title, $html, array('Content-Type: text/html; charset=UTF-8', self::MARKER_HEADER . ': ' . $marker)) && !$failed;
             } finally {
                 remove_action('phpmailer_init', $embed, \PHP_INT_MAX - 100);
-                self::reset_mailer();
+                remove_filter('wp_mail_from_name', $sender, \PHP_INT_MAX);
+                remove_action('wp_mail_failed', $watch);
+                try {
+                    self::reset_mailer();
+                } catch (\Throwable $failure) {
+                    self::cleanup_failed($failure);
+                }
             }
-        } catch (\InvalidArgumentException) {
-            return \false;
         } finally {
-            remove_filter('wp_mail_from_name', $sender, \PHP_INT_MAX);
-            remove_action('wp_mail_failed', $watch);
-            if ($switched) {
-                restore_previous_locale();
+            try {
+                $language->restore();
+            } catch (\Throwable $failure) {
+                self::cleanup_failed($failure);
             }
+        }
+    }
+    /**
+     * Reports a failure after dispatch without invalidating a link in an already accepted message.
+     *
+     * @param \Throwable $failure The failure, of which only the class is recorded (ANF-KERN-631).
+     */
+    private static function cleanup_failed(\Throwable $failure): void
+    {
+        try {
+            \TuurioId\WordPress\CoreServices::instance()->log->warning('tuurio-id.wp.mail-cleanup-failed', array('failure' => $failure::class));
+        } catch (\Throwable) {
+            // A failure of the log does not change the result of dispatch either.
+            return;
         }
     }
     /**
      * Returns the look of the e-mails for the current site and the logo to embed.
      *
      * The settings of the area come from the core's settings (ANF-KERN-607); without them the name is
-     * the website's, the footer the default sentence, the colour the neutral one and there is no logo.
+     * the website's, the footer the default sentence, the colour the neutral one and there is no logo
+     * and no link to an imprint. Sender details and the address of the imprint are those of the area
+     * the e-mail is sent from (ANF-KERN-742 (e)).
      *
      * @param \Closure $translate The translation of the core's texts: a text and its values give the
      *                           translated text with the values filled in.
@@ -211,7 +242,8 @@ final class Mail implements Mailer
         } catch (\RuntimeException) {
             $stored = array();
         }
-        $area = (new \TuurioId\WordPress\Areas())->currentArea();
+        $areas = new \TuurioId\WordPress\Areas();
+        $area = $areas->currentArea();
         $read = static function (string $name) use ($stored, $area): mixed {
             try {
                 return CoreSettings::valueIn($stored, $name, $area);
@@ -225,7 +257,16 @@ final class Mail implements Mailer
         $footer = $read(CoreSettings::MAIL_FOOTER);
         $color = $read(CoreSettings::MAIL_COLOR);
         $logo = self::logo($read(CoreSettings::MAIL_LOGO));
-        return array(new MailBranding($site, $address, is_string($footer) && '' !== $footer ? $footer : $translate(UserMessage::MailFooterDefault, array($site, $address)), is_string($color) ? $color : null, null !== $logo), $logo);
+        $imprint = $read(CoreSettings::MAIL_IMPRINT);
+        // Only an address of this site's own website is linked (ANF-KERN-616, ANF-KERN-742 (e)): a stored
+        // address of another website, for example from an imported file or after a change of the
+        // domain, is left out of the e-mail.
+        try {
+            $imprint = is_string($imprint) && CoreSettings::imprintArea($imprint, iterator_to_array($areas)) === $area ? $imprint : null;
+        } catch (\RuntimeException) {
+            $imprint = null;
+        }
+        return array(new MailBranding($site, $address, is_string($footer) && '' !== $footer ? $footer : $translate(UserMessage::MailFooterDefault, array($site, $address)), is_string($color) ? $color : null, null !== $logo, is_string($imprint) ? $imprint : ''), $logo);
     }
     /**
      * Returns the logo's file if the setting names a fitting image of the media library.

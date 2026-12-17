@@ -112,10 +112,15 @@ final class Diagnosis
                 array_push($results, ...$check->results());
             } catch (\Throwable $failure) {
                 $this->logger->warning('tuurio-id.diagnosis.check-failed', ['check' => $check::class, 'failure' => $failure::class]);
-                $results[] = new \TuurioId\Core\Diagnostics\Api\DiagnosisResult('check-' . ($index + 1), \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::NotChecked, UserMessage::DiagnosisCheckFailed, [], $this->clock->now(), 'the check itself');
+                foreach (self::identifiersOf($check, $index) as $id) {
+                    $results[] = new \TuurioId\Core\Diagnostics\Api\DiagnosisResult($id, \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::NotChecked, UserMessage::DiagnosisCheckFailed, [], $this->clock->now(), 'the check itself');
+                }
             }
         }
         foreach ($this->hostChecks as $check) {
+            if (!self::applies($check)) {
+                continue;
+            }
             $results[] = $this->hostResult($check);
         }
         $report = new \TuurioId\Core\Diagnostics\Api\DiagnosisReport($results, $this->clock->now());
@@ -123,6 +128,44 @@ final class Diagnosis
             $this->logger->info('tuurio-id.diagnosis.ran', ['overall' => $report->overall()->value]);
         }
         return $report;
+    }
+    /**
+     * Returns the identifiers a check that failed is shown under.
+     *
+     * The check names them itself, so that each of its checks stands as not checked under its own
+     * identifier and a rule that hangs on the identifier sees the failure (ANF-KERN-638 (a)). A check
+     * that cannot even name them is shown under its place in the list, as one check.
+     *
+     * @param DiagnosisCheck $check The check that threw.
+     * @param int            $index Its place in the list, from 0.
+     *
+     * @return non-empty-list<non-empty-string> The identifiers.
+     */
+    private static function identifiersOf(\TuurioId\Core\Diagnostics\Api\DiagnosisCheck $check, int $index): array
+    {
+        try {
+            return $check->identifiers();
+        } catch (\Throwable) {
+            return ['check-' . ($index + 1)];
+        }
+    }
+    /**
+     * Tells whether a check of the system binding applies on this website ({@see ConditionalHostCheck}).
+     *
+     * @param HostDiagnosisCheck $check The check.
+     *
+     * @return bool False only if the check says so; a check that cannot tell runs.
+     */
+    private static function applies(\TuurioId\Core\Diagnostics\Api\HostDiagnosisCheck $check): bool
+    {
+        if (!$check instanceof \TuurioId\Core\Diagnostics\Api\ConditionalHostCheck) {
+            return \true;
+        }
+        try {
+            return $check->applies();
+        } catch (\Throwable) {
+            return \true;
+        }
     }
     /**
      * Runs one check of the system binding.
@@ -140,7 +183,7 @@ final class Diagnosis
             if (preg_match(\TuurioId\Core\Diagnostics\Api\SupportReport::LEAK_PATTERN, StrictJson::encode(['values' => $outcome->values, 'details' => $outcome->details, 'source' => $source])) === 1) {
                 $this->logger->warning('tuurio-id.diagnosis.check-failed', ['check' => $check->id(), 'failure' => 'address or token in the result']);
             } else {
-                return new \TuurioId\Core\Diagnostics\Api\DiagnosisResult($check->id(), $outcome->status, null, $outcome->details, $this->clock->now(), $source, $outcome->values, $outcome->messageKey);
+                return new \TuurioId\Core\Diagnostics\Api\DiagnosisResult($check->id(), $outcome->status, null, $outcome->details, $this->clock->now(), $source, $outcome->values, $outcome->messageKey, $outcome->urgent, $outcome->notSwitchedOn);
             }
         } catch (\Throwable $failure) {
             $this->logger->warning('tuurio-id.diagnosis.check-failed', ['check' => $check->id(), 'failure' => $failure::class]);

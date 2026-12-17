@@ -49,6 +49,13 @@ final class AdminConnectionCheck implements \TuurioId\Core\Diagnostics\Api\Diagn
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         return [$this->run()];

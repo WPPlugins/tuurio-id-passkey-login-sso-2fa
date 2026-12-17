@@ -15,7 +15,7 @@
 				element.createElement(
 					'span',
 					{ className: 'wp-block-button__link wp-element-button' },
-					i18n.__( 'Sign out', 'tuurio-id-passkey-login-sso-2fa' )
+					i18n.__( 'Log out', 'tuurio-id-passkey-login-sso-2fa' )
 				)
 			);
 		},

@@ -37,4 +37,9 @@ enum GuidedStep : string
      * Tuurio again.
      */
     case Confirmation = 'confirmation';
+    /**
+     * A change to a new client: the new client is created and held back; the administrator signs in
+     * once through it, and the form begins that probe sign-in again (ANF-KERN-749 (d), (e)).
+     */
+    case Probe = 'probe';
 }

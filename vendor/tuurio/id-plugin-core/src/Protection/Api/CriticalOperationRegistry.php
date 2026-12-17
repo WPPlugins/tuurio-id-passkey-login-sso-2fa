@@ -105,15 +105,17 @@ final class CriticalOperationRegistry
      * @param string|null $area The area the operation concerns, or null for the whole installation.
      *
      * @return bool True for changing settings of the installation, changing the tenant domain and
-     *              removing the plugin (ANF-KERN-140 (2)); false for a change of settings that concerns
-     *              one area only, which the administrators of that area may decide as well. The one
+     *              removing the plugin (ANF-KERN-140 (2)), and for linking or unlinking an account with
+     *              backend access that belongs to no single area, such as an account of several areas
+     *              (ANF-KERN-140, supplement of 14.12.2026); false for a change of settings or of a link
+     *              that concerns one area only, which the administrators of that area may decide as well. The one
      *              definition for approving; who may ask says
      *              {@see self::requesterFailure()}.
      */
     public static function forInstallationAdministrators(string $name, ?string $area = null): bool
     {
         return match (\TuurioId\Core\Protection\Api\CriticalOperation::tryFrom($name)) {
-            \TuurioId\Core\Protection\Api\CriticalOperation::WeakenSettings => $area === null,
+            \TuurioId\Core\Protection\Api\CriticalOperation::WeakenSettings, \TuurioId\Core\Protection\Api\CriticalOperation::LinkOrUnlinkBackendAccount => $area === null,
             \TuurioId\Core\Protection\Api\CriticalOperation::ChangeTenantDomain, \TuurioId\Core\Protection\Api\CriticalOperation::RemovePlugin => \true,
             default => \false,
         };

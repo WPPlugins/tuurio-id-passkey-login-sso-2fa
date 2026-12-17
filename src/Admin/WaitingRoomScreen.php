@@ -18,11 +18,15 @@ namespace TuurioId\WordPress\Admin;
 defined('ABSPATH') || exit;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\AccountLink\Api\WaitingItem;
+use TuurioId\Core\AccountLink\Api\WaitingReason;
 use TuurioId\Core\AccountLink\Api\WaitingRoom;
 use TuurioId\Core\AccountLink\Api\WaitingRoomPage;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Protection\Api\FormToken;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\AdminPages;
+use TuurioId\WordPress\Areas;
+use TuurioId\WordPress\NetworkSites;
 use TuurioId\WordPress\CoreServices;
 use TuurioId\WordPress\Texts;
 /**
@@ -87,7 +91,7 @@ final class WaitingRoomScreen implements \TuurioId\WordPress\Admin\Screen
      */
     public static function with_message(CoreServices $core, ServerRequestInterface $request, ?UserMessage $message): self
     {
-        return new self(\TuurioId\WordPress\Admin\Html::service($core), $core->accounts->waitingRoom->page($request), $message);
+        return new self(\TuurioId\WordPress\Admin\Html::service(), $core->accounts->waitingRoom->page($request), $message);
     }
     /**
      * {@inheritDoc}
@@ -140,7 +144,7 @@ final class WaitingRoomScreen implements \TuurioId\WordPress\Admin\Screen
         }
         if (array() !== $page->refusals) {
             echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::refusals_heading()) . '</h2>';
-            echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::address_at_service($this->service)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::refused_at()) . '</th><th scope="col"><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::actions()) . '</span></th></tr></thead><tbody>';
+            echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::address_at_service($this->service)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::refused_at()) . '</th><th scope="col"><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::actions()) . '</span></th></tr></thead><tbody>';
             foreach ($page->refusals as $refusal) {
                 echo '<tr><td>' . esc_html($refusal->email ?? \TuurioId\WordPress\Admin\AdminTexts::no_address()) . '</td><td>' . esc_html(\TuurioId\WordPress\Admin\Html::utc($refusal->at)) . '</td><td>';
                 \TuurioId\WordPress\Admin\Html::form('waiting_revoke', $token, array(WaitingRoom::ENTRY_FIELD => $refusal->key));
@@ -160,10 +164,18 @@ final class WaitingRoomScreen implements \TuurioId\WordPress\Admin\Screen
     private function item(WaitingItem $item, int $index, FormToken $token): void
     {
         $id = 'tuurio-id-entry-' . $index;
-        echo '<div class="card tuurio-id-entry" aria-labelledby="' . esc_attr($id) . '">';
+        // The mark lets the link of the e-mail about this entry land on it (EntryAnchor).
+        echo '<div class="card tuurio-id-entry" id="' . esc_attr(EntryAnchor::waiting($item->key)) . '" aria-labelledby="' . esc_attr($id) . '">';
         echo '<h2 id="' . esc_attr($id) . '">' . esc_html($item->email ?? \TuurioId\WordPress\Admin\AdminTexts::no_address()) . '</h2>';
         echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::signed_in_at(\TuurioId\WordPress\Admin\Html::utc($item->at))) . (is_multisite() ? ' · ' . esc_html(self::site_name($item->area)) : '') . '</p>';
         echo '<p>' . esc_html(Texts::text($item->reason->message())) . '</p>';
+        // An account that is not a member of the site is let in the way of WordPress: the site adds the
+        // existing account under Users; its next sign-in then succeeds (ANF-KERN-139, OP-07).
+        $site = WaitingReason::NotMember === $item->reason && is_multisite() ? Areas::site_id($item->area) : null;
+        if (null !== $site) {
+            $url = NetworkSites::on_site($site, static fn(): string => get_admin_url($site, 'user-new.php'));
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::not_member_way()) . ' <a href="' . esc_url($url) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::not_member_link()) . '</a></p>';
+        }
         // phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- A property of the core, named in the core's style.
         if (null !== $item->pendingUntil) {
             // The decision about this entry was handed to another administrator for approval (UC-25 step
@@ -208,8 +220,9 @@ final class WaitingRoomScreen implements \TuurioId\WordPress\Admin\Screen
      */
     private static function site_name(string $area): string
     {
-        $details = ctype_digit($area) ? get_blog_details((int) $area) : \false;
-        return $details instanceof \WP_Site ? (string) $details->blogname : $area;
+        $site = Areas::site_id($area);
+        $details = null === $site ? \false : NetworkSites::on_site($site, static fn() => get_blog_details($site));
+        return $details instanceof \WP_Site && NetworkSites::id($details->blog_id) === $site ? (string) $details->blogname : $area;
     }
     // phpcs:enable
 }

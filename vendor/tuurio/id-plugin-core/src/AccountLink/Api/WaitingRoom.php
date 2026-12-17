@@ -24,14 +24,16 @@ use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\AccountLink\Internal\AccountCreator;
 use TuurioId\Core\AccountLink\Internal\AccountKeys;
+use TuurioId\Core\AccountLink\Internal\AreaScope;
 use TuurioId\Core\AccountLink\Internal\AuditTrail;
 use TuurioId\Core\AccountLink\Internal\LinkDetails;
 use TuurioId\Core\AccountLink\Internal\LinkWriter;
-use TuurioId\Core\AccountLink\Internal\Pages;
 use TuurioId\Core\AccountLink\Internal\WaitingEntry;
+use TuurioId\Core\AccountLink\Internal\WaitingRecords;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AdminPage;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Binding\Api\AreaMembership;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\HostSession;
@@ -44,13 +46,15 @@ use TuurioId\Core\Protection\Api\CoreResponses;
 use TuurioId\Core\Protection\Api\CriticalOperation;
 use TuurioId\Core\Protection\Api\CriticalOperations;
 use TuurioId\Core\Protection\Api\FormTokens;
+use TuurioId\Core\Protection\Api\CriticalOperationRegistry;
 use TuurioId\Core\Protection\Api\OperationActors;
 use TuurioId\Core\Protection\Api\OperationRequest;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -194,7 +198,7 @@ final class WaitingRoom
             if ($count === $limit + 1) {
                 $this->audit->record('tuurio-id.waiting.limit-reached', null, null, null, ['limit' => (string) $limit]);
                 $home = $this->site->currentSite()->homeUrl;
-                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::WaitingLimitSubject, UserMessage::WaitingLimitBody, [MessageValues::host($home), (string) $limit, $home, $this->administrators->pageAddress(AdminPage::WaitingRoom) ?: $home, MessageValues::provider()]);
+                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::WaitingLimitSubject, UserMessage::WaitingLimitBody, MailValues::website($home)->with(MessagePlaceholder::Number, (string) $limit)->with(MessagePlaceholder::Link, $this->administrators->pageAddress(AdminPage::WaitingRoom) ?: $home));
             }
             return \false;
         }
@@ -207,7 +211,7 @@ final class WaitingRoom
             // The e-mail names the account and leads to the waiting room and to the account (ANF-KERN-114 (3)).
             $name = $account === null ? '' : $this->profiles->profile($account)?->label($account->id) ?? $account->id;
             $accountPage = $account === null ? '' : $this->administrators->accountAddress($account);
-            $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::WaitingBackendSubject, UserMessage::WaitingBackendBody, [MessageValues::host($home), $name, $home, $this->administrators->pageAddress(AdminPage::WaitingRoom) ?: $home, $accountPage ?: $home, MessageValues::provider()]);
+            $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::WaitingBackendSubject, UserMessage::WaitingBackendBody, MailValues::website($home)->with(MessagePlaceholder::AccountName, $name)->with(MessagePlaceholder::Link, $this->administrators->entryAddress(AdminPage::WaitingRoom, EntryAnchor::waiting($key)) ?: $home)->with(MessagePlaceholder::Link, $accountPage ?: $home));
         }
         return \true;
     }
@@ -226,19 +230,21 @@ final class WaitingRoom
     public function page(ServerRequestInterface $request): \TuurioId\Core\AccountLink\Api\WaitingRoomPage
     {
         $current = $this->sessions->current();
-        if ($current === null || !$this->mayDecideAnywhere($current->account)) {
+        // One rule for the page: the areas and their administrators are read once, not per entry.
+        $scope = $this->scope();
+        if ($current === null || !$this->mayDecideAnywhere($current->account, $scope)) {
             return new \TuurioId\Core\AccountLink\Api\WaitingRoomPage([], [], null);
         }
         $actor = $current->account;
         $items = [];
-        foreach ($this->entries(AccountKeys::WAITING) as $entry) {
-            if ($this->isResponsible($actor, $entry->area)) {
-                $items[] = $this->item($entry);
+        foreach (WaitingRecords::all($this->store, AccountKeys::WAITING) as $entry) {
+            if ($this->responsible($actor, $entry->area, $scope)) {
+                $items[] = $this->item($entry, $actor, $scope);
             }
         }
         $refusals = [];
-        foreach ($this->entries(AccountKeys::REFUSED) as $entry) {
-            if ($this->isResponsible($actor, $entry->area)) {
+        foreach (WaitingRecords::all($this->store, AccountKeys::REFUSED) as $entry) {
+            if ($this->responsible($actor, $entry->area, $scope)) {
                 $refusals[] = new \TuurioId\Core\AccountLink\Api\WaitingItem($entry->key(), $entry->tuurioAccount, $entry->email, $entry->at, $entry->reason, $entry->pool, $entry->area, [], \false, []);
             }
         }
@@ -278,7 +284,7 @@ final class WaitingRoom
     {
         $key = $request->payload['entry'] ?? '';
         $stored = AccountKeys::isKey($key) ? $this->store->get(AccountKeys::WAITING, $key) : null;
-        $entry = $stored === null ? null : $this->entry(AccountKeys::WAITING, $key);
+        $entry = $stored === null ? null : WaitingRecords::one($this->store, AccountKeys::WAITING, $key);
         $parts = [$stored->value ?? ''];
         if ($entry !== null) {
             $target = new AccountRef($request->payload['account'] ?? '', $entry->pool);
@@ -313,12 +319,18 @@ final class WaitingRoom
             return \false;
         }
         try {
-            $entry = $this->entry(AccountKeys::WAITING, $key);
-            if ($entry === null || !$this->isResponsible($actors->requester, $entry->area) || $actors->approver !== null && !$this->isResponsible($actors->approver, $entry->area)) {
+            $entry = WaitingRecords::one($this->store, AccountKeys::WAITING, $key);
+            if ($entry === null) {
                 return \false;
             }
             $target = new AccountRef($request->payload['account'] ?? '', $entry->pool);
-            if (!$this->writer->hasBackendAccess($target) || $this->writer->link($target, $entry->tuurioAccount, LinkWriter::WAY_WAITING_ROOM, $actors->requester, \true) !== null) {
+            // Before and after writing, the whole basis of the approved request holds: one check,
+            // read fresh each time (ANF-KERN-142, ANF-KERN-423).
+            $stillAllowed = fn(): ?string => $this->operationBasis($request, $actors, $entry, $target);
+            if ($stillAllowed() !== null) {
+                return \false;
+            }
+            if (!$this->writer->hasBackendAccess($target) || $this->writer->link($target, $entry->tuurioAccount, LinkWriter::WAY_WAITING_ROOM, $actors->requester, \true, null, $stillAllowed) !== null) {
                 return \false;
             }
             $this->store->delete(AccountKeys::WAITING, $key);
@@ -359,7 +371,7 @@ final class WaitingRoom
             return UserMessage::WaitingAlreadyDecided;
         }
         try {
-            $entry = $this->entry(AccountKeys::WAITING, $key);
+            $entry = WaitingRecords::one($this->store, AccountKeys::WAITING, $key);
             if ($entry === null) {
                 return UserMessage::WaitingAlreadyDecided;
             }
@@ -405,7 +417,7 @@ final class WaitingRoom
                 continue;
             }
             try {
-                $entry = $this->entry(AccountKeys::WAITING, $key);
+                $entry = WaitingRecords::one($this->store, AccountKeys::WAITING, $key);
                 if ($entry !== null && $this->isResponsible($current->account, $entry->area)) {
                     $this->reject($entry, $current->account);
                     $rejected++;
@@ -431,7 +443,7 @@ final class WaitingRoom
             return UserMessage::WaitingExpired;
         }
         $key = $fields[self::ENTRY_FIELD] ?? '';
-        $refusal = AccountKeys::isKey($key) ? $this->entry(AccountKeys::REFUSED, $key) : null;
+        $refusal = AccountKeys::isKey($key) ? WaitingRecords::one($this->store, AccountKeys::REFUSED, $key) : null;
         if ($refusal === null) {
             return UserMessage::WaitingAlreadyDecided;
         }
@@ -459,7 +471,7 @@ final class WaitingRoom
     public function waitingCount(?string $area = null): int
     {
         $count = 0;
-        foreach ($this->entries(AccountKeys::WAITING) as $entry) {
+        foreach (WaitingRecords::all($this->store, AccountKeys::WAITING) as $entry) {
             if ($area === null || $entry->area === $area) {
                 $count++;
             }
@@ -479,7 +491,7 @@ final class WaitingRoom
     {
         $removed = 0;
         foreach ([AccountKeys::WAITING, AccountKeys::REFUSED] as $collection) {
-            foreach ($this->entries($collection) as $entry) {
+            foreach (WaitingRecords::all($this->store, $collection) as $entry) {
                 if ($entry->tuurioAccount->equals($tuurioAccount)) {
                     $this->store->delete($collection, $entry->key());
                     $removed++;
@@ -501,19 +513,140 @@ final class WaitingRoom
      */
     public function isResponsible(AccountRef $actor, string $area): bool
     {
+        return $this->responsible($actor, $area, $this->scope());
+    }
+    /**
+     * Tells whether an account may decide about entries of an area, by a given rule of the areas.
+     *
+     * @param AccountRef $actor The account.
+     * @param string     $area  The area.
+     * @param AreaScope  $scope The rule; one rule for a whole page reads each area's administrators once.
+     *
+     * @return bool As {@see self::isResponsible()}.
+     *
+     * @phpstan-impure
+     */
+    private function responsible(AccountRef $actor, string $area, AreaScope $scope): bool
+    {
         $status = $this->accounts->status($actor);
         if (!$status->isUsable() || !$status->backendAccess) {
             return \false;
         }
+        return $status->installationAdmin || $scope->administers($actor, $area);
+    }
+    /**
+     * Tells whether an administrator may link an existing account.
+     *
+     * @param AccountRef $actor  The deciding administrator.
+     * @param AccountRef $target The account to link.
+     * @param AreaScope|null $scope The rule of a whole page, or null to read it fresh, as every
+     *                              decision does.
+     *
+     * @return bool With several areas true only for an administrator of the installation, or for the
+     *              administrator of the one area the account is valid in (ANF-KERN-140, supplement of
+     *              14.12.2026; {@see AreaScope::decides()}); the responsibility for the entry's area is
+     *              checked apart.
+     *
+     * @phpstan-impure
+     */
+    private function mayLink(AccountRef $actor, AccountRef $target, ?AreaScope $scope = null): bool
+    {
+        $status = $this->accounts->status($actor);
         if ($status->installationAdmin) {
             return \true;
         }
-        foreach ($this->membership->administrators($area) as $administrator) {
-            if ($administrator->equals($actor)) {
-                return \true;
+        $scope ??= $this->scope();
+        // With areas, the account is decided on by whoever decides on it elsewhere: the administrator of
+        // its one area (AreaScope::decides), never the administrator of another area.
+        return !$scope->severalAreas() || $scope->decides($actor, $status, $target);
+    }
+    /**
+     * Tells why an approved request to link an account with backend access no longer stands.
+     *
+     * The one definition of the basis of the request, checked before the link is written and again
+     * after it, when another extension may have changed rights, memberships or links meanwhile: the
+     * account is still a matter of the area the request was approved for; both actors are still
+     * linked to the Tuurio account they decided with, responsible for the entry and allowed to link
+     * the account; and where the operation is one for administrators of the whole installation, both
+     * still administer it ({@see CriticalOperationRegistry::forInstallationAdministrators()}). The
+     * areas and their administrators are read once per check (ANF-KERN-140, ANF-KERN-142,
+     * ANF-KERN-423).
+     *
+     * @param OperationRequest $request The approved request.
+     * @param OperationActors  $actors  The requester and the approver.
+     * @param WaitingEntry     $entry   The entry.
+     * @param AccountRef       $target  The account to link.
+     *
+     * @return string|null Null if the request still stands; otherwise the reason for the log.
+     */
+    private function operationBasis(OperationRequest $request, OperationActors $actors, WaitingEntry $entry, AccountRef $target): ?string
+    {
+        $scope = $this->scope();
+        $forInstallation = CriticalOperationRegistry::forInstallationAdministrators($request->operation, $request->area);
+        $deciders = [[$actors->requester, $actors->requesterTuurio]];
+        if ($actors->approver !== null) {
+            $deciders[] = [$actors->approver, $actors->approverTuurio];
+        }
+        foreach ($deciders as [$actor, $signedInAs]) {
+            if ($signedInAs !== null && $this->links->findByAccount($actor)?->equals($signedInAs) !== \true) {
+                return 'link of the deciding administrator changed';
+            }
+            $reason = $this->stillAllowed($actor, $entry, $target, $scope);
+            if ($reason !== null) {
+                return $reason;
+            }
+            if ($forInstallation && !$this->accounts->status($actor)->administersInstallation()) {
+                return 'operation is for administrators of the whole installation';
             }
         }
-        return \false;
+        return $this->approvalArea($entry, $target, $scope) === $request->area ? null : 'area of the approval changed';
+    }
+    /**
+     * Checks again, after the link was stored, that an administrator may still take the decision.
+     *
+     * Another extension may change rights or memberships while the link is written; the result is
+     * checked after writing and only the own link is undone (ANF-KERN-142, ANF-KERN-140).
+     *
+     * @param AccountRef     $actor  The deciding administrator.
+     * @param WaitingEntry   $entry  The entry.
+     * @param AccountRef     $target The linked account.
+     * @param AreaScope|null $scope  The rule of the check; null reads it now.
+     *
+     * @return string|null Null if still allowed; otherwise the reason for the log.
+     */
+    private function stillAllowed(AccountRef $actor, WaitingEntry $entry, AccountRef $target, ?AreaScope $scope = null): ?string
+    {
+        $scope ??= $this->scope();
+        return $this->responsible($actor, $entry->area, $scope) && $this->mayLink($actor, $target, $scope) ? null : 'responsibility changed';
+    }
+    /**
+     * Returns the area whose administrators ask for and approve linking an account with backend access.
+     *
+     * @param WaitingEntry   $entry  The entry.
+     * @param AccountRef     $target The account to link.
+     * @param AreaScope|null $scope  The rule of the check; null reads it now.
+     *
+     * @return string|null The entry's area where the account belongs to that area alone, or where there
+     *                     are no areas; otherwise null, the whole installation: an account of several
+     *                     areas, or of another area than the entry's, is decided on only by its
+     *                     administrators (ANF-KERN-140, supplement of 14.12.2026).
+     */
+    private function approvalArea(WaitingEntry $entry, AccountRef $target, ?AreaScope $scope = null): ?string
+    {
+        $scope ??= $this->scope();
+        if (!$scope->severalAreas()) {
+            return $entry->area;
+        }
+        return $scope->areasOf($target) === [$entry->area] ? $entry->area : null;
+    }
+    /**
+     * Returns the rule of the areas, read fresh from the host.
+     *
+     * @return AreaScope The rule.
+     */
+    private function scope(): AreaScope
+    {
+        return new AreaScope($this->areas, $this->membership);
     }
     /**
      * Rejects an entry and remembers the refusal for the refusal period.
@@ -551,6 +684,10 @@ final class WaitingRoom
         } catch (InvalidInput) {
             return UserMessage::WaitingStateChanged;
         }
+        if (!$this->mayLink($actor, $target)) {
+            $this->audit->record('tuurio-id.waiting.decision-refused', $actor, $target, $entry->tuurioAccount, ['reason' => 'account of several areas']);
+            return UserMessage::WaitingNotAllowed;
+        }
         if ($this->writer->hasBackendAccess($target)) {
             if ($this->links->findByAccount($target) !== null) {
                 return UserMessage::WaitingStateChanged;
@@ -558,9 +695,9 @@ final class WaitingRoom
             // The summary names whom the link concerns, so whoever approves or confirms it sees the
             // account and the person (UC-25 step 4).
             $name = $this->profiles->profile($target)?->label($target->id) ?? $target->id;
-            return new OperationRequest(CriticalOperation::LinkOrUnlinkBackendAccount->value, self::SUBJECT_PREFIX . $entry->key(), ['kind' => self::OPERATION_KIND, 'entry' => $entry->key(), 'account' => $target->id], UserMessage::CriticalLinkBackendSummary, [$name, $entry->email ?? '–'], $entry->area);
+            return new OperationRequest(CriticalOperation::LinkOrUnlinkBackendAccount->value, self::SUBJECT_PREFIX . $entry->key(), ['kind' => self::OPERATION_KIND, 'entry' => $entry->key(), 'account' => $target->id], UserMessage::CriticalLinkBackendSummary, [$name, $entry->email ?? '–'], $this->approvalArea($entry, $target));
         }
-        $refusal = $this->writer->link($target, $entry->tuurioAccount, LinkWriter::WAY_WAITING_ROOM, $actor, \false);
+        $refusal = $this->writer->link($target, $entry->tuurioAccount, LinkWriter::WAY_WAITING_ROOM, $actor, \false, null, fn(): ?string => $this->stillAllowed($actor, $entry, $target));
         if ($refusal !== null) {
             return UserMessage::WaitingStateChanged;
         }
@@ -595,11 +732,15 @@ final class WaitingRoom
     /**
      * Builds the view of an entry.
      *
-     * @param WaitingEntry $entry The entry.
+     * @param WaitingEntry $entry  The entry.
+     * @param AccountRef   $viewer The administrator who sees it: an account of several areas is offered
+     *                             for linking only to an administrator of the whole installation
+     *                             (ANF-KERN-140, supplement of 14.12.2026).
+     * @param AreaScope    $scope  The rule of the page.
      *
      * @return WaitingItem The view.
      */
-    private function item(WaitingEntry $entry): \TuurioId\Core\AccountLink\Api\WaitingItem
+    private function item(WaitingEntry $entry, AccountRef $viewer, AreaScope $scope): \TuurioId\Core\AccountLink\Api\WaitingItem
     {
         // A decision that waits for the approval of another administrator leaves no further way to
         // start one (UC-25 step 3): the entry offers only "reject" meanwhile.
@@ -609,7 +750,7 @@ final class WaitingRoom
         foreach ($entry->email === null ? [] : $this->accounts->findByEmail($entry->email, $entry->pool) as $account) {
             $status = $this->accounts->status($account);
             $link = $this->links->findLink($account);
-            $candidates[] = new \TuurioId\Core\AccountLink\Api\WaitingCandidate($account, $this->profiles->profile($account)?->label($account->id) ?? $account->id, $this->writer->hasBackendAccess($account), $link !== null, $link === null ? null : LinkDetails::decode($link->details)->lastSignIn, $link === null && $status->isUsable() && $pendingUntil === null);
+            $candidates[] = new \TuurioId\Core\AccountLink\Api\WaitingCandidate($account, $this->profiles->profile($account)?->label($account->id) ?? $account->id, $this->writer->hasBackendAccess($account), $link !== null, $link === null ? null : LinkDetails::decode($link->details)->lastSignIn, $link === null && $status->isUsable() && $pendingUntil === null && $this->mayLink($viewer, $account, $scope));
             if ($link !== null && !$link->tuurioAccount->equals($entry->tuurioAccount)) {
                 $warnings[UserMessage::WaitingWarningOtherPerson->value] = UserMessage::WaitingWarningOtherPerson;
             }
@@ -644,59 +785,18 @@ final class WaitingRoom
      * Tells whether an account may decide in at least one area.
      *
      * @param AccountRef $actor The account.
+     * @param AreaScope  $scope The rule of the page.
      *
      * @return bool True if it is responsible for any area.
      */
-    private function mayDecideAnywhere(AccountRef $actor): bool
+    private function mayDecideAnywhere(AccountRef $actor, AreaScope $scope): bool
     {
-        foreach ($this->areas->areas() as $area) {
-            if ($this->isResponsible($actor, $area->area)) {
+        foreach ($scope->areaIds() as $area) {
+            if ($this->responsible($actor, $area, $scope)) {
                 return \true;
             }
         }
         return \false;
-    }
-    /**
-     * Lists the readable records of a collection.
-     *
-     * The collection is read to its end ({@see Pages}): a cap would hide later entries from their
-     * administrators and from every count (rule 8, ANF-KERN-112, ANF-KERN-114).
-     *
-     * @param string $collection The collection.
-     *
-     * @return list<WaitingEntry> Every readable record.
-     */
-    private function entries(string $collection): array
-    {
-        $found = [];
-        foreach (Pages::entries($this->store, $collection) as $stored) {
-            try {
-                $found[] = WaitingEntry::decode($stored->value);
-            } catch (InvalidInput) {
-                continue;
-            }
-        }
-        return $found;
-    }
-    /**
-     * Reads one record.
-     *
-     * @param string $collection The collection.
-     * @param string $key        The key.
-     *
-     * @return WaitingEntry|null The record, or null if there is none or it is unreadable.
-     */
-    private function entry(string $collection, string $key): ?WaitingEntry
-    {
-        $stored = $this->store->get($collection, $key);
-        if ($stored === null) {
-            return null;
-        }
-        try {
-            return WaitingEntry::decode($stored->value);
-        } catch (InvalidInput) {
-            return null;
-        }
     }
     /**
      * Redeems the page's protection value of a submission.

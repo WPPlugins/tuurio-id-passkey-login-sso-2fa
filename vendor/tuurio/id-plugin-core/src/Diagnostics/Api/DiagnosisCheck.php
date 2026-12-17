@@ -14,11 +14,22 @@ namespace TuurioId\Core\Diagnostics\Api;
 /**
  * Implemented by every check {@see Diagnosis} runs.
  *
- * A check only reads. If it cannot finish, it throws; the diagnosis then shows the check as not
- * checked instead of stopping (UC-03, error F1).
+ * A check only reads. If it cannot finish, it throws; the diagnosis then shows every check it names
+ * as not checked instead of stopping (UC-03, error F1).
  */
 interface DiagnosisCheck
 {
+    /**
+     * Names the checks this object makes.
+     *
+     * If {@see self::results()} throws, the diagnosis shows each of these checks as not checked under
+     * its own identifier. A rule that hangs on an identifier, such as the one for the checks of the
+     * connection (ANF-KERN-638 (a)), then sees that the check did not run.
+     *
+     * @return non-empty-list<non-empty-string> The identifiers of the results, in their order, for
+     *                                          example D1 and D2.
+     */
+    public function identifiers(): array;
     /**
      * Runs the check.
      *

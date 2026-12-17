@@ -73,7 +73,7 @@ final class SetupReviewCard
         if (!$prevented && (SetupState::ConsentMissing !== $state || $core->setup_review->passed($extensions))) {
             return null;
         }
-        return new self($extensions, Review::sentences(), $prevented, $prevented ? null : $core->setup_review->form($request, $extensions), \TuurioId\WordPress\Admin\Html::service($core));
+        return new self($extensions, Review::sentences(), $prevented, $prevented ? null : $core->setup_review->form($request, $extensions), \TuurioId\WordPress\Admin\Html::service());
     }
     /**
      * Returns the cookie of the protection value.
@@ -95,41 +95,41 @@ final class SetupReviewCard
      */
     public function render(): void
     {
-        echo '<div class="card tuurio-id-setup-review"><h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('heading')) . '</h2>';
-        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('lead', $this->service)) . '</p>';
+        echo '<div class="card tuurio-id-setup-review"><h2>' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('heading')) . '</h2>';
+        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('lead', $this->service)) . '</p>';
         $groups = array();
         foreach ($this->extensions as $extension) {
             $groups[$extension->state->value][] = $extension;
         }
-        echo '<p class="tuurio-id-review-glance"><strong>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_flow('review_glance')) . ':</strong>';
+        echo '<p class="tuurio-id-review-glance"><strong>' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_flow('review_glance')) . ':</strong>';
         foreach (array(ExtensionState::Prevents, ExtensionState::NeedsDecision, ExtensionState::Compatible) as $state) {
             if (isset($groups[$state->value])) {
-                echo ' <span class="tuurio-id-review-count ' . esc_attr('is-' . $state->value) . '"><span class="dashicons ' . esc_attr(self::mark($state)) . '" aria-hidden="true"></span> ' . esc_html(number_format_i18n(count($groups[$state->value])) . ' × ' . \TuurioId\WordPress\Admin\AdminTexts::setup_review('state_' . $state->value)) . '</span>';
+                echo ' <span class="tuurio-id-review-count ' . esc_attr('is-' . $state->value) . '"><span class="dashicons ' . esc_attr(self::mark($state)) . '" aria-hidden="true"></span> ' . esc_html(number_format_i18n(count($groups[$state->value])) . ' × ' . \TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('state_' . $state->value)) . '</span>';
             }
         }
         echo '</p>';
         foreach (array(ExtensionState::Prevents, ExtensionState::NeedsDecision) as $state) {
             if (isset($groups[$state->value])) {
-                echo '<h3 class="' . esc_attr('tuurio-id-review-group is-' . $state->value) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('state_' . $state->value)) . '</h3>';
+                echo '<h3 class="' . esc_attr('tuurio-id-review-group is-' . $state->value) . '">' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('state_' . $state->value)) . '</h3>';
                 $this->group($groups[$state->value]);
             }
         }
         if (isset($groups[ExtensionState::Compatible->value])) {
-            echo '<details class="tuurio-id-review-group is-compatible"><summary>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_flow('review_compatible_more', number_format_i18n(count($groups[ExtensionState::Compatible->value])))) . '</summary>';
+            echo '<details class="tuurio-id-review-group is-compatible"><summary>' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_flow('review_compatible_more', number_format_i18n(count($groups[ExtensionState::Compatible->value])))) . '</summary>';
             $this->group($groups[ExtensionState::Compatible->value]);
             echo '</details>';
         }
         if ($this->prevented || null === $this->token) {
-            \TuurioId\WordPress\Admin\Html::notice('error', \TuurioId\WordPress\Admin\AdminTexts::setup_review('prevented'), \true);
-            echo '<p class="tuurio-id-actions"><a class="button button-primary" href="' . esc_url(self_admin_url('plugins.php')) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('plugins')) . '</a> <a class="button" href="' . esc_url(AdminPages::url(AdminPages::SETUP)) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('again')) . '</a></p></div>';
+            \TuurioId\WordPress\Admin\Html::notice('error', \TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('prevented'), \true);
+            echo '<p class="tuurio-id-actions"><a class="button button-primary" href="' . esc_url(self_admin_url('plugins.php')) . '">' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('plugins')) . '</a> <a class="button" href="' . esc_url(AdminPages::url(AdminPages::SETUP)) . '">' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('again')) . '</a></p></div>';
             return;
         }
-        \TuurioId\WordPress\Admin\Html::notice('warning', \TuurioId\WordPress\Admin\AdminTexts::setup_review('warning', $this->service));
+        \TuurioId\WordPress\Admin\Html::notice('warning', \TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('warning', $this->service));
         $this->open(SetupReview::CONFIRM);
-        echo '<p><label><input type="checkbox" name="' . esc_attr(SetupReview::CONFIRM_FIELD) . '" value="1" required> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('confirm', $this->service)) . '</label></p>';
-        echo '<p class="tuurio-id-actions"><button type="submit" class="button button-primary">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('continue')) . '</button> <a class="button" href="' . esc_url(self_admin_url('plugins.php')) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('plugins')) . '</a></p></form>';
+        echo '<p><label><input type="checkbox" name="' . esc_attr(SetupReview::CONFIRM_FIELD) . '" value="1" required> ' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('confirm', $this->service)) . '</label></p>';
+        echo '<p class="tuurio-id-actions"><button type="submit" class="button button-primary">' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('continue')) . '</button> <a class="button" href="' . esc_url(self_admin_url('plugins.php')) . '">' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('plugins')) . '</a></p></form>';
         $this->open(SetupReview::CANCEL);
-        echo '<p class="tuurio-id-actions"><button type="submit" class="button-link">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('cancel')) . '</button> — ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('cancel_note', $this->service)) . '</p></form></div>';
+        echo '<p class="tuurio-id-actions"><button type="submit" class="button-link">' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('cancel')) . '</button> — ' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('cancel_note', $this->service)) . '</p></form></div>';
     }
     /**
      * Writes the plugins of one state as a table: the plugin, its state, and what it means and what to
@@ -143,12 +143,12 @@ final class SetupReviewCard
     {
         echo '<table class="widefat striped tuurio-id-plugins-table"><thead><tr>';
         foreach (array('column_plugin', 'column_state', 'column_meaning') as $column) {
-            echo '<th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review($column)) . '</th>';
+            echo '<th scope="col">' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review($column)) . '</th>';
         }
         echo '</tr></thead><tbody>';
         foreach ($extensions as $extension) {
             echo '<tr class="' . esc_attr('is-' . $extension->state->value) . '"><th scope="row">' . esc_html($extension->name) . '</th>';
-            echo '<td><span class="dashicons ' . esc_attr(self::mark($extension->state)) . '" aria-hidden="true"></span> <strong>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::setup_review('state_' . $extension->state->value)) . '</strong></td>';
+            echo '<td><span class="dashicons ' . esc_attr(self::mark($extension->state)) . '" aria-hidden="true"></span> <strong>' . esc_html(\TuurioId\WordPress\Admin\SetupFlowTexts::setup_review('state_' . $extension->state->value)) . '</strong></td>';
             echo '<td>' . esc_html($this->sentences[$extension->id] ?? '') . '</td></tr>';
         }
         echo '</tbody></table>';

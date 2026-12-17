@@ -22,11 +22,18 @@ defined('ABSPATH') || exit;
 use TuurioId\Core\Settings\Api\SetupState;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\Admin\AdminTexts;
+use TuurioId\WordPress\Admin\DiagnosisTexts;
+use TuurioId\WordPress\Admin\LimitsTexts;
+use TuurioId\WordPress\Admin\LinksTexts;
+use TuurioId\WordPress\Admin\LogTexts;
+use TuurioId\WordPress\Admin\StartTexts;
+use TuurioId\WordPress\Admin\SwitchOffTexts;
 use TuurioId\WordPress\Admin\ApprovalsScreen;
 use TuurioId\WordPress\Admin\DiagnosisScreen;
 use TuurioId\WordPress\Admin\LimitsScreen;
 use TuurioId\WordPress\Admin\LinkedAccountsScreen;
 use TuurioId\WordPress\Admin\LogScreen;
+use TuurioId\WordPress\Admin\MenuCounts;
 use TuurioId\WordPress\Admin\OtherPluginsScreen;
 use TuurioId\WordPress\Admin\StartScreen;
 use TuurioId\WordPress\Admin\SwitchOffScreen;
@@ -142,6 +149,12 @@ final class AdminPages
      */
     private static string $parent = '';
     /**
+     * The label the plugin's menu was registered with, with its counter if it has one.
+     *
+     * @var string
+     */
+    private static string $menu_label = '';
+    /**
      * Prevents instances; the class offers static entry points only.
      */
     private function __construct()
@@ -157,7 +170,8 @@ final class AdminPages
     {
         self::$without_entry = array();
         if (is_multisite()) {
-            self::menu(self::site_pages());
+            $accounts = self::account_counts();
+            self::menu(self::site_pages($accounts), $accounts['waiting'] + $accounts['requests']);
             self::account_tabs();
             return;
         }
@@ -279,8 +293,8 @@ final class AdminPages
      */
     public static function on_own_page(): bool
     {
-        global $plugin_page;
-        return is_string($plugin_page) && str_starts_with($plugin_page, 'tuurio-id-');
+        $plugin_page = \TuurioId\WordPress\Site::admin_page_global('plugin_page');
+        return str_starts_with($plugin_page, 'tuurio-id-');
     }
     /**
      * Tells whether WordPress shows the page of the setup.
@@ -289,7 +303,7 @@ final class AdminPages
      */
     public static function on_setup_page(): bool
     {
-        global $plugin_page;
+        $plugin_page = \TuurioId\WordPress\Site::admin_page_global('plugin_page');
         return self::SETUP === $plugin_page;
     }
     /**
@@ -323,7 +337,7 @@ final class AdminPages
             $styles[] = 'wp-color-picker';
             $scripts[] = 'wp-color-picker';
         }
-        wp_enqueue_style('tuurio-id-admin', plugins_url('assets/admin.css', $main_file), $styles, \TuurioId\WordPress\Plugin::VERSION);
+        wp_enqueue_style('tuurio-id-admin', plugins_url('assets/admin.css', $main_file), $styles, \TuurioId\WordPress\Plugin::VERSION . '-r03');
         wp_enqueue_script('tuurio-id-admin', plugins_url('assets/admin.js', $main_file), $scripts, \TuurioId\WordPress\Plugin::VERSION, array('in_footer' => \true));
     }
     /**
@@ -348,9 +362,12 @@ final class AdminPages
             $connected = \false;
         }
         $setup = array(self::SETUP, \TuurioId\WordPress\Wording::text(UserMessage::SetupTitle), \TuurioId\WordPress\Texts::text(UserMessage::SetupMenu), $capability, array(\TuurioId\WordPress\SetupScreen::class, 'show'), array(\TuurioId\WordPress\SetupScreen::class, 'load'));
-        $start = array(self::START, AdminTexts::start('title', \TuurioId\WordPress\Wording::product()), AdminTexts::start('menu'), $capability, array(StartScreen::class, 'show'), array(StartScreen::class, 'load'));
-        $pages = array_merge($connected ? array($start) : array($setup), $site_pages ? self::site_pages() : array(), array(array(self::OTHER_PLUGINS, AdminTexts::diagnosis_tab('plugins'), AdminTexts::diagnosis_tab('plugins'), $capability, array(OtherPluginsScreen::class, 'show'), array(OtherPluginsScreen::class, 'load')), array(self::SETTINGS, \TuurioId\WordPress\Wording::text(UserMessage::SettingsTitle), \TuurioId\WordPress\Texts::text(UserMessage::SettingsMenu), $capability, array(\TuurioId\WordPress\SettingsScreen::class, 'show'), array(\TuurioId\WordPress\SettingsScreen::class, 'load')), array(self::DIAGNOSIS, \TuurioId\WordPress\Wording::text(UserMessage::DiagnosisTitle), \TuurioId\WordPress\Texts::text(UserMessage::DiagnosisMenu), $capability, array(DiagnosisScreen::class, 'show'), array(DiagnosisScreen::class, 'load')), array(self::LOG, AdminTexts::log_title(), AdminTexts::log_menu(), $capability, array(LogScreen::class, 'show'), array(LogScreen::class, 'load')), array(self::LIMITS, \TuurioId\WordPress\Texts::text(UserMessage::RisksHeading), AdminTexts::limits_menu(), $capability, array(LimitsScreen::class, 'show'), array(LimitsScreen::class, 'load'))), $connected ? array($setup) : array());
-        self::menu($pages);
+        $start = array(self::START, StartTexts::start('title', \TuurioId\WordPress\Wording::product()), StartTexts::start('menu'), $capability, array(StartScreen::class, 'show'), array(StartScreen::class, 'load'));
+        // A counter is read only for an account that may open the page behind it (ANF-WP-516 (b)).
+        $accounts = $site_pages ? self::account_counts() : array('waiting' => 0, 'requests' => 0);
+        $decisions = current_user_can($capability) ? MenuCounts::decisions() : 0;
+        $pages = array_merge($connected ? array($start) : array($setup), $site_pages ? self::site_pages($accounts) : array(), array(array(self::OTHER_PLUGINS, DiagnosisTexts::other_plugins_title(), MenuCounts::decisions_label(DiagnosisTexts::other_plugins_title(), $decisions), $capability, array(OtherPluginsScreen::class, 'show'), array(OtherPluginsScreen::class, 'load')), array(self::SETTINGS, \TuurioId\WordPress\Wording::text(UserMessage::SettingsTitle), \TuurioId\WordPress\Texts::text(UserMessage::SettingsMenu), $capability, array(\TuurioId\WordPress\SettingsScreen::class, 'show'), array(\TuurioId\WordPress\SettingsScreen::class, 'load')), array(self::DIAGNOSIS, \TuurioId\WordPress\Wording::text(UserMessage::DiagnosisTitle), \TuurioId\WordPress\Texts::text(UserMessage::DiagnosisMenu), $capability, array(DiagnosisScreen::class, 'show'), array(DiagnosisScreen::class, 'load')), array(self::LOG, LogTexts::log_title(), LogTexts::log_menu(), $capability, array(LogScreen::class, 'show'), array(LogScreen::class, 'load')), array(self::LIMITS, \TuurioId\WordPress\Texts::text(UserMessage::RisksHeading), LimitsTexts::limits_menu(), $capability, array(LimitsScreen::class, 'show'), array(LimitsScreen::class, 'load'))), $connected ? array($setup) : array());
+        self::menu($pages, $accounts['waiting'] + $accounts['requests'] + $decisions);
         if ($site_pages) {
             self::account_tabs();
         }
@@ -358,7 +375,7 @@ final class AdminPages
             self::page_without_entry($start[1], $start[2], $capability, self::START, $start[4], $start[5]);
         }
         // The page has no menu entry; the plugin list links to it.
-        self::page_without_entry(AdminTexts::switch_off_title(), AdminTexts::switch_off_title(), $capability, self::SWITCH_OFF, array(SwitchOffScreen::class, 'show'), array(SwitchOffScreen::class, 'load'));
+        self::page_without_entry(SwitchOffTexts::switch_off_title(), SwitchOffTexts::switch_off_title(), $capability, self::SWITCH_OFF, array(SwitchOffScreen::class, 'show'), array(SwitchOffScreen::class, 'load'));
     }
     /**
      * Registers a page of the plugin that has no menu entry of its own.
@@ -406,15 +423,30 @@ final class AdminPages
     /**
      * Returns the menu entry of the pages each site keeps: one entry "Accounts and approvals", which
      * opens the waiting room; the four-eyes requests and the linked accounts are its other tabs
-     * ({@see self::account_tabs()}).
+     * ({@see self::account_tabs()}). Its label carries the counter of what waits there.
+     *
+     * @param array{waiting: int, requests: int} $counts The numbers of {@see self::account_counts()}.
      *
      * @return list<array{0: string, 1: string, 2: string, 3: string, 4: callable(): void, 5: callable(): void}> Per
      *                                                 page: slug, title, menu entry, capability, what
      *                                                 writes the page and what prepares it.
      */
-    private static function site_pages(): array
+    private static function site_pages(array $counts): array
     {
-        return array(array(self::WAITING, AdminTexts::waiting_title(), AdminTexts::accounts_menu(), \TuurioId\WordPress\Plugin::ADMIN_CAPABILITY, array(WaitingRoomScreen::class, 'show'), array(WaitingRoomScreen::class, 'load')));
+        return array(array(self::WAITING, AdminTexts::waiting_title(), MenuCounts::accounts_label(AdminTexts::accounts_menu(), $counts), \TuurioId\WordPress\Plugin::ADMIN_CAPABILITY, array(WaitingRoomScreen::class, 'show'), array(WaitingRoomScreen::class, 'load')));
+    }
+    /**
+     * Returns what waits behind "Accounts and approvals", for its counter (ANF-WP-516 (b)).
+     *
+     * @return array{waiting: int, requests: int} The numbers; both 0, without reading anything, for an
+     *                                            account that may not open the page.
+     */
+    private static function account_counts(): array
+    {
+        if (!current_user_can(\TuurioId\WordPress\Plugin::ADMIN_CAPABILITY)) {
+            return array('waiting' => 0, 'requests' => 0);
+        }
+        return MenuCounts::accounts();
     }
     /**
      * Registers the other tabs of "Accounts and approvals" without an entry of their own
@@ -423,7 +455,7 @@ final class AdminPages
      */
     private static function account_tabs(): void
     {
-        self::page_without_entry(AdminTexts::approvals_title(), AdminTexts::approvals_menu(), \TuurioId\WordPress\Plugin::ADMIN_CAPABILITY, self::APPROVALS, array(ApprovalsScreen::class, 'show'), array(ApprovalsScreen::class, 'load'));
+        self::page_without_entry(LinksTexts::approvals_title(), LinksTexts::approvals_menu(), \TuurioId\WordPress\Plugin::ADMIN_CAPABILITY, self::APPROVALS, array(ApprovalsScreen::class, 'show'), array(ApprovalsScreen::class, 'load'));
         self::page_without_entry(AdminTexts::links_title(), AdminTexts::links_menu(), \TuurioId\WordPress\Plugin::ADMIN_CAPABILITY, self::LINKS, array(LinkedAccountsScreen::class, 'show'), array(LinkedAccountsScreen::class, 'load'));
         add_filter('submenu_file', array(self::class, 'menu_entry'));
     }
@@ -434,7 +466,7 @@ final class AdminPages
      */
     private static function on_account_tab(): bool
     {
-        global $plugin_page;
+        $plugin_page = \TuurioId\WordPress\Site::admin_page_global('plugin_page');
         return in_array($plugin_page, array(self::APPROVALS, self::LINKS), \true);
     }
     /**
@@ -457,7 +489,7 @@ final class AdminPages
      */
     public static function account_tab_list(): array
     {
-        return array(self::WAITING => array(AdminTexts::waiting_menu(), self::url(self::WAITING)), self::APPROVALS => array(AdminTexts::approvals_menu(), self::url(self::APPROVALS)), self::LINKS => array(AdminTexts::links_menu(), self::url(self::LINKS)));
+        return array(self::WAITING => array(AdminTexts::waiting_menu(), self::url(self::WAITING)), self::APPROVALS => array(LinksTexts::approvals_menu(), self::url(self::APPROVALS)), self::LINKS => array(AdminTexts::links_menu(), self::url(self::LINKS)));
     }
     /**
      * Registers pages as the plugin's menu, in their order.
@@ -466,21 +498,49 @@ final class AdminPages
      * first. The menu is therefore registered with the first page of the order, so that no entry
      * stands twice and none stands ahead of the order; the address of a page does not depend on it.
      *
+     * The label of the menu carries the sum of the counters of its entries (ANF-WP-516 (b)). WordPress
+     * derives the hook names of all pages below a menu from the label of the menu, so a label with a
+     * number in it would rename every page of the plugin whenever the number changes. While the menu is
+     * registered, the name WordPress derives is therefore held to the one of the bare label
+     * ({@see self::hook_name()}).
+     *
      * @param array<int, array{0: string, 1: string, 2: string, 3: string, 4: callable(): void, 5: callable(): void}> $pages Per
      *                                                 page: slug, title, menu entry, capability, what
      *                                                 writes the page and what prepares it.
+     * @param int                                                                                                     $sum   The
+     *                                                 sum of the counters of the entries; 0 for none.
      */
-    private static function menu(array $pages): void
+    private static function menu(array $pages, int $sum): void
     {
         $first = $pages[0] ?? null;
         if (null === $first) {
             return;
         }
         self::$parent = $first[0];
-        self::hooked(add_menu_page($first[1], \TuurioId\WordPress\Wording::product(), $first[3], $first[0], $first[4], self::ICON), $first[5]);
+        self::$menu_label = MenuCounts::sum_label(\TuurioId\WordPress\Wording::product(), $sum);
+        add_filter('sanitize_title', array(self::class, 'hook_name'), \PHP_INT_MAX, 2);
+        $hook = add_menu_page($first[1], self::$menu_label, $first[3], $first[0], $first[4], self::ICON);
+        remove_filter('sanitize_title', array(self::class, 'hook_name'), \PHP_INT_MAX);
+        self::hooked($hook, $first[5]);
         foreach ($pages as $page) {
             self::hooked(add_submenu_page($first[0], $page[1], $page[2], $page[3], $page[0], $page[4]), $page[5]);
         }
+    }
+    /**
+     * Keeps the name WordPress derives from the label of the menu free of the counter; hooked into
+     * `sanitize_title` only while the menu is registered.
+     *
+     * @param mixed $title The name WordPress derived so far.
+     * @param mixed $raw   The text it was derived from.
+     *
+     * @return mixed For the label of the menu with a counter the name of the bare label, otherwise the
+     *               name unchanged; the bare label itself is left to WordPress, so the name it gets is
+     *               the one every other text gets.
+     */
+    public static function hook_name(mixed $title, mixed $raw = ''): mixed
+    {
+        $bare = \TuurioId\WordPress\Wording::product();
+        return self::$menu_label !== $bare && self::$menu_label === $raw ? sanitize_title($bare) : $title;
     }
     /**
      * Notes a page's hook suffix and adds its load hook, last.

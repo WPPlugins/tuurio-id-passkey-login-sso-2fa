@@ -21,7 +21,8 @@ use TuurioId\Core\Diagnostics\Api\HostDiagnosisCheck;
  * Looks for the templates in the active theme (child theme first, then its parent), as WooCommerce
  * does, and scans each replaced template for the hooks.
  *
- * The login form of "My account" needs `woocommerce_login_form_start` and `woocommerce_login_form`;
+ * The login form of "My account" needs `woocommerce_login_form_end`, where the plugin adds "Sign in with …"
+ * ({@see WooCommerceForms::register()}); the two steps come from the form's class, not from a hook;
  * the checkout's template may call `woocommerce_login_form()` instead, which loads the shared login
  * template `global/form-login.php`, checked the same way when the theme replaces it. Without
  * WooCommerce there is nothing to check, which is in order.
@@ -33,9 +34,10 @@ final class WooCommerceTemplatesCheck implements HostDiagnosisCheck
      */
     public const ID = 'WP-501';
     /**
-     * The hooks the plugin's two-step form hangs on.
+     * The hooks the plugin hangs on in the login form: the action that shows "Sign in with …"
+     * ({@see WooCommerceForms::register()}).
      */
-    public const HOOKS = array('woocommerce_login_form_start', 'woocommerce_login_form');
+    public const HOOKS = array('woocommerce_login_form_end');
     /**
      * Templates with a login form, relative to the template folder of WooCommerce, and whether a call
      * of `woocommerce_login_form()` in them is enough.

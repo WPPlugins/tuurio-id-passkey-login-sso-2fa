@@ -66,6 +66,13 @@ final class LogoutAudienceCheck implements \TuurioId\Core\Diagnostics\Api\Diagno
     }
     /**
      * {@inheritDoc}
+     */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
      *
      * @return non-empty-list<DiagnosisResult> The one result: in order, or a hint with count, last time
      *                                         and client IDs.

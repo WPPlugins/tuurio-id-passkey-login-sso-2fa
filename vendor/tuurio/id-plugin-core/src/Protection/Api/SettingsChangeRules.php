@@ -15,6 +15,7 @@ declare (strict_types=1);
 namespace TuurioId\Core\Protection\Api;
 
 use TuurioId\Core\Settings\Api\CoreSettings;
+use TuurioId\Core\Settings\Api\HostSettings;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * The one definition of "weaker", read against the effective values: a value that is not stored counts
@@ -54,11 +55,7 @@ final class SettingsChangeRules
      * The settings that apply per area; every other setting applies to the whole installation
      * (ANF-KERN-607, ANF-KERN-138).
      */
-    public const AREA_SETTINGS = [self::AUTO_LINK, self::AUTO_CREATE, self::DEFAULT_ROLE, CoreSettings::ENTRY_AUTO_CREATE, CoreSettings::ENTRY_DEFAULT_ROLE, self::SUPPORT_CONTACT, CoreSettings::MAIL_SITE_NAME, CoreSettings::MAIL_LOGO, CoreSettings::MAIL_COLOR, CoreSettings::MAIL_FOOTER];
-    /**
-     * Stands for every area a per-area value does not name ({@see self::weakerAreas()}).
-     */
-    public const OTHER_AREAS = '*';
+    public const AREA_SETTINGS = [self::AUTO_LINK, self::AUTO_CREATE, self::DEFAULT_ROLE, CoreSettings::ENTRY_AUTO_CREATE, CoreSettings::ENTRY_DEFAULT_ROLE, self::SUPPORT_CONTACT, CoreSettings::MAIL_SITE_NAME, CoreSettings::MAIL_LOGO, CoreSettings::MAIL_COLOR, CoreSettings::MAIL_FOOTER, CoreSettings::MAIL_IMPRINT, CoreSettings::MAIL_SENDER_NONE];
     /**
      * Prevents instances; the class offers static rules only.
      */
@@ -96,7 +93,7 @@ final class SettingsChangeRules
             // because only roles without backend access can be chosen (ANF-KERN-607 (2)), and the
             // contact protects nothing.
             // The design of the e-mails protects nothing either (ANF-KERN-607: no weakening).
-            self::DEFAULT_ROLE, CoreSettings::ENTRY_DEFAULT_ROLE, self::SUPPORT_CONTACT, CoreSettings::MAIL_SITE_NAME, CoreSettings::MAIL_LOGO, CoreSettings::MAIL_COLOR, CoreSettings::MAIL_FOOTER => \false,
+            self::DEFAULT_ROLE, CoreSettings::ENTRY_DEFAULT_ROLE, self::SUPPORT_CONTACT, CoreSettings::MAIL_SITE_NAME, CoreSettings::MAIL_LOGO, CoreSettings::MAIL_COLOR, CoreSettings::MAIL_FOOTER, CoreSettings::MAIL_IMPRINT, CoreSettings::MAIL_SENDER_NONE => \false,
             default => \false,
         };
     }
@@ -125,7 +122,7 @@ final class SettingsChangeRules
      *
      * A per-area switch is stored either as one value for every area or as a map from the area's
      * identifier to its value; an area missing from the map, and a removed setting (`null`), count with
-     * the default, which is "on" (ANF-KERN-607). The key {@see self::OTHER_AREAS} stands for every area
+     * the default, which is "on" (ANF-KERN-607). The key {@see HostSettings::OTHER_AREAS} stands for every area
      * that neither value names, so that a change of the value for all areas is seen as well.
      *
      * @param string               $name   {@see self::AUTO_LINK}, {@see self::AUTO_CREATE} or
@@ -160,7 +157,7 @@ final class SettingsChangeRules
             return [];
         }
         $old = $stored[$name] ?? null;
-        $areas = [self::OTHER_AREAS];
+        $areas = [HostSettings::OTHER_AREAS];
         foreach ([$old, $new] as $value) {
             foreach (is_array($value) ? array_keys($value) : [] as $area) {
                 $areas[] = (string) $area;
@@ -178,7 +175,7 @@ final class SettingsChangeRules
      * Reads the value of a per-area setting for one area.
      *
      * @param mixed  $value The stored or new value: one value for every area, or a map by area.
-     * @param string $area  The area's identifier, or {@see self::OTHER_AREAS}.
+     * @param string $area  The area's identifier, or {@see HostSettings::OTHER_AREAS}.
      *
      * @return mixed The value for the area, or null for the default.
      */
@@ -187,7 +184,7 @@ final class SettingsChangeRules
         if (!is_array($value)) {
             return $value;
         }
-        return $area === self::OTHER_AREAS ? null : $value[$area] ?? null;
+        return $area === HostSettings::OTHER_AREAS ? null : $value[$area] ?? null;
     }
     /**
      * Reads a switch.

@@ -170,28 +170,4 @@ final class Families
         }
         return \false;
     }
-    /**
-     * Tells whether a detected plugin needs the confirmation of its entry points although its version
-     * is approved: it belongs to a family whose registration is taken over now (ANF-WP-502 (g),
-     * ANF-WP-217: a plugin of group (a) needs no decision unless another requirement asks for one).
-     *
-     * @param string $id The identifier of the plugin.
-     *
-     * @return bool True for a plugin of a family whose form is offered now.
-     */
-    public static function needs_confirmation(string $id): bool
-    {
-        if (str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::TAKEN_OVER)) {
-            return \true;
-        }
-        if (null === self::family_of($id)) {
-            return \false;
-        }
-        foreach (\TuurioId\WordPress\OtherPlugins\KnownPlugins::entries()[$id]['files'] ?? array() as $file) {
-            if (self::offered((string) strtok($file, '/'))) {
-                return \true;
-            }
-        }
-        return \false;
-    }
 }

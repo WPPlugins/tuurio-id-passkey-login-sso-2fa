@@ -1,5 +1,5 @@
 /*
- * Tuurio ID: the look of the plugin's pages in the administration (ANF-KERN-612, Tuurio-ID-Gestaltung;
+ * Tuurio ID: the look of the plugin's pages in the administration (ANF-KERN-612, the Tuurio ID design system;
  * ANF-WP-413, ANF-WP-410 (2)).
  *
  * The components of the WordPress administration stay: cards, notices, buttons, tabs, Dashicons. This
@@ -66,7 +66,11 @@
  * cards, so that the decision reads as one column.
  */
 .tuurio-id-other-plugins > h2,
-.tuurio-id-other-plugins > p {
+.tuurio-id-other-plugins > p,
+.tuurio-id-other-plugins > form,
+.tuurio-id-other-plugins .tuurio-id-plugins-table,
+.tuurio-id-other-plugins > .tuurio-id-results,
+.tuurio-id-diagnosis > .tuurio-id-actions {
 	max-width: 900px;
 }
 
@@ -350,7 +354,7 @@
 	margin: 12px 0;
 }
 
-.tuurio-id-hardening li {
+.tuurio-id-hardening > li {
 	background: #fff;
 	border: 1px solid var(--tid-line, #c3c4c7);
 	border-radius: var(--tid-radius, 4px);
@@ -359,12 +363,12 @@
 	padding: 12px 16px;
 }
 
-.tuurio-id-hardening li.is-next {
+.tuurio-id-hardening > li.is-next {
 	border-color: var(--tid-blue, #2271b1);
 	box-shadow: 0 0 0 1px var(--tid-blue, #2271b1);
 }
 
-.tuurio-id-hardening li.is-done {
+.tuurio-id-hardening > li.is-done {
 	background: var(--tid-green-tint, #f6f7f7);
 }
 
@@ -373,8 +377,39 @@
 	margin: 0;
 }
 
-.tuurio-id-hardening h3 {
+.tuurio-id-hardening h4 {
+	font-size: 1.3em;
 	margin: 2px 0 8px;
+}
+
+/* The two groups of the checklist and the line on the second manager of the tenant (ANF-KERN-426). */
+.tuurio-id-protect-group {
+	margin: 20px 0 0;
+}
+
+.tuurio-id-tenant-manager {
+	color: var(--tid-muted, #50575e);
+	margin: 0 0 8px;
+}
+
+.tuurio-id-hardening-links {
+	list-style: none;
+	margin: 0 0 8px;
+}
+
+/* The two ways of the further administrator; the second in numbered steps. */
+.tuurio-id-ways h5 {
+	font-size: 1em;
+	margin: 12px 0 4px;
+}
+
+.tuurio-id-steps {
+	list-style: decimal;
+	margin: 0 0 8px 1.5em;
+}
+
+.tuurio-id-steps li {
+	margin: 0 0 4px;
 }
 
 .tuurio-id-state {
@@ -531,14 +566,13 @@
 	width: 16px;
 }
 
-/* The limits: first the state of this website, a row per limit; then what to keep in mind (ANF-KERN-634). */
+/* The limits: on top what needs the administrator and what is new, a row per limit (ANF-KERN-634). */
 .tuurio-id-limits h2 {
 	font-size: 14px;
 	margin: 20px 0 8px;
 }
 
-.tuurio-id-limits-list,
-.tuurio-id-limits-later {
+.tuurio-id-limits-list {
 	margin: 0;
 	max-width: 900px;
 	padding: 0 16px;
@@ -554,20 +588,23 @@
 	padding: 12px 0;
 }
 
-.tuurio-id-limits-list li:first-child,
-.tuurio-id-limits-later dt:first-child,
-.tuurio-id-limits-later dt:first-child + dd {
+.tuurio-id-limits-list li:first-child {
 	border-top: 0;
 }
 
 .tuurio-id-limits-list li.is-attention > .dashicons {
-	background: var(--tid-amber-tint);
-	color: var(--tid-amber);
+	background: var(--tid-blue-tint);
+	color: var(--tid-blue);
 }
 
 .tuurio-id-limits-list li.is-ok > .dashicons {
 	background: var(--tid-green-tint);
 	color: var(--tid-green);
+}
+
+.tuurio-id-limits-list li.is-urgent > .dashicons {
+	background: var(--tid-amber-tint);
+	color: var(--tid-amber);
 }
 
 .tuurio-id-limits-list li.is-error > .dashicons {
@@ -589,25 +626,32 @@
 	margin: 0;
 }
 
-.tuurio-id-limits-later {
-	display: grid;
-	grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr);
+.tuurio-id-limit-answers {
+	margin: 4px 0 0;
 }
 
-.tuurio-id-limits-later dt,
-.tuurio-id-limits-later dd {
-	border-top: 1px solid var(--tid-line, #dcdcde);
-	margin: 0;
-	padding: 10px 0;
-}
-
-.tuurio-id-limits-later dt {
+.tuurio-id-limit-answers dt {
 	font-weight: 600;
-	padding-right: 16px;
+	margin: 6px 0 0;
 }
 
-.tuurio-id-limits-later dd {
+.tuurio-id-limit-answers dd {
 	color: var(--tid-muted, #50575e);
+	margin: 0;
+}
+
+/* The limits in order and those of a later change, folded with their number (ANF-KERN-634 (1a)). */
+.tuurio-id-limits-fine,
+.tuurio-id-limits-later {
+	margin: 12px 0 0;
+	max-width: 900px;
+}
+
+.tuurio-id-limits-fine summary,
+.tuurio-id-limits-later summary {
+	cursor: pointer;
+	font-weight: 600;
+	padding: 8px 0;
 }
 
 /* A label that needs attention: dark amber text on light amber, with a border. */
@@ -631,6 +675,194 @@
 	border-top: 0;
 	display: list-item;
 	padding: 0;
+}
+
+.tuurio-id-plugins-table > tbody > tr > th {
+	color: var(--tid-ink);
+	font-weight: 600;
+}
+
+.tuurio-id-plugins-table > tbody > tr > th,
+.tuurio-id-plugins-table > tbody > tr > td {
+	overflow-wrap: anywhere;
+	padding: 16px 12px;
+}
+
+.tuurio-id-plugins-table .tuurio-id-plugin-overlap,
+.tuurio-id-plugin-links {
+	margin-top: 0;
+}
+
+.tuurio-id-plugin-details summary,
+.tuurio-id-plugin-inventory summary {
+	color: var(--tid-blue);
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.tuurio-id-plugin-details .form-table th {
+	width: 40%;
+}
+
+.tuurio-id-plugins-table .tuurio-id-plugin-switch {
+	color: var(--tid-muted);
+}
+
+.tuurio-id-shop-places {
+	display: grid;
+	gap: 12px;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+	margin: 16px 0;
+}
+
+.tuurio-id-shop-places > div {
+	background: var(--tid-blue-tint);
+	border-radius: 10px;
+	padding: 16px 18px;
+}
+
+.tuurio-id-shop-places > div + div {
+	background: var(--tid-violet-tint);
+}
+
+.tuurio-id-shop-places h3 {
+	align-items: center;
+	color: var(--tid-ink);
+	display: flex;
+	font-size: 15px;
+	gap: 9px;
+	margin: 0 0 8px;
+}
+
+.tuurio-id-shop-places .dashicons {
+	color: var(--tid-blue);
+}
+
+.tuurio-id-shop-places > div + div .dashicons {
+	color: var(--tid-violet);
+}
+
+.tuurio-id-shop-places p {
+	line-height: 1.6;
+	margin: 0;
+}
+
+.tuurio-id-shop .tuurio-id-shop-state {
+	border-top: 1px solid var(--tid-line);
+	padding-top: 12px;
+}
+
+.tuurio-id-shop-state a {
+	display: inline-block;
+}
+
+.tuurio-id-other-plugins .tuurio-id-plugin-page .form-table {
+	margin-top: 12px;
+}
+
+.tuurio-id-plugin-page .form-table th {
+	padding-right: 18px;
+}
+
+.tuurio-id-plugin-page .submit {
+	margin: 0;
+	padding: 8px 0;
+}
+
+.tuurio-id-entry-facts {
+	margin-top: 8px;
+}
+
+.tuurio-id-account-guide > summary,
+.tuurio-id-plugin-suspend > summary,
+.tuurio-id-entry-facts > summary {
+	color: var(--tid-blue);
+	cursor: pointer;
+	font-weight: 600;
+	padding: 6px 0;
+}
+
+.tuurio-id-account-guide > summary,
+.tuurio-id-plugin-suspend > summary {
+	font-size: 14px;
+	line-height: 1.5;
+	padding: 10px 0 6px;
+}
+
+.tuurio-id-account-guide > summary:focus-visible,
+.tuurio-id-plugin-suspend > summary:focus-visible,
+.tuurio-id-entry-facts > summary:focus-visible {
+	outline: 2px solid currentColor;
+	outline-offset: 3px;
+}
+
+.tuurio-id-account-guide li {
+	margin-bottom: 10px;
+	padding-inline-start: 6px;
+}
+
+.tuurio-id-account-guide li::marker {
+	color: var(--tid-blue);
+	font-weight: 600;
+}
+
+.tuurio-id-plugin-suspend .tuurio-id-plugin-held {
+	background: var(--tid-amber-tint);
+	border-radius: 8px;
+	color: var(--tid-amber);
+	padding: 10px 14px;
+}
+
+.tuurio-id-shop,
+.tuurio-id-account-guide,
+.tuurio-id-plugin-suspend,
+.tuurio-id-entry-facts {
+	overflow-wrap: anywhere;
+}
+
+.tuurio-id-other-plugins .tuurio-id-plugin-look-once {
+	background: var(--tid-blue-tint);
+	border-radius: 8px;
+	padding: 10px 14px;
+}
+
+.tuurio-id-other-plugins .form-table select {
+	max-width: 100%;
+}
+
+@media (min-width: 961px) {
+
+	.tuurio-id-plugins-table {
+		table-layout: fixed;
+	}
+
+	.tuurio-id-plugins-table > thead th:first-child {
+		width: 15%;
+	}
+
+	.tuurio-id-plugins-table > thead th:nth-child(3),
+	.tuurio-id-plugins-table > thead th:last-child {
+		width: 19%;
+	}
+}
+
+@media (max-width: 960px) {
+
+	.tuurio-id-plugins-table > thead {
+		clip-path: inset(50%);
+		position: absolute;
+	}
+
+	.tuurio-id-plugins-table > tbody > tr > th,
+	.tuurio-id-plugins-table > tbody > tr > td {
+		display: block;
+		padding: 6px 16px;
+	}
+
+	.tuurio-id-plugins-table > tbody > tr > th {
+		font-size: 15px;
+		padding-top: 16px;
+	}
 }
 
 .tuurio-id-plugin-list {
@@ -881,47 +1113,6 @@
 	content: "\f153" / "";
 }
 
-/* Several notices of the plugin in one box: a heading with their number, one line per notice. */
-.wrap[class*="tuurio-id-"] .notice.tuurio-id-attention h2 {
-	display: inline;
-	font-size: 14px;
-	margin: 0;
-}
-
-/* The heading folds the lines away and back, with the triangle of the browser before it. */
-.tuurio-id-attention summary {
-	cursor: pointer;
-	margin: 10px 0 4px;
-}
-
-.tuurio-id-attention details:not([open]) summary {
-	margin-bottom: 10px;
-}
-
-.tuurio-id-attention ul {
-	list-style: none;
-	margin: 0 0 8px;
-	padding: 0;
-}
-
-.tuurio-id-attention li {
-	margin: 0;
-	overflow-wrap: anywhere;
-	padding: 4px 0;
-}
-
-.tuurio-id-attention .tuurio-id-attention-error strong {
-	color: var(--tid-red);
-}
-
-.tuurio-id-attention .tuurio-id-attention-warning strong {
-	color: var(--tid-amber);
-}
-
-.tuurio-id-attention .tuurio-id-attention-info strong {
-	color: var(--tid-blue);
-}
-
 .wrap[class*="tuurio-id-"] .notice.inline[hidden] {
 	display: none;
 }
@@ -1058,9 +1249,9 @@
 	color: var(--tid-green);
 }
 
-.tuurio-id-status.is-limited > .dashicons {
-	background: var(--tid-amber-tint);
-	color: var(--tid-amber);
+.tuurio-id-status.is-needs_you > .dashicons {
+	background: var(--tid-blue-tint);
+	color: var(--tid-blue);
 }
 
 .tuurio-id-status.is-stopped > .dashicons {
@@ -1091,9 +1282,9 @@
 	color: var(--tid-green);
 }
 
-.tuurio-id-status.is-limited .tuurio-id-state-word {
-	background: var(--tid-amber-tint);
-	color: var(--tid-amber);
+.tuurio-id-status.is-needs_you .tuurio-id-state-word {
+	background: var(--tid-blue-tint);
+	color: var(--tid-blue);
 }
 
 .tuurio-id-status.is-stopped .tuurio-id-state-word {
@@ -1137,30 +1328,117 @@
 	padding: 4px 24px;
 }
 
-/* What is open: one tile per entry, the number first. */
-.tuurio-id-start .tuurio-id-todo {
+/*
+ * The three figures: the state of the connection stands as a sign and a word, the sign in the colour
+ * of the state; the word says the state without the colour.
+ */
+.tuurio-id-start .tuurio-id-figures {
 	list-style: none;
 	padding: 0;
 }
 
-.tuurio-id-todo .tuurio-id-tile {
+.tuurio-id-figures .tuurio-id-tile {
 	margin: 0;
 }
 
-.tuurio-id-todo .tuurio-id-tile-label {
-	color: var(--tid-ink);
-	font-size: 14px;
-	line-height: 1.4;
-}
-
-.tuurio-id-todo .tuurio-id-tile p {
+.tuurio-id-figures .tuurio-id-tile p {
 	color: var(--tid-muted);
 	margin: 0;
 }
 
-.tuurio-id-todo .tuurio-id-tile .tuurio-id-actions {
-	margin-top: auto;
-	padding-top: 6px;
+.tuurio-id-figure-connection .tuurio-id-tile-value {
+	align-items: center;
+	display: flex;
+	font-size: 22px;
+	gap: 8px;
+	min-height: 33px;
+}
+
+.tuurio-id-figure-connection .dashicons {
+	color: var(--tid-muted);
+	font-size: 26px;
+	height: 26px;
+	width: 26px;
+}
+
+.tuurio-id-figure-connection.is-ok .dashicons {
+	color: var(--tid-green);
+}
+
+.tuurio-id-figure-connection.is-hint .dashicons {
+	color: var(--tid-blue);
+}
+
+.tuurio-id-figure-connection.is-error .dashicons {
+	color: var(--tid-red);
+}
+
+/* What is open: two blocks, one line per point with its number, what it is and one link. */
+.tuurio-id-start .tuurio-id-open,
+.tuurio-id-last .tuurio-id-open {
+	box-sizing: border-box;
+	list-style: none;
+	margin: 0 0 20px;
+	max-width: 900px;
+	padding: 4px 24px;
+}
+
+.tuurio-id-start .tuurio-id-open-lead {
+	color: var(--tid-muted);
+	margin: -4px 0 10px;
+}
+
+.tuurio-id-open > li {
+	align-items: center;
+	border-top: 1px solid var(--tid-line);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	margin: 0;
+	padding: 12px 0;
+}
+
+.tuurio-id-open > li:first-child {
+	border-top: 0;
+}
+
+.tuurio-id-open-count {
+	background: var(--tid-blue-tint);
+	border-radius: 999px;
+	color: var(--tid-blue);
+	flex: 0 0 auto;
+	font-weight: 600;
+	line-height: 28px;
+	min-width: 28px;
+	padding: 0 6px;
+	text-align: center;
+}
+
+.tuurio-id-start .tuurio-id-open-urgent .tuurio-id-open-text > h3,
+.tuurio-id-limits-list .is-urgent .tuurio-id-limit > strong {
+	color: var(--tid-amber);
+}
+
+.tuurio-id-open-urgent .tuurio-id-open-count {
+	background: var(--tid-amber-tint);
+	color: var(--tid-amber);
+}
+
+.tuurio-id-open-text {
+	flex: 1 1 320px;
+	min-width: 0;
+}
+
+.tuurio-id-open-text h3 {
+	color: var(--tid-ink);
+	font-size: 14px;
+	line-height: 1.4;
+	margin: 0;
+}
+
+.tuurio-id-open-text p {
+	color: var(--tid-muted);
+	margin: 2px 0 0;
 }
 
 /* The latest events and the box "Help" side by side on a wide screen, one below the other otherwise. */
@@ -1185,20 +1463,11 @@
 	margin: 28px 0 12px;
 }
 
-.tuurio-id-start .tuurio-id-help {
+.tuurio-id-start .tuurio-id-help > ul.card {
 	box-sizing: border-box;
-	margin: 0;
-	padding: 4px 20px 12px;
-}
-
-.tuurio-id-help h2 {
-	margin: 12px 0 8px;
-}
-
-.tuurio-id-help ul {
 	list-style: none;
 	margin: 0;
-	padding: 0;
+	padding: 4px 20px 12px;
 }
 
 .tuurio-id-help li {
@@ -1295,7 +1564,7 @@
 }
 
 /*
- * The tile of a figure (component of the Tuurio-ID-Gestaltung): a large number, its label and a link
+ * The tile of a figure (component of the Tuurio ID design system): a large number, its label and a link
  * with a telling target. The ring is decoration; the number always stands beside it as text.
  */
 .tuurio-id-tiles {
@@ -1488,4 +1757,102 @@
 	.wrap[class*="tuurio-id-"] input[type="checkbox"].tuurio-id-switch::before {
 		display: none;
 	}
+}
+
+/*
+ * The preview of the end of every e-mail, in the step of the setup and at the field of the settings
+ * (ANF-KERN-742 (d)): the footer block as the e-mails show it, the lines kept.
+ */
+.tuurio-id-sender-preview {
+	margin: 16px 0;
+	max-width: 640px;
+}
+
+.tuurio-id-sender-preview h3 {
+	font-size: 13px;
+	margin: 0 0 6px;
+}
+
+.tuurio-id-sender-preview-box {
+	background: #f6f7f7;
+	border: 1px solid var(--tid-line);
+	border-radius: var(--tid-radius);
+	color: var(--tid-muted);
+	font-size: 12px;
+	padding: 12px 16px;
+}
+
+.tuurio-id-sender-preview-box p {
+	margin: 0;
+}
+
+.tuurio-id-sender-preview-text {
+	white-space: pre-line;
+}
+
+.tuurio-id-sender-preview-imprint {
+	margin-top: 8px !important;
+}
+
+.tuurio-id-sender-preview-link {
+	text-decoration: underline;
+}
+
+/* A folded part of a card: its heading is the summary (the plan of the pages, "Ausklapper"). */
+.tuurio-id-fold > summary {
+	cursor: pointer;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.tuurio-id-fold[open] > summary {
+	border-bottom: 1px solid var(--tid-line, #e3e6ef);
+	margin-bottom: 12px;
+	padding-bottom: 12px;
+}
+
+.tuurio-id-buttons .button .dashicons {
+	margin: 3px 4px 0 0;
+}
+
+/* The last step of the setup: the short check and the list in the cards of the start page. */
+.tuurio-id-last .tuurio-id-short-check {
+	box-sizing: border-box;
+	list-style: none;
+	margin: 0 0 20px;
+	max-width: 900px;
+	padding: 12px 24px;
+}
+
+.tuurio-id-last .tuurio-id-short-check > li {
+	margin: 6px 0;
+}
+
+.tuurio-id-last .tuurio-id-short-check .is-ok .dashicons,
+.tuurio-id-last-list .is-done .tuurio-id-last-icon {
+	color: var(--tid-green);
+}
+
+.tuurio-id-last .tuurio-id-short-check .is-open .dashicons {
+	color: var(--tid-amber);
+}
+
+.tuurio-id-last-icon {
+	color: var(--tid-muted);
+	flex: 0 0 auto;
+}
+
+.tuurio-id-last-list .is-open .tuurio-id-last-icon {
+	color: var(--tid-blue);
+}
+
+.tuurio-id-last-plugins {
+	color: var(--tid-muted);
+	list-style: none;
+	margin: 4px 0 0;
+	padding: 0;
+}
+
+.tuurio-id-last-plugins > li {
+	margin: 2px 0;
 }

@@ -16,6 +16,8 @@ declare (strict_types=1);
 namespace TuurioId\WordPress\OtherPlugins;
 
 defined('ABSPATH') || exit;
+use TuurioId\WordPress\Checks\PasswordLockCheck;
+use TuurioId\WordPress\Checks\PasswordLockOverriddenCheck;
 use TuurioId\WordPress\Checks\SessionsPastCheck;
 use TuurioId\WordPress\OtherPluginNotices;
 use TuurioId\WordPress\SessionsPast;
@@ -104,7 +106,33 @@ final class Detection
             }
             $found[$id] = $plugin + array('group' => $group, 'version' => $version, 'approved' => $approved, 'rule' => $rule, 'third_part' => \TuurioId\WordPress\OtherPlugins\Versions::differs_in_third_part($approved, $version));
         }
-        return self::with_sessions_past($found, $versions);
+        return self::with_overridden(self::with_sessions_past($found, $versions));
+    }
+    /**
+     * Adds the mark "let a refused password sign-in through" (ANF-WP-213) to the plugin the lock
+     * recorded, a measured conflict ({@see Conflicts}).
+     *
+     * The lock records the name of the one plugin that hung on `authenticate` after the refusal
+     * ({@see PasswordLockCheck::OVERRIDDEN_OPTION}); a record without a name, or with a name no detected
+     * plugin carries, names no plugin and stays a case of the diagnosis alone.
+     *
+     * @param array<string, array{name: string, text: string, findings: list<string>, group: string, version: string, approved: string|null, rule: string, third_part: bool}> $found The plugins so far.
+     *
+     * @return array<string, array{name: string, text: string, findings: list<string>, group: string, version: string, approved: string|null, rule: string, third_part: bool}> The plugins.
+     */
+    private static function with_overridden(array $found): array
+    {
+        $overridden = get_site_option(PasswordLockCheck::OVERRIDDEN_OPTION, null);
+        $name = is_array($overridden) ? $overridden['plugin'] ?? null : null;
+        if (!is_string($name) || '' === $name) {
+            return $found;
+        }
+        foreach ($found as $id => $plugin) {
+            if ($plugin['name'] === $name && !in_array(PasswordLockOverriddenCheck::ID, $plugin['findings'], \true)) {
+                $found[$id]['findings'][] = PasswordLockOverriddenCheck::ID;
+            }
+        }
+        return $found;
     }
     /**
      * Adds the mark "signed an account in past the sign-in service" (ANF-WP-211 (c), ANF-WP-214).

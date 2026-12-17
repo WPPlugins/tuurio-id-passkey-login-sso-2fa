@@ -17,6 +17,7 @@ namespace TuurioId\WordPress\Admin;
 
 defined('ABSPATH') || exit;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Protection\Api\FourEyesApproval;
 use TuurioId\Core\Protection\Api\FourEyesPage;
 use TuurioId\Core\Shared\Api\MessageValues;
@@ -79,7 +80,7 @@ final class ApprovalsScreen implements \TuurioId\WordPress\Admin\Screen
      */
     public static function with_message(CoreServices $core, ServerRequestInterface $request, ?UserMessage $message): self
     {
-        return new self($core->four_eyes->page($request), \TuurioId\WordPress\Admin\Html::service($core), $message);
+        return new self($core->four_eyes->page($request), \TuurioId\WordPress\Admin\Html::service(), $message);
     }
     /**
      * {@inheritDoc}
@@ -106,19 +107,22 @@ final class ApprovalsScreen implements \TuurioId\WordPress\Admin\Screen
         foreach ($this->page->lapsed as $lapsed) {
             \TuurioId\WordPress\Admin\Html::notice('warning', \TuurioId\WordPress\Admin\Html::say($lapsed->message(), $this->service, array(MessageValues::change($lapsed->summary, $lapsed->summaryParameters))));
         }
+        // What the tab is for, in one sentence, also when nothing waits (as the tab of the waiting room).
+        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::approvals_intro()) . '</p>';
         if (array() === $this->page->items) {
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::approvals_empty()) . '</p></div>';
+            echo '<p><strong>' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::approvals_empty()) . '</strong></p></div>';
             return;
         }
         foreach ($this->page->items as $index => $item) {
             $id = 'tuurio-id-request-' . $index;
             $user = Accounts::user($item->requester);
-            echo '<div class="card" aria-labelledby="' . esc_attr($id) . '">';
+            // The mark lets the link of the e-mails about this request land on it (EntryAnchor).
+            echo '<div class="card" id="' . esc_attr(EntryAnchor::approval($item->id)) . '" aria-labelledby="' . esc_attr($id) . '">';
             echo '<h2 id="' . esc_attr($id) . '">' . esc_html(\TuurioId\WordPress\Admin\Html::say($item->summary, $this->service, $item->summaryParameters)) . '</h2>';
             echo '<table class="form-table" role="presentation"><tbody>';
-            echo '<tr><th scope="row">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::requested_by()) . '</th><td>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\AdminTexts::account_gone() : Accounts::name($user)) . '</td></tr>';
-            echo '<tr><th scope="row">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::requested_at()) . '</th><td>' . esc_html(\TuurioId\WordPress\Admin\Html::utc($item->createdAt)) . '</td></tr>';
-            echo '<tr><th scope="row">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::valid_until()) . '</th><td>' . esc_html(\TuurioId\WordPress\Admin\Html::utc($item->expiresAt)) . '</td></tr>';
+            echo '<tr><th scope="row">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::requested_by()) . '</th><td>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\LinksTexts::account_gone() : Accounts::name($user)) . '</td></tr>';
+            echo '<tr><th scope="row">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::requested_at()) . '</th><td>' . esc_html(\TuurioId\WordPress\Admin\Html::utc($item->createdAt)) . '</td></tr>';
+            echo '<tr><th scope="row">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::valid_until()) . '</th><td>' . esc_html(\TuurioId\WordPress\Admin\Html::utc($item->expiresAt)) . '</td></tr>';
             echo '</tbody></table>';
             \TuurioId\WordPress\Admin\Html::form('four_eyes_decide', $item->formToken);
             if ($item->mayApprove) {
@@ -130,7 +134,7 @@ final class ApprovalsScreen implements \TuurioId\WordPress\Admin\Screen
             }
             echo '</form>';
             if ($item->mayApprove) {
-                echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::renewed_sign_in_first($this->service)) . '</p>';
+                echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::renewed_sign_in_first($this->service)) . '</p>';
             }
             echo '</div>';
         }

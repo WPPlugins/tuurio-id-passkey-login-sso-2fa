@@ -5,7 +5,8 @@
  *
  * Use case UC-08, step 6, error F5. Requirement ANF-KERN-426: (a) strengthen the sign-in at Tuurio,
  * (b) set up recovery at Tuurio, (c) know the emergency access, (d) see to it that a further
- * administrator is linked, each with a link; TUU-057 to TUU-060, TUU-064, TUU-097.
+ * administrator is linked, each with a link; ANF-KERN-748 (each link leads to the target at Tuurio at
+ * which exactly this setting can be changed); TUU-057 to TUU-060, TUU-064, TUU-097.
  *
  * @license GPL-2.0-or-later
  */
@@ -67,17 +68,37 @@ enum HardeningItem : string
         };
     }
     /**
+     * Tells whether the point is done at the sign-in service rather than on the website.
+     *
+     * The checklist shows its points in two groups: (a) and (b) at the sign-in service, (c) and (d) on
+     * the website (ANF-KERN-426, criterion (13)).
+     *
+     * @return bool True for (a) and (b).
+     */
+    public function atProvider(): bool
+    {
+        return match ($this) {
+            self::SignIn, self::Recovery => \true,
+            self::EmergencyAccess, self::FurtherAdmin => \false,
+        };
+    }
+    /**
      * Returns where the point leads.
      *
-     * @return list<HardeningLink> The targets, in the order the binding shows them.
+     * The own passkey and the recovery lead to the security of the own account, the passkey
+     * requirement and "passkey only" to the settings of the tenant, two-factor authentication of the
+     * role to the roles and the second manager of the tenant to its users (ANF-KERN-748).
+     *
+     * @return list<HardeningLink> The targets, in the order the binding shows them: the first is the
+     *                             one the person follows first.
      */
     public function links(): array
     {
         return match ($this) {
-            self::SignIn => [\TuurioId\Core\Protection\Api\HardeningLink::TuurioAccount, \TuurioId\Core\Protection\Api\HardeningLink::TuurioAdministration],
-            self::Recovery => [\TuurioId\Core\Protection\Api\HardeningLink::TuurioAccount],
+            self::SignIn => [\TuurioId\Core\Protection\Api\HardeningLink::AccountSecurity, \TuurioId\Core\Protection\Api\HardeningLink::TenantSettings, \TuurioId\Core\Protection\Api\HardeningLink::Roles],
+            self::Recovery => [\TuurioId\Core\Protection\Api\HardeningLink::AccountSecurity],
             self::EmergencyAccess => [\TuurioId\Core\Protection\Api\HardeningLink::Handbook],
-            self::FurtherAdmin => [\TuurioId\Core\Protection\Api\HardeningLink::LinkedAccounts, \TuurioId\Core\Protection\Api\HardeningLink::TuurioAdministration],
+            self::FurtherAdmin => [\TuurioId\Core\Protection\Api\HardeningLink::LinkedAccounts, \TuurioId\Core\Protection\Api\HardeningLink::Users],
         };
     }
 }

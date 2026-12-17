@@ -6,7 +6,7 @@
  * Use cases UC-03, UC-08, UC-10, UC-20, UC-21, UC-22, UC-25 and UC-30. Requirements ANF-KERN-616 (the
  * main action of an e-mail as its one button, every other place as a link), ANF-WP-211 (the e-mail
  * names where the list stands and, where a decision is needed, links the page of the plugin),
- * ANF-KERN-505 and ANF-KERN-634 (3) (the next step of a case); Marcus: the recipient can jump straight
+ * ANF-KERN-505 and ANF-KERN-634 (3) (the next step of a case), so that the recipient can jump straight
  * to the page concerned.
  *
  * @license GPL-2.0-or-later

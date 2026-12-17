@@ -20,9 +20,11 @@ use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\SiteContext;
+use TuurioId\Core\Settings\Api\TuurioTarget;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MailValues;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -72,8 +74,8 @@ final class IncidentNotices
      * @param DurableStore       $durable      Holds the open disruptions.
      * @param AdministratorMail  $mail         Sends to the administrators.
      * @param SiteContext        $site         The website's address, named in every e-mail.
-     * @param RegistrationRecord $registration The address of the tenant's administration, if the
-     *                                         guided setup named one.
+     * @param RegistrationRecord $registration Names the address at Tuurio for the next step, if the
+     *                                         website is connected.
      * @param Clock              $clock        The current time.
      * @param LoggerInterface    $logger       The binding's log; not a {@see SignInWatch}.
      * @param string|null        $supportAddress The support address of the plugin, which its binding
@@ -117,7 +119,7 @@ final class IncidentNotices
         }
         if (!$state->reminded && $now - $state->mailedAt >= self::REMINDER_SECONDS) {
             if ($this->durable->replace(self::COLLECTION, $incident->value, $entry->value, $state->withReminder()->encode(), null)) {
-                $this->send($incident, UserMessage::IncidentReminderSubject, $incident->body($this->tenantLink() !== null), 'reminder', $state->since);
+                $this->send($incident, UserMessage::IncidentReminderSubject, $incident->body($this->tenantLink($incident) !== null), 'reminder', $state->since);
             }
         }
     }
@@ -192,7 +194,7 @@ final class IncidentNotices
      */
     private function sendFirst(\TuurioId\Core\Diagnostics\Api\IncidentState $state, string $stored): void
     {
-        $reached = $this->send($state->incident, UserMessage::IncidentSubject, $state->incident->body($this->tenantLink() !== null), 'first');
+        $reached = $this->send($state->incident, UserMessage::IncidentSubject, $state->incident->body($this->tenantLink($state->incident) !== null), 'first');
         $this->durable->replace(self::COLLECTION, $state->incident->value, $stored, $state->afterFirstMail($this->clock->now(), $reached)->encode(), null);
     }
     /**
@@ -207,52 +209,59 @@ final class IncidentNotices
      */
     private function send(\TuurioId\Core\Diagnostics\Api\Incident $incident, UserMessage $subject, UserMessage $body, string $kind, ?int $since = null): bool
     {
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $this->parameters($incident, $body, $since));
+        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $this->values($incident, $body, $since));
         $this->logger->notice('tuurio-id.incident.mail', ['incident' => $incident->value, 'kind' => $kind] + $result);
         return $result['sent'] > 0;
     }
     /**
-     * Returns the values of the placeholders of a text, in their order.
+     * Returns the values of the placeholders of a text.
      *
      * @param Incident    $incident The disruption, which decides the links.
      * @param UserMessage $body     The text.
      *
-     * @return list<string> The website's address, the provider's name and the links the text names.
+     * @return MailValues The website's address, the provider's name and the links the text names, named
+     *                    by what they hold.
      */
-    private function parameters(\TuurioId\Core\Diagnostics\Api\Incident $incident, UserMessage $body, ?int $since = null): array
+    private function values(\TuurioId\Core\Diagnostics\Api\Incident $incident, UserMessage $body, ?int $since = null): MailValues
     {
         $base = $this->site->currentSite()->baseUrl;
         // The first link is the diagnosis, the button of the e-mail; the places of the cause follow.
         $links = [$this->mail->pageAddress(AdminPage::Diagnosis) ?: $base, ...match ($incident->nextStepAt()) {
             'tuurio' => [\TuurioId\Core\Diagnostics\Api\Incident::STATUS_PAGE, \TuurioId\Core\Diagnostics\Api\Incident::supportAddress($this->supportAddress)],
-            'tenant' => [(string) $this->tenantLink()],
+            'tenant' => [(string) $this->tenantLink($incident)],
             default => [],
         }];
-        $values = [];
+        $values = MailValues::none();
         foreach ($body->placeholders() as $placeholder) {
-            $values[] = match ($placeholder) {
+            $values = $values->with($placeholder, match ($placeholder) {
                 MessagePlaceholder::WebsiteHost => MessageValues::host($base),
                 MessagePlaceholder::WebsiteAddress => $base,
                 MessagePlaceholder::Link => array_shift($links) ?? '',
                 MessagePlaceholder::Sentence => $since === null ? '' : MessageValues::sentence(UserMessage::IncidentReminderSince, [gmdate('Y-m-d', $since)]),
                 default => $placeholder->fixedValue() ?? '',
-            };
+            });
         }
         return $values;
     }
     /**
-     * Returns the address of the tenant's administration from the guided setup.
+     * Returns the address at Tuurio where the next step of a disruption is taken.
      *
-     * @return string|null The address, or null if there is none or it cannot be read.
+     * A disruption of the website's client (its addresses, its access data, its permissions) leads to
+     * the clients; the user limit has no target of its own and leads to the start page of the tenant's
+     * administration (ANF-KERN-748).
+     *
+     * @param Incident $incident The disruption.
+     *
+     * @return string|null The address, or null if the website is not connected or the record cannot be
+     *                     read; the e-mail then names the administration without a link (ANF-KERN-505).
      */
-    private function tenantLink(): ?string
+    private function tenantLink(\TuurioId\Core\Diagnostics\Api\Incident $incident): ?string
     {
         try {
-            $url = $this->registration->tenantAdministrationUrl();
+            return $this->registration->tuurioLink($incident === \TuurioId\Core\Diagnostics\Api\Incident::UserLimit ? TuurioTarget::Administration : TuurioTarget::Clients);
         } catch (\RuntimeException) {
             return null;
         }
-        return $url !== null && str_starts_with($url, 'https://') ? $url : null;
     }
     /**
      * Reads a stored state.

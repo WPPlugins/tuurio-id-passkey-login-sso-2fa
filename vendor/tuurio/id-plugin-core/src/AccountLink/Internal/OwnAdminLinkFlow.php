@@ -6,7 +6,9 @@
  * Use case UC-08, steps 2 to 4. Requirements ANF-KERN-136 (the flow records the state it relies on:
  * session, account, connection and the Tuurio sign-in, with its Tuurio session and the issue time of
  * its ID token, so that a logout from Tuurio makes it ineffective), ANF-KERN-421 (the sign-in it rests
- * on) and ANF-KERN-141 (the account pool fixed at the start).
+ * on), ANF-KERN-141 (the account pool fixed at the start) and ANF-KERN-749 (a) (the tenant's
+ * identifier of the sign-in goes with the new link, so that the change to a new client is offered to
+ * the account at once).
  *
  * @license GPL-2.0-or-later
  */
@@ -22,9 +24,10 @@ use TuurioId\Core\Shared\Api\TuurioAccountId;
  * Holds what the confirmation needs, kept on the server under the digest of the session identifier.
  *
  * The record carries a format version; a record in another format is not valid.
- * It holds no token and no secret, only the checked claims the confirmation needs. An e-mail address or
- * Tuurio session that Tuurio did not name is left out of the stored text, not stored as `null`, so the
- * record reads back as it was written.
+ * It holds no token and no secret, only the checked claims the confirmation and the details of the new
+ * link need. An e-mail address, Tuurio session or tenant identifier that Tuurio did not name is left
+ * out of the stored text, not stored as `null`, so the record reads back as it was written. A record
+ * written before the confirmation of the address and the identifier were kept reads back without them.
  */
 final class OwnAdminLinkFlow
 {
@@ -46,8 +49,11 @@ final class OwnAdminLinkFlow
      * @param int             $tokenIssuedAt Unix time Tuurio issued the ID token (`iat`).
      * @param bool            $relink        True for the new link of an account after the emergency
      *                                       access (ANF-KERN-408), false for the first link (UC-08).
+     * @param bool            $emailVerified True only if Tuurio confirmed the e-mail address
+     *                                       (`email_verified`); only then is it stored with the link.
+     * @param string|null     $tenantId      The tenant's identifier Tuurio named (`tenant_id`), if any.
      */
-    public function __construct(public readonly AccountRef $account, public readonly string $sessionId, public readonly TuurioAccountId $tuurioAccount, public readonly ?string $email, public readonly int $authTime, public readonly string $clientId, public readonly string $target, public readonly ?string $sid, public readonly int $tokenIssuedAt, public readonly bool $relink = \false)
+    public function __construct(public readonly AccountRef $account, public readonly string $sessionId, public readonly TuurioAccountId $tuurioAccount, public readonly ?string $email, public readonly int $authTime, public readonly string $clientId, public readonly string $target, public readonly ?string $sid, public readonly int $tokenIssuedAt, public readonly bool $relink = \false, public readonly bool $emailVerified = \false, public readonly ?string $tenantId = null)
     {
     }
     /**
@@ -80,6 +86,12 @@ final class OwnAdminLinkFlow
         if ($this->relink) {
             $record['relink'] = \true;
         }
+        if ($this->emailVerified) {
+            $record['emailVerified'] = \true;
+        }
+        if ($this->tenantId !== null) {
+            $record['tenant'] = $this->tenantId;
+        }
         return StrictJson::encode($record);
     }
     /**
@@ -97,6 +109,6 @@ final class OwnAdminLinkFlow
         if (StrictJson::requiredInt($record, 'f') !== self::FORMAT) {
             throw new InvalidInput('Pending link has another format');
         }
-        return new self(new AccountRef(StrictJson::requiredString($record, 'account'), StrictJson::requiredString($record, 'pool')), StrictJson::requiredString($record, 'session'), new TuurioAccountId(Issuer::fromString(StrictJson::requiredString($record, 'iss')), StrictJson::requiredString($record, 'sub')), StrictJson::optionalString($record, 'email'), StrictJson::requiredInt($record, 'authTime'), StrictJson::requiredString($record, 'clientId'), StrictJson::requiredString($record, 'target'), StrictJson::optionalString($record, 'sid'), StrictJson::requiredInt($record, 'iat'), StrictJson::optionalBool($record, 'relink') === \true);
+        return new self(new AccountRef(StrictJson::requiredString($record, 'account'), StrictJson::requiredString($record, 'pool')), StrictJson::requiredString($record, 'session'), new TuurioAccountId(Issuer::fromString(StrictJson::requiredString($record, 'iss')), StrictJson::requiredString($record, 'sub')), StrictJson::optionalString($record, 'email'), StrictJson::requiredInt($record, 'authTime'), StrictJson::requiredString($record, 'clientId'), StrictJson::requiredString($record, 'target'), StrictJson::optionalString($record, 'sid'), StrictJson::requiredInt($record, 'iat'), StrictJson::optionalBool($record, 'relink') === \true, StrictJson::optionalBool($record, 'emailVerified') === \true, StrictJson::optionalString($record, 'tenant'));
     }
 }

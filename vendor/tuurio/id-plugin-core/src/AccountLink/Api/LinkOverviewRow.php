@@ -36,8 +36,11 @@ final class LinkOverviewRow
      *                                       installation, read when the row was built.
      * @param int|null        $linkedAt      When the link was created (UTC seconds); null if the
      *                                       binding's store holds no time for it.
+     * @param bool            $decides       True if the viewer may remove the link; false for an
+     *                                       administrator of one area and an account of several areas
+     *                                       (ANF-KERN-140). Rows not built for a viewer say true.
      */
-    public function __construct(public readonly AccountRef $account, public readonly TuurioAccountId $tuurioAccount, public readonly ?string $lastEmail, public readonly ?int $lastSignIn, public readonly bool $unverified, public readonly bool $conflict, public readonly ?string $pendingEmail, public readonly bool $orphaned, public readonly bool $administers = \false, public readonly ?int $linkedAt = null)
+    public function __construct(public readonly AccountRef $account, public readonly TuurioAccountId $tuurioAccount, public readonly ?string $lastEmail, public readonly ?int $lastSignIn, public readonly bool $unverified, public readonly bool $conflict, public readonly ?string $pendingEmail, public readonly bool $orphaned, public readonly bool $administers = \false, public readonly ?int $linkedAt = null, public readonly bool $decides = \true)
     {
     }
 }

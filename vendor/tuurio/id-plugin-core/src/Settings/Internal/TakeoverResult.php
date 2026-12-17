@@ -37,6 +37,11 @@ enum TakeoverResult
      */
     case OtherTenant;
     /**
+     * The access data a change to a new client rests on changed while it ran, for example by hand;
+     * nothing was stored (ANF-KERN-749 (c), ANF-KERN-136).
+     */
+    case Changed;
+    /**
      * The access data read back differently than written and the setup's own fields were undone
      * (safety stop, ANF-KERN-142).
      */

@@ -32,10 +32,12 @@ use TuurioId\Core\AccountLink\Internal\LinkDetails;
 use TuurioId\Core\AccountLink\Internal\LinkWriter;
 use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AdminPage;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkStore;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Oidc\Api\IdentityClaims;
 use TuurioId\Core\Protection\Api\CoreResponses;
@@ -50,7 +52,8 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -133,19 +136,20 @@ final class EmailReconciliation implements CriticalOperationHandler
             }
             $details = LinkDetails::decode($link->details);
             $backend = $this->writer->hasBackendAccess($account);
+            $email = $identity->emailVerified ? $identity->email : null;
+            $warningName = $backend && $email !== null ? $this->writer->mail->prepareName($identity->tuurioAccount->issuer) : static fn(): string => '';
             if ($details->backendAccess === \false && $backend) {
                 // Found at the account's own sign-in, after the change: who made it is unknown here.
                 $this->rightsRaised($account, $identity->tuurioAccount, null);
             }
             $takenOver = $details->takenOver;
-            $email = $identity->emailVerified ? $identity->email : null;
             if ($email !== null) {
                 $stored = $this->profiles->profile($account)?->email;
                 if ($stored !== null && strcasecmp($stored, $email) === 0) {
                     $this->durable->delete(AccountKeys::PENDING_EMAIL, AccountKeys::account($account));
                     $this->states->clearConflict($account);
                 } elseif ($backend) {
-                    $this->pending($account, $email, $identity->tuurioAccount);
+                    $this->pending($account, $stored, $email, $identity->tuurioAccount, $warningName);
                 } else {
                     $takenOver = $this->takeOver($account, $stored, $email, $identity->tuurioAccount) ?? $takenOver;
                 }
@@ -173,7 +177,7 @@ final class EmailReconciliation implements CriticalOperationHandler
         // The mail names the account, so the administrators know whose rights to check (ANF-KERN-124).
         $name = $this->profiles->profile($account)?->label($account->id) ?? $account->id;
         $home = $this->site->currentSite()->homeUrl;
-        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::RightsRaisedSubject, UserMessage::RightsRaisedBody, [MessageValues::host($home), $name, $home, $this->administrators->accountAddress($account) ?: $home]);
+        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::RightsRaisedSubject, UserMessage::RightsRaisedBody, MailValues::website($home)->with(MessagePlaceholder::AccountName, $name)->with(MessagePlaceholder::Link, $this->administrators->accountAddress($account) ?: $home));
     }
     /**
      * Builds the question about a pending address for the owner of the current session.
@@ -384,11 +388,13 @@ final class EmailReconciliation implements CriticalOperationHandler
     /**
      * Keeps a new address of an account with backend access for its owner and warns at once.
      *
-     * @param AccountRef      $account       The account.
-     * @param string          $email         The new address.
-     * @param TuurioAccountId $tuurioAccount The Tuurio account.
+     * @param AccountRef         $account       The account.
+     * @param string|null        $previous      The website address when the deviation was detected.
+     * @param string             $email         The new address.
+     * @param TuurioAccountId    $tuurioAccount The Tuurio account.
+     * @param \Closure(): string $warningName   The service name for the original connection.
      */
-    private function pending(AccountRef $account, string $email, TuurioAccountId $tuurioAccount): void
+    private function pending(AccountRef $account, ?string $previous, string $email, TuurioAccountId $tuurioAccount, \Closure $warningName): void
     {
         $known = $this->pendingEmail($account);
         if ($known !== null && strcasecmp($known, $email) === 0) {
@@ -403,8 +409,14 @@ final class EmailReconciliation implements CriticalOperationHandler
         $this->audit->record('tuurio-id.address.pending', null, $account, $tuurioAccount);
         $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, $account, UserMessage::EmailPendingAdminsSubject, UserMessage::EmailPendingAdminsBody, $this->accountValues($account));
         // The owner is led to the sign-in page, where the confirmation waits (ANF-KERN-126).
+        // Never resolve the recipient again: another request may have confirmed the new address.
+        if ($previous === null || $previous === '') {
+            $this->logger->warning('tuurio-id.address.mail-failed', ['account' => $account->id, 'pool' => $account->pool, 'message' => UserMessage::EmailPendingOldSubject->value]);
+            return;
+        }
         $site = $this->site->currentSite();
-        $this->mail($account, null, UserMessage::EmailPendingOldSubject, UserMessage::EmailPendingOldBody, [MessageValues::host($site->homeUrl), $this->accountValues($account)[1], $site->homeUrl, $site->signInPageUrl, MessageValues::provider()]);
+        $values = MailValues::website($site->homeUrl)->with(MessagePlaceholder::AccountName, $this->accountName($account))->with(MessagePlaceholder::Link, $site->signInPageUrl)->with(MessagePlaceholder::ServiceName, $warningName());
+        $this->mail($account, $previous, UserMessage::EmailPendingOldSubject, UserMessage::EmailPendingOldBody, $values);
     }
     /**
      * Takes a new address over, or marks the reconciliation open if another account holds it.
@@ -435,9 +447,9 @@ final class EmailReconciliation implements CriticalOperationHandler
         $this->states->clearConflict($account);
         $this->audit->record('tuurio-id.address.taken-over', null, $account, $tuurioAccount, [], $previous);
         $home = $this->site->currentSite()->homeUrl;
-        $this->mail($account, null, UserMessage::EmailTakenOverNewSubject, UserMessage::EmailTakenOverNewBody, [MessageValues::host($home), $home]);
+        $this->mail($account, null, UserMessage::EmailTakenOverNewSubject, UserMessage::EmailTakenOverNewBody, MailValues::website($home));
         if ($previous !== null) {
-            $this->mail($account, $previous, UserMessage::EmailTakenOverOldSubject, UserMessage::EmailTakenOverOldBody, [MessageValues::host($home), $home]);
+            $this->mail($account, $previous, UserMessage::EmailTakenOverOldSubject, UserMessage::EmailTakenOverOldBody, MailValues::website($home));
         }
         return $this->clock->now();
     }
@@ -448,12 +460,23 @@ final class EmailReconciliation implements CriticalOperationHandler
      *
      * @param AccountRef $account The account.
      *
-     * @return list<string> The values in the order of the texts' placeholders.
+     * @return MailValues The values, named by what they hold.
      */
-    private function accountValues(AccountRef $account): array
+    private function accountValues(AccountRef $account): MailValues
     {
         $home = $this->site->currentSite()->homeUrl;
-        return [MessageValues::host($home), $this->profiles->profile($account)?->label($account->id) ?? $account->id, $home, $this->administrators->pageAddress(AdminPage::LinkedAccounts) ?: $home, MessageValues::provider()];
+        return MailValues::website($home)->with(MessagePlaceholder::AccountName, $this->accountName($account))->with(MessagePlaceholder::Link, $this->administrators->entryAddress(AdminPage::LinkedAccounts, EntryAnchor::account($account)) ?: $home);
+    }
+    /**
+     * Returns the name of an account for an e-mail.
+     *
+     * @param AccountRef $account The account.
+     *
+     * @return string Its label, or its identifier without a profile.
+     */
+    private function accountName(AccountRef $account): string
+    {
+        return $this->profiles->profile($account)?->label($account->id) ?? $account->id;
     }
     /**
      * Sends one e-mail and logs a failure.
@@ -462,12 +485,12 @@ final class EmailReconciliation implements CriticalOperationHandler
      * @param string|null  $address    A previous address, or null for the stored one.
      * @param UserMessage  $subject    The subject line.
      * @param UserMessage  $body       The text.
-     * @param list<string> $parameters The values of the placeholders.
+     * @param MailValues   $values     The values of both texts, named by what they hold.
      */
-    private function mail(AccountRef $account, ?string $address, UserMessage $subject, UserMessage $body, array $parameters): void
+    private function mail(AccountRef $account, ?string $address, UserMessage $subject, UserMessage $body, MailValues $values): void
     {
         try {
-            $sent = $address === null ? $this->mailer->sendToAccount($account, $subject, $body, $parameters) : $this->mailer->sendToAddress($address, $account, $subject, $body, $parameters);
+            $sent = $address === null ? NamedMail::toAccount($this->mailer, $account, $subject, $body, $values) : NamedMail::toAddress($this->mailer, $address, $account, $subject, $body, $values);
         } catch (\Throwable) {
             $sent = \false;
         }

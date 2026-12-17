@@ -18,6 +18,8 @@ namespace TuurioId\Core\Session\Internal;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Oidc\Api\TokenRules;
 use TuurioId\Core\Oidc\Api\VerifiedLogout;
+use TuurioId\Core\Settings\Api\CoreSettings;
+use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\Issuer;
 use TuurioId\Core\Shared\Api\StrictJson;
@@ -40,7 +42,7 @@ use TuurioId\Core\Shared\Api\TuurioAccountId;
  * new with every sign-in, so no later sign-in is refused, and a renewal of the ended session is
  * covered whatever Tuurio's clock shows when it issues the renewal's ID token.
  *
- * A mark lives {@see self::TTL_SECONDS}: the core accepts an ID token only within the clock tolerance
+ * A provider mark lives {@see self::TTL_SECONDS}: the core accepts an ID token only within the clock tolerance
  * of its `iat`, and a mark records at most that tolerance ahead, so after a few minutes no ID token
  * that a mark covers can still arrive; ten minutes leave a reserve. A sign-in or check,
  * however, may hang for minutes between its ID token check and its look for a mark, and a mark raised
@@ -145,6 +147,85 @@ final class LogoutMarkers
         $this->raise(self::markKey($lookupKey), $issuedAt);
     }
     /**
+     * Keeps a refusal on the website clock separate from logout tokens on the provider clock.
+     * While the host is still ending sessions an old identifier can be used to begin another
+     * check, even after a profile retry. Cover the longest possible lifetime of that session.
+     * Once the host has ended them all, {@see self::finishRefusal()} restores the short lifetime.
+     *
+     * @param string $accountKey Lookup key of the account.
+     * @param int    $until      Last second of the wait for a new sign-in.
+     */
+    public function refuse(string $accountKey, int $until): void
+    {
+        $this->raise(self::refusalKey($accountKey), $until, CoreSettings::DEFAULT_MAX_WITHOUT_BACKEND + self::TTL_SECONDS);
+    }
+    /**
+     * Tells whether this refusal still owns the cleanup. A later one covers every earlier one.
+     *
+     * @param string $accountKey Lookup key of the account.
+     * @param int    $until      Last second of this refusal's waiting period.
+     *
+     * @return bool False when overtaken by a later refusal or when all old sessions have expired.
+     */
+    public function stillRefusing(string $accountKey, int $until): bool
+    {
+        return $this->issuedAt(self::refusalKey($accountKey)) === $until;
+    }
+    /**
+     * Once the old identifiers are gone only the writes already in flight have to see the mark.
+     * Never shorten a later refusal. A failed replacement leaves the longer lifetime in place.
+     *
+     * @param string $accountKey Lookup key of the account.
+     * @param int    $until      Last second of this refusal's waiting period.
+     */
+    public function finishRefusal(string $accountKey, int $until): void
+    {
+        $mark = StrictJson::encode(['f' => self::FORMAT, 'iat' => $until]);
+        $this->store->replace(self::refusalKey($accountKey), $mark, $mark, self::TTL_SECONDS);
+    }
+    /**
+     * Includes a key for independent sessions that began after the refusal's waiting period.
+     * A host can pause even before returning its list of identifiers (ANF-KERN-212).
+     *
+     * @param SessionRecord $record  The session being stored.
+     * @param AccountRef    $account Its website account.
+     *
+     * @return list<string> The host lookup keys.
+     */
+    public function lookupKeys(\TuurioId\Core\Session\Internal\SessionRecord $record, AccountRef $account): array
+    {
+        $keys = $record->lookupKeys($account);
+        $accountKey = \TuurioId\Core\Session\Internal\SessionRecord::accountKey($record->tuurioAccount);
+        $until = $this->issuedAt(self::refusalKey($accountKey));
+        if ($until !== null && $record->startedAt > $until && $record->tokenIssuedAt > $until) {
+            $keys[] = self::laterSessionsKey($accountKey, $until);
+        }
+        return $keys;
+    }
+    /**
+     * Returns the lookup key for sessions that began after this refusal.
+     *
+     * @param string $accountKey Lookup key of the account.
+     * @param int    $until      Last second of the wait.
+     *
+     * @return string The key for this account and refusal only.
+     */
+    public static function laterSessionsKey(string $accountKey, int $until): string
+    {
+        return 'tuurio-id:later:' . hash('sha256', $accountKey . "\n" . $until);
+    }
+    /**
+     * Returns the mark key for a refused check.
+     *
+     * @param string $accountKey Lookup key of the account.
+     *
+     * @return string The key on the website clock.
+     */
+    private static function refusalKey(string $accountKey): string
+    {
+        return self::markKey('tuurio-id:refused:' . hash('sha256', $accountKey));
+    }
+    /**
      * Leaves the mark of a checked logout token; the mark only rises.
      *
      * A token with `sid` marks that Tuurio session; a token with only `sub` marks the Tuurio account
@@ -160,6 +241,53 @@ final class LogoutMarkers
     public function record(VerifiedLogout $logout): void
     {
         $this->raise(self::keyOf($logout), $logout->issuedAt);
+    }
+    /**
+     * Keeps the logout time on a separate digest for registrations that can outlive a session mark.
+     * This leaves the ordinary session and token lifetimes unchanged.
+     *
+     * @param VerifiedLogout $logout   The checked logout.
+     * @param positive-int   $lifetime The registration period in seconds.
+     *
+     * @throws \RuntimeException If the form mark cannot be stored.
+     */
+    public function recordForm(VerifiedLogout $logout, int $lifetime): void
+    {
+        $this->raise(self::formKey(self::keyOf($logout)), $logout->issuedAt, $lifetime);
+    }
+    /**
+     * Checks explicit provider logouts throughout the registration period (UC-10, ANF-KERN-145).
+     *
+     * @param TuurioAccountId $account The registration's Tuurio account.
+     * @param string|null     $session Its provider session, when known.
+     * @param int             $issued  The original issue time on the provider clock.
+     *
+     * @return bool True if a logout covers that original sign-in.
+     */
+    public function coversForm(TuurioAccountId $account, ?string $session, int $issued): bool
+    {
+        $keys = [self::accountKey($account)];
+        if ($session !== null) {
+            $keys[] = self::sessionKey($account->issuer, $session);
+        }
+        foreach ($keys as $key) {
+            $at = $this->issuedAt(self::formKey($key));
+            if ($at !== null && $at >= $issued) {
+                return \true;
+            }
+        }
+        return \false;
+    }
+    /**
+     * Separates the longer record of an explicit logout from the ordinary session marks.
+     *
+     * @param string $key The existing lookup key.
+     *
+     * @return string The short-lived key for the registration check.
+     */
+    private static function formKey(string $key): string
+    {
+        return 'tuurio-id:form-logout:' . hash('sha256', $key);
     }
     /**
      * Takes the lock of the key a logout token marks.
@@ -197,11 +325,12 @@ final class LogoutMarkers
      * @param int             $tokenIssuedAt Unix time Tuurio issued the session's ID token.
      * @param string|null     $lineage       The fixed key of the website session, if it has one
      *                                       ({@see SessionRecord::$lineage}).
+     * @param int|null        $startedAt     Local start of the session, for refusals only.
      *
      * @return bool True if a mark of the Tuurio account, of the Tuurio session or of the website
      *              session covers the token.
      */
-    public function covers(TuurioAccountId $tuurioAccount, ?string $sessionId, int $tokenIssuedAt, ?string $lineage = null): bool
+    public function covers(TuurioAccountId $tuurioAccount, ?string $sessionId, int $tokenIssuedAt, ?string $lineage = null, ?int $startedAt = null): bool
     {
         $keys = [self::accountKey($tuurioAccount)];
         if ($sessionId !== null) {
@@ -216,7 +345,21 @@ final class LogoutMarkers
                 return \true;
             }
         }
-        return \false;
+        $until = $this->issuedAt(self::refusalKey(\TuurioId\Core\Session\Internal\SessionRecord::accountKey($tuurioAccount)));
+        return $until !== null && ($tokenIssuedAt <= $until || $startedAt !== null && $startedAt <= $until);
+    }
+    /**
+     * Checks the session being continued, independently of any new ID token (ANF-KERN-136, 207).
+     *
+     * A later issue time or a different sid cannot undo the end of the original session.
+     *
+     * @param SessionRecord $record The record being checked.
+     *
+     * @return bool True if this session must end.
+     */
+    public function coversRecord(\TuurioId\Core\Session\Internal\SessionRecord $record): bool
+    {
+        return $this->covers($record->tuurioAccount, $record->sid, $record->tokenIssuedAt, $record->lineage, $record->startedAt);
     }
     /**
      * Tells whether an ID token is too old for a session to begin or be renewed with it.
@@ -247,19 +390,20 @@ final class LogoutMarkers
      *
      * @param string $key      The mark's key.
      * @param int    $issuedAt The issue time the mark covers.
+     * @param positive-int $lifetime Seconds the mark must remain available.
      *
      * @throws \RuntimeException If the store fails, or if the mark changed in each attempt.
      */
-    private function raise(string $key, int $issuedAt): void
+    private function raise(string $key, int $issuedAt, int $lifetime = self::TTL_SECONDS): void
     {
         $mark = StrictJson::encode(['f' => self::FORMAT, 'iat' => $issuedAt]);
         for ($attempt = 0; $attempt < self::WRITE_ATTEMPTS; $attempt++) {
             $stored = $this->store->get($key);
             if ($stored === null) {
-                if ($this->store->add($key, $mark, self::TTL_SECONDS)) {
+                if ($this->store->add($key, $mark, $lifetime)) {
                     return;
                 }
-            } elseif (self::issuedAtOf($stored) >= $issuedAt || $this->store->replace($key, $stored, $mark, self::TTL_SECONDS)) {
+            } elseif (self::issuedAtOf($stored) >= $issuedAt || $this->store->replace($key, $stored, $mark, $lifetime)) {
                 return;
             }
         }

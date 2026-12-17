@@ -33,6 +33,7 @@ use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkStore;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Oidc\Api\AuthorizationFlows;
 use TuurioId\Core\Oidc\Api\FlowPurpose;
@@ -56,7 +57,8 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\Issuer;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -223,13 +225,13 @@ final class TenantDomainChange implements CriticalOperationHandler
         }
         $link = $this->store->findLink($actor);
         $knownTenant = $link === null ? null : LinkDetails::decode($link->details)->tenantId;
-        if ($link === null || !$link->tuurioAccount->issuer->equals($connection->issuer->value) || $link->tuurioAccount->subject !== $identity->tuurioAccount->subject || $knownTenant === null || $identity->tenantId === null || !hash_equals($knownTenant, $identity->tenantId)) {
+        if ($link === null || !$link->tuurioAccount->issuer->equals($connection->issuer->value) || $link->tuurioAccount->subject !== $identity->tuurioAccount->subject || !CoreSettings::sameTenantIn($this->core->snapshot(), $identity->tenantId, $new, \true) || $knownTenant === null || $identity->tenantId === null || !hash_equals($knownTenant, $identity->tenantId)) {
             // Tenant and subject must be those of the administrator's existing link (ANF-KERN-133 (4)).
             return $this->refused($target, UserMessage::TenantChangeOtherTenant, 'tenant or subject differ from the existing link', $actor, $identity->tuurioAccount);
         }
         $this->sessions->rotate($current->id);
         $this->audit->record('tuurio-id.tenant-domain.checked', $actor, $actor, $identity->tuurioAccount, ['from' => $connection->issuer->value, 'to' => $new->value]);
-        return $this->critical->begin($request, new OperationRequest(CriticalOperation::ChangeTenantDomain->value, 'tenant-domain:' . hash('sha256', $new->value), ['issuer' => $new->value], UserMessage::TenantChangeSummary, [$new->value]), $target);
+        return $this->critical->begin($request, new OperationRequest(CriticalOperation::ChangeTenantDomain->value, 'tenant-domain:' . hash('sha256', $new->value), ['issuer' => $new->value, 'tenant' => $identity->tenantId, 'started_at' => (string) $context->startedAt], UserMessage::TenantChangeSummary, [$new->value]), $target);
     }
     /**
      * Answers a sign-in through the new address that failed: a signature that does not verify with the
@@ -248,12 +250,13 @@ final class TenantDomainChange implements CriticalOperationHandler
     /**
      * {@inheritDoc}
      *
-     * The state is the connection, the new address and whether links exist.
+     * The state is the connection, the established tenant, the new address and whether links exist.
      */
     public function state(OperationRequest $request): string
     {
-        $connection = $this->core->connection();
-        return hash('sha256', (string) json_encode([$connection?->issuer->value, $connection?->clientId, $request->payload['issuer'] ?? null, $this->store->hasLinks()]));
+        $stored = $this->core->snapshot();
+        $connection = CoreSettings::connectionIn($stored);
+        return hash('sha256', (string) json_encode([$connection?->issuer->value, $connection?->clientId, CoreSettings::tenantIdIn($stored), $request->payload['issuer'] ?? null, $this->store->hasLinks()]));
     }
     /**
      * {@inheritDoc}
@@ -270,6 +273,10 @@ final class TenantDomainChange implements CriticalOperationHandler
             return \false;
         }
         $old = $connection->issuer;
+        $tenant = $request->payload['tenant'] ?? null;
+        if (!is_string($tenant) || !CoreSettings::sameTenantIn($this->core->snapshot(), $tenant, $old)) {
+            return \false;
+        }
         try {
             $this->provider->metadata($new);
         } catch (OidcFailure) {
@@ -282,7 +289,12 @@ final class TenantDomainChange implements CriticalOperationHandler
             return \false;
         }
         try {
-            $this->writer->change(static fn(array $stored): array => [CoreSettings::TENANT_DOMAIN => $new->value]);
+            $this->writer->change(static function (array $stored) use ($new, $old, $tenant): array {
+                if (!CoreSettings::sameTenantIn($stored, $tenant, $old)) {
+                    throw new \RuntimeException('The tenant is unresolved');
+                }
+                return [CoreSettings::TENANT_DOMAIN => $new->value];
+            });
         } catch (\Throwable $failure) {
             $this->store->moveIssuer($new, $old);
             $this->audit->record('tuurio-id.tenant-domain.refused', $actors->requester, null, null, ['reason' => 'the connection could not be stored: ' . $failure::class]);
@@ -307,10 +319,10 @@ final class TenantDomainChange implements CriticalOperationHandler
         $this->audit->record('tuurio-id.link.transferred', $actors->requester, null, null, $details);
         $this->audit->record('tuurio-id.tenant-domain.changed', $actors->requester, null, null, $details);
         $home = $this->site->currentSite()->homeUrl;
-        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::TenantChangedAdminsSubject, UserMessage::TenantChangedAdminsBody, [MessageValues::host($home), $new->value, $home, $this->administrators->accountName($actors->requester), $old->value, $this->administrators->pageAddress(AdminPage::SettingsConnection) ?: $home]);
+        $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::TenantChangedAdminsSubject, UserMessage::TenantChangedAdminsBody, MailValues::website($home)->with(MessagePlaceholder::TenantDomain, $new->value)->with(MessagePlaceholder::AccountName, $this->administrators->accountName($actors->requester))->with(MessagePlaceholder::TenantDomain, $old->value)->with(MessagePlaceholder::Link, $this->administrators->pageAddress(AdminPage::SettingsConnection) ?: $home));
         foreach ($this->movedAccounts($new) as $account) {
             try {
-                $this->mailer->sendToAccount($account, UserMessage::TenantChangedNoticeSubject, UserMessage::TenantChangedNoticeBody, [MessageValues::host($home), $home, $new->value]);
+                NamedMail::toAccount($this->mailer, $account, UserMessage::TenantChangedNoticeSubject, UserMessage::TenantChangedNoticeBody, MailValues::website($home)->with(MessagePlaceholder::TenantDomain, $new->value));
             } catch (\Throwable) {
                 $this->audit->record('tuurio-id.link.notice-failed', null, $account, null, ['way' => self::WAY]);
             }
@@ -344,7 +356,7 @@ final class TenantDomainChange implements CriticalOperationHandler
      */
     private function mayChange(AccountRef $actor): bool
     {
-        return $this->accounts->status($actor)->administersInstallation() && $this->links->isUsableLinkedBackendAccount($actor);
+        return !array_key_exists(CoreSettings::TENANT_ID_CONFLICT, $this->core->snapshot()) && $this->accounts->status($actor)->administersInstallation() && $this->links->isUsableLinkedBackendAccount($actor);
     }
     /**
      * Reads a new tenant domain as entered.

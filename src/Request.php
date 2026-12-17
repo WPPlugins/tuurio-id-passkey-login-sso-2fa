@@ -38,6 +38,13 @@ final class Request
      */
     private const FORWARDING_HEADERS = array('X-Forwarded-For' => 'HTTP_X_FORWARDED_FOR', 'X-Forwarded-Proto' => 'HTTP_X_FORWARDED_PROTO');
     /**
+     * The method the request carries when the cleaning leaves nothing of the method it named.
+     *
+     * A valid method name that no page of the plugin and no part of the core answers: every page
+     * treats it like any other method it does not take.
+     */
+    public const UNKNOWN_METHOD = 'UNKNOWN';
+    /**
      * Prevents instances; the class offers static entry points only.
      */
     private function __construct()
@@ -46,6 +53,13 @@ final class Request
     /**
      * Builds the request from the current request of WordPress.
      *
+     * A method that consists only of characters the cleaning removes, such as `!`, would be empty,
+     * and the PSR-7 library refuses an empty method with an exception. That exception would be thrown
+     * here, before the page decides its answer: the sender would get an error 500 in place of the
+     * refusal the page gives another method, for example 405 at the logout address (ANF-KERN-310).
+     * Such a request therefore carries {@see self::UNKNOWN_METHOD}. Every method with at least one
+     * letter, digit, hyphen or underscore, so every registered method, is passed on as before.
+     *
      * @param string $uri The address of the page, formed by the plugin.
      *
      * @return ServerRequestInterface The request.
@@ -53,6 +67,9 @@ final class Request
     public static function from_globals(string $uri): ServerRequestInterface
     {
         $method = isset($_SERVER['REQUEST_METHOD']) && is_string($_SERVER['REQUEST_METHOD']) ? strtoupper(sanitize_key(wp_unslash($_SERVER['REQUEST_METHOD']))) : 'GET';
+        if ('' === $method) {
+            $method = self::UNKNOWN_METHOD;
+        }
         $type = isset($_SERVER['CONTENT_TYPE']) && is_string($_SERVER['CONTENT_TYPE']) ? sanitize_text_field(wp_unslash($_SERVER['CONTENT_TYPE'])) : '';
         $cookies = array();
         // The one cookie the core reads. Its value is base64url text, which the cleaning leaves as it is; the core then checks it exactly.

@@ -4,7 +4,8 @@
  * How a removal through the plugin's page ended.
  *
  * Use case UC-05, step 6. Requirement ANF-KERN-629 (3): at the end the notice that the website is still
- * registered at Tuurio, with the link to the tenant's administration Tuurio named (ANF-KERN-505).
+ * registered at Tuurio, with the link to the clients in the tenant's administration (ANF-KERN-505,
+ * ANF-KERN-748).
  *
  * @license GPL-2.0-or-later
  */
@@ -29,8 +30,9 @@ final class RemovalOutcome
      * @param ResponseInterface|null $refusal  The redirect to the page with a message, if nothing was
      *                                         removed.
      * @param UserMessage|null       $notice   The final notice after the removal.
-     * @param string|null            $adminUrl The address of the tenant's administration Tuurio named in
-     *                                         the guided setup, if any; never derived.
+     * @param string|null            $adminUrl The address of the clients in the tenant's administration,
+     *                                         formed before the tenant domain was deleted; null if the
+     *                                         website was not connected.
      * @param int|null               $waitSeconds Seconds the data must still stay, if the removal was
      *                                         postponed because the host cannot forget the ended
      *                                         sessions at once (ANF-KERN-739); null otherwise.
@@ -41,7 +43,8 @@ final class RemovalOutcome
     /**
      * The removal is done.
      *
-     * @param string|null $adminUrl The address of the tenant's administration, if known.
+     * @param string|null $adminUrl The address of the clients in the tenant's administration, if the
+     *                              website was connected.
      *
      * @return self The outcome with {@see UserMessage::RemovedStillAtTuurio}.
      */

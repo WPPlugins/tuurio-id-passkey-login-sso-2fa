@@ -40,6 +40,8 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -388,7 +390,7 @@ final class EmergencyAccess implements PeriodicTask, EmergencyAccessCheck
         }
         // The e-mail names the account and leads to it and to the handbook (ANF-KERN-407).
         $home = $this->site->currentSite()->homeUrl;
-        $this->mail(UserMessage::EmergencyAccessUsedSubject, UserMessage::EmergencyAccessUsedBody, [MessageValues::host($home), $name, $home, $this->administratorMail->accountAddress($account) ?: $home, $this->administratorMail->handbookAddress() ?: $home]);
+        $this->mail(UserMessage::EmergencyAccessUsedSubject, UserMessage::EmergencyAccessUsedBody, MailValues::website($home)->with(MessagePlaceholder::AccountName, $name)->with(MessagePlaceholder::Link, $this->administratorMail->accountAddress($account) ?: $home)->with(MessagePlaceholder::Link, $this->administratorMail->handbookAddress() ?: $home));
         return $this->responses->withMessage($backendPage, UserMessage::EmergencyAccessSignedIn);
     }
     /**
@@ -422,7 +424,7 @@ final class EmergencyAccess implements PeriodicTask, EmergencyAccessCheck
         // The e-mail counts the attempts where they were counted (ANF-KERN-407).
         $home = $this->site->currentSite()->homeUrl;
         $attempts = $failures === null ? '' : MessageValues::sentence(UserMessage::EmergencyAccessAttempts, [(string) $failures, (string) self::MAX_FAILURES]);
-        $this->mail(UserMessage::EmergencyAccessFailedSubject, UserMessage::EmergencyAccessFailedBody, [MessageValues::host($home), $home, (string) self::MAX_FAILURES, $attempts, $this->administratorMail->handbookAddress() ?: $home]);
+        $this->mail(UserMessage::EmergencyAccessFailedSubject, UserMessage::EmergencyAccessFailedBody, MailValues::website($home)->with(MessagePlaceholder::Number, (string) self::MAX_FAILURES)->with(MessagePlaceholder::Sentence, $attempts)->with(MessagePlaceholder::Link, $this->administratorMail->handbookAddress() ?: $home));
         return $this->responses->withMessage($refusalPage, UserMessage::EmergencyAccessRefused);
     }
     /**
@@ -505,14 +507,14 @@ final class EmergencyAccess implements PeriodicTask, EmergencyAccessCheck
     /**
      * Mails every usable account with backend access; a failure is logged.
      *
-     * @param UserMessage  $subject    The subject.
-     * @param UserMessage  $body       The text.
-     * @param list<string> $parameters The values of the placeholders.
+     * @param UserMessage $subject The subject.
+     * @param UserMessage $body    The text.
+     * @param MailValues  $values  The values of both texts, named by what they hold.
      */
-    private function mail(UserMessage $subject, UserMessage $body, array $parameters): void
+    private function mail(UserMessage $subject, UserMessage $body, MailValues $values): void
     {
         try {
-            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $parameters);
+            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $values);
         } catch (\Throwable $failure) {
             $this->logger->error('tuurio-id.emergency-access.mail-failed', ['error' => $failure::class]);
         }

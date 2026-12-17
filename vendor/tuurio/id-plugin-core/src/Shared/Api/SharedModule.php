@@ -18,7 +18,7 @@ namespace TuurioId\Core\Shared\Api;
  *
  * Requirements: ANF-KERN-707 (version); values used by the other modules.
  *
- * Interfaces: {@see ModuleDescriptor}, {@see CoreVersion}, {@see Clock} and {@see SystemClock}, {@see RandomSource} and {@see SystemRandom}, {@see Issuer}, {@see TuurioAccountId}, {@see AccountRef}, {@see SiteAddress}, {@see AddressQuery}, {@see UserMessage} with {@see MessagePlaceholder}, {@see MailLayout} with {@see MailBranding} (the one layout of the e-mails, ANF-KERN-616), {@see StrictJson}, {@see Base64Url}, {@see InvalidInput}, {@see DownloadFile} (a file handed to an administrator as attachment that the browser never shows or runs), {@see GuardedLogger} (the binding's PSR-3 log, so that a failing log never changes what the core does).
+ * Interfaces: {@see ModuleDescriptor}, {@see CoreVersion}, {@see Clock} and {@see SystemClock}, {@see RandomSource} and {@see SystemRandom}, {@see Issuer}, {@see TuurioAccountId}, {@see AccountRef}, {@see SiteAddress}, {@see AddressQuery}, {@see UserMessage} with {@see MessagePlaceholder}, {@see TextKind} and {@see TextAudience} (where a text stands and who reads it, ANF-KERN-744), {@see ServiceNames} (the name of the sign-in service by the readers of a text, ANF-KERN-610), {@see MailLayout} with {@see MailBranding} (the one layout of the e-mails, ANF-KERN-616), {@see StrictJson}, {@see Base64Url}, {@see InvalidInput}, {@see DownloadFile} (a file handed to an administrator as attachment that the browser never shows or runs), {@see GuardedLogger} (the binding's PSR-3 log, so that a failing log never changes what the core does).
  *
  * Dependencies: none inside the core; the architecture check rejects a dependency of Shared on any
  * other module.

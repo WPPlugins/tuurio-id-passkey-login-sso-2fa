@@ -56,11 +56,12 @@ use TuurioId\Core\Oidc\Api\VerifiedSignIn;
 use TuurioId\Core\Protection\Api\CoreResponses;
 use TuurioId\Core\Protection\Api\CriticalOperations;
 use TuurioId\Core\Protection\Api\BrowserBinding;
-use TuurioId\Core\Shared\Api\StrictJson;
-use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Session\Internal\AccountSessions;
 use TuurioId\Core\Session\Internal\LogoutMarkers;
+use TuurioId\Core\Session\Internal\OtherAccountChoices;
 use TuurioId\Core\Session\Internal\SessionRecord;
+use TuurioId\Core\Session\Internal\SessionRotation;
+use TuurioId\Core\Session\Internal\SignInStart;
 use TuurioId\Core\Settings\Api\Connection;
 use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Shared\Api\AccountRef;
@@ -71,30 +72,18 @@ use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Starts the sign-in on the person's action and turns a valid return into a website session.
  *
- * The system binding calls {@see self::start()} when the person chooses "Sign in" or opens a page that
- * requires signing in, and {@see self::complete()} on the return address; it does not run
- * {@see WebsiteSessions::check()} for the return address itself. The return always answers with a
- * redirect: to the target on success, otherwise to the sign-in page with a fixed message, so `code`
- * and `state` never stay in the address bar (ANF-KERN-313). The target is the one bound when the flow
- * began, checked then against the website address on which the sign-in began (ANF-KERN-138 (1),
- * ANF-KERN-312). Once the flow is known, everything after the return uses the area recorded with it:
- * the sign-in page of a message, that of an unexpected failure included, and the return address,
- * target and language of a fresh sign-in; only a return whose flow is unknown answers on the area of
- * the request.
+ * The binding calls {@see self::start()} to sign in and {@see self::complete()} on the return
+ * address, where it skips {@see WebsiteSessions::check()}. Always redirect to clear code and state
+ * (ANF-KERN-313). Use the target checked at the start and the recorded area for all redirects,
+ * messages and retries, including unexpected failures (ANF-KERN-138 (1), ANF-KERN-312). Only an
+ * unknown flow uses the request's area.
  *
- * The sign-in has one effective write: the new session. Before it, the link, the account and the
- * connection to Tuurio are read fresh; after it, all three are read again, the account's backend
- * access and its maximum session duration included, with the time after the write; if one changed or
- * the duration is reached meanwhile, the new session is ended again and a safety stop is logged
- * (ANF-KERN-136, ANF-KERN-142). After the write it also looks for a mark that covers
- * the new session ({@see LogoutMarkers}): an end of the person's sessions that happened while the code
- * was redeemed found no session yet, so the sign-in ends its session itself. If the ID token is too old by
- * then for such a mark to be sure to exist, because the sign-in
- * hung, the session ends as well ({@see LogoutMarkers::tooOldToBegin()}). The maximum session duration counts from the Tuurio sign-in
- * (`auth_time`, ANF-KERN-206); if that is already older than the limit of the account, the sign-in asks
- * Tuurio once for a fresh sign-in (`prompt=login`, `max_age`) instead of beginning a session that would
- * end at once. A Tuurio account without a link goes to {@see SignInAccounts::forUnlinked()}: a new
- * account begins a session at once, every other case answers with its one message; without the account
+ * After starting a session, check the link, account, backend access, duration and connection
+ * again and undo the start on a deviation (ANF-KERN-136, ANF-KERN-142). The session also ends
+ * on a logout mark or an ID token too old to rely on the marks ({@see LogoutMarkers}). Returns
+ * that keep a session under a new identifier use {@see SessionRotation}. The maximum duration
+ * counts from the Tuurio sign-in (auth_time, ANF-KERN-206). If it has passed, ask once for a
+ * fresh sign-in. For an unlinked account see {@see SignInAccounts::forUnlinked()}. Without that
  * module it is refused with the same message as a locked account. A flow of purpose
  * {@see FlowPurpose::OwnAdminLink} returns to the same address; its result and its failure go to
  * {@see OwnAdminLink}, which never begins a session; one of purpose {@see FlowPurpose::RenewedSignIn}
@@ -175,8 +164,11 @@ final class SignIn
      *                                            (ANF-KERN-143); null where a binding does not show them.
      * @param FormRegistrations|null $formRegistrations Sign-ins kept for the registration forms of
      *                                                  other extensions (ANF-KERN-144, ANF-KERN-145).
+     * @param HeldClientReturn|null $heldClient   Completes the probe sign-in through a new client whose
+     *                                            access data are held back (ANF-KERN-749 (e)); null
+     *                                            where no change to a new client is wired.
      */
-    public function __construct(private readonly CoreSettings $settings, private readonly AuthorizationFlows $flows, private readonly \TuurioId\Core\Session\Api\WebsiteSessions $websiteSessions, private readonly AccountLinks $links, private readonly AccountDirectory $accounts, private readonly HostSessions $sessions, private readonly SiteContext $site, ShortLivedStore $store, private readonly CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger, private readonly OwnAdminLink $ownAdminLink, private readonly ?CriticalOperations $criticalOperations = null, private readonly ?SignInAccounts $signInAccounts = null, private readonly ?RenewedSignIns $renewedSignIns = null, private readonly ?TestSignIn $testSignIn = null, private readonly ?TenantDomainChange $tenantChange = null, private readonly ?SignInLandings $landings = null, private readonly ?ProfileNotices $profile = null, private readonly ?FormRegistrations $formRegistrations = null)
+    public function __construct(private readonly CoreSettings $settings, private readonly AuthorizationFlows $flows, private readonly \TuurioId\Core\Session\Api\WebsiteSessions $websiteSessions, private readonly AccountLinks $links, private readonly AccountDirectory $accounts, private readonly HostSessions $sessions, private readonly SiteContext $site, ShortLivedStore $store, private readonly CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger, private readonly OwnAdminLink $ownAdminLink, private readonly ?CriticalOperations $criticalOperations = null, private readonly ?SignInAccounts $signInAccounts = null, private readonly ?RenewedSignIns $renewedSignIns = null, private readonly ?TestSignIn $testSignIn = null, private readonly ?TenantDomainChange $tenantChange = null, private readonly ?SignInLandings $landings = null, private readonly ?ProfileNotices $profile = null, private readonly ?FormRegistrations $formRegistrations = null, private readonly ?\TuurioId\Core\Session\Api\HeldClientReturn $heldClient = null)
     {
         $this->logger = GuardedLogger::around($logger);
         $this->markers = new LogoutMarkers($store);
@@ -208,7 +200,7 @@ final class SignIn
                 return $this->responses->toSignInPage($site, UserMessage::SignInUnavailable);
             }
             try {
-                $start = $this->flows->start($connection, new FlowRequest(FlowPurpose::SignIn, $site, $target, $this->site->accountPool(), $loginHint, $this->site->pageLanguage(), \false, self::startValues($site, $target, $loginHint, $entry)), $request);
+                $start = $this->flows->start($connection, new FlowRequest(FlowPurpose::SignIn, $site, $target, $this->site->accountPool(), $loginHint, $this->site->pageLanguage(), \false, SignInStart::values($site, $target, $loginHint, $entry)), $request);
             } catch (OidcFailure $failure) {
                 $this->logger->warning('tuurio-id.sign-in.not-started', ['kind' => $failure->kind->value, 'reason' => $failure->getMessage()]);
                 return $this->responses->toSignInPage($site, $failure->userMessage());
@@ -230,6 +222,11 @@ final class SignIn
     {
         $site = $this->site->currentSite();
         try {
+            // The probe sign-in of a change to a new client runs through access data that are not
+            // stored yet: the change completes it (ANF-KERN-749 (e)).
+            if ($this->heldClient?->owns($request) === \true) {
+                return $this->heldClient->complete($request);
+            }
             $connection = $this->settings->connection();
             if ($connection === null) {
                 return $this->responses->toSignInPage($site, UserMessage::SignInUnavailable);
@@ -258,7 +255,7 @@ final class SignIn
                 // (ANF-KERN-143).
                 $this->noteProfile(\true);
             }
-            return match ($verified->context->purpose) {
+            $complete = fn(): ResponseInterface => match ($verified->context->purpose) {
                 FlowPurpose::SignIn => $this->signIn($verified->context->site, $verified, $request),
                 FlowPurpose::SessionCheck => $this->websiteSessions->completeCheck($verified),
                 FlowPurpose::OwnAdminLink => $this->ownAdminLink->complete($verified),
@@ -266,6 +263,12 @@ final class SignIn
                 FlowPurpose::RenewedSignIn => $this->renewedSignIns?->complete($verified) ?? $this->responses->toSignInPage($site, UserMessage::SignInFailed),
                 FlowPurpose::TestSignIn => $this->testSignIn?->complete($verified) ?? $this->responses->toSignInPage($site, UserMessage::SignInFailed),
                 FlowPurpose::TenantChange => $this->tenantChange?->complete($verified, $request) ?? $this->responses->toSignInPage($site, UserMessage::SignInFailed),
+                // Never with the stored connection: a probe flow began with held access data.
+                FlowPurpose::ClientProbe => $this->responses->toSignInPage($site, UserMessage::SignInFailed),
+            };
+            return match ($verified->context->purpose) {
+                FlowPurpose::OwnAdminLink, FlowPurpose::Reauthentication, FlowPurpose::RenewedSignIn, FlowPurpose::TenantChange => (new SessionRotation($this->sessions, $this->markers, $this->clock, $this->logger))->complete($verified, $complete) ?? $this->responses->toSignInPage($site, UserMessage::SignInJustSignedOut),
+                default => $complete(),
             };
         } catch (\Throwable $unexpected) {
             $this->logger->error('tuurio-id.sign-in.unexpected-error', ['error' => $unexpected::class]);
@@ -296,10 +299,19 @@ final class SignIn
         // Before any account is looked up, created or linked: the Tuurio account must be the one
         // whose address was entered, else the person chooses (ANF-KERN-315).
         $hint = $context->values[self::HINT] ?? null;
-        if (is_string($hint) && $hint !== '' && self::normalised($identity->email ?? '') !== $hint) {
+        if (is_string($hint) && $hint !== '' && SignInStart::normalised($identity->email ?? '') !== $hint) {
             return $this->otherAccountSignedIn($site, $verified, $request, $hint, $logContext);
         }
         $account = $this->links->accountFor($identity->tuurioAccount, $context->pool);
+        // Check before handing a return to the module that creates accounts, begins registrations
+        // and admits members. A session of its own still checks for a concurrent end after its write.
+        if ($this->signInAccounts !== null) {
+            $ended = $this->markers->covers($identity->tuurioAccount, $identity->sessionId, $identity->issuedAt, null, $this->clock->now());
+            if ($ended || LogoutMarkers::tooOldToBegin($identity->issuedAt, $this->clock->now()) || !$this->connectionIs($verified->connection)) {
+                $this->logger->notice('tuurio-id.sign-in.refused', ['reason' => 'sign-in no longer valid before account processing'] + $logContext);
+                return $this->responses->toSignInPage($site, $ended ? UserMessage::SignInJustSignedOut : UserMessage::SignInExpired);
+            }
+        }
         if ($account === null && $this->signInAccounts !== null) {
             $decision = $this->signInAccounts->forUnlinked($verified, $request);
             $account = $decision->account;
@@ -326,7 +338,7 @@ final class SignIn
             $this->logger->notice('tuurio-id.sign-in.refused', ['reason' => 'website account missing or locked'] + $logContext);
             return $this->responses->toSignInPage($site, UserMessage::SignInNotPossible);
         }
-        if (!$this->connectionUnchanged($verified)) {
+        if (!$this->connectionIs($verified->connection)) {
             $this->logger->notice('tuurio-id.sign-in.refused', ['reason' => 'connection changed while the code was redeemed'] + $logContext);
             return $this->responses->toSignInPage($site, UserMessage::SignInExpired);
         }
@@ -363,6 +375,11 @@ final class SignIn
      *
      * @param ServerRequestInterface $request The request of the form.
      * @param AccountRef             $account The account the other extension created in this request.
+     * @param bool                   $session False where the binding knows that no session through
+     *                                        Tuurio can begin on this request (for example while another
+     *                                        extension keeps the host's sessions): the account is linked
+     *                                        and no session is started at all, rather than started and
+     *                                        ended again (ANF-WP-301, ANF-WP-304).
      *
      * @return string One of {@see FormRegistrationLink::LINKED} (linked and signed in through Tuurio),
      *                {@see FormRegistrationLink::PENDING} ("link pending" in the waiting room),
@@ -372,7 +389,7 @@ final class SignIn
      * @throws \RuntimeException If the store or the host fails; the account then stays "link pending" or
      *                           linked without a session.
      */
-    public function completeFormRegistration(ServerRequestInterface $request, AccountRef $account): string
+    public function completeFormRegistration(ServerRequestInterface $request, AccountRef $account, bool $session = \true): string
     {
         $result = $this->formRegistrations?->link($request, $account) ?? FormRegistrationLink::none();
         if ($result->outcome !== FormRegistrationLink::LINKED || $result->identity === null || $result->connection === null) {
@@ -380,6 +397,10 @@ final class SignIn
         }
         $identity = $result->identity;
         $logContext = ['issuer' => $identity->tuurioAccount->issuer->value, 'subject' => $identity->tuurioAccount->subject, 'pool' => $account->pool, 'account' => $account->id];
+        if (!$session) {
+            $this->logger->notice('tuurio-id.sign-in.form-without-session', ['reason' => 'no session can begin on this request'] + $logContext);
+            return self::FORM_LINKED_ONLY;
+        }
         $status = $this->accounts->status($account);
         if (!$status->isUsable() || !$this->connectionIs($result->connection) || $this->clock->now() - $identity->authTime >= $this->settings->sessionLimits($status->backendAccess)->maxSeconds) {
             $this->logger->notice('tuurio-id.sign-in.form-without-session', ['reason' => 'account, connection or age of the sign-in does not allow a session'] + $logContext);
@@ -413,12 +434,15 @@ final class SignIn
      */
     private function startSession(AccountRef $account, AccountStatus $status, IdentityClaims $identity, Connection $connection, array $logContext): array
     {
-        $record = SessionRecord::begin($identity, $this->clock->now());
-        $sessionId = $this->sessions->start($account, $record->encode(), $record->lookupKeys($account));
+        // The sign-in itself was Tuurio's confirmation: the session begins with the access data stored
+        // now, and the check below ends it if their connection is no longer the one it used
+        // (ANF-KERN-207 (6)).
+        $record = SessionRecord::begin($identity, $this->clock->now(), $this->settings->setupId());
+        $sessionId = $this->sessions->start($account, $record->encode(), $this->markers->lookupKeys($record, $account));
         try {
             $statusAfter = $this->accounts->status($account);
             $unchanged = $this->links->isLinked($account, $identity->tuurioAccount) && $statusAfter->isUsable() && $statusAfter->backendAccess === $status->backendAccess && $this->clock->now() - $identity->authTime < $this->settings->sessionLimits($statusAfter->backendAccess)->maxSeconds && $this->connectionIs($connection);
-            $loggedOut = $this->markers->covers($identity->tuurioAccount, $identity->sessionId, $identity->issuedAt, $record->lineage);
+            $loggedOut = $this->markers->coversRecord($record);
             $tooLate = LogoutMarkers::tooOldToBegin($identity->issuedAt, $this->clock->now());
             $blocked = $this->flows->blocks(FlowPurpose::SignIn);
         } catch (\Throwable $failure) {
@@ -441,7 +465,9 @@ final class SignIn
         if ($loggedOut) {
             $this->sessions->end($sessionId);
             $this->logger->notice('tuurio-id.sign-in.ended-by-logout', ['reason' => 'the sessions of this Tuurio session or account were ended while the session began'] + $logContext);
-            return [UserMessage::SignInCancelled, $statusAfter];
+            // The mark of a refused check lies thirty seconds ahead, so the person learns to wait
+            // instead of retrying at once (ANF-KERN-207).
+            return [UserMessage::SignInJustSignedOut, $statusAfter];
         }
         if ($tooLate) {
             $this->sessions->end($sessionId);
@@ -474,7 +500,7 @@ final class SignIn
      */
     public function otherAccount(ServerRequestInterface $request): ?\TuurioId\Core\Session\Api\OtherAccountChoice
     {
-        $entry = $this->choiceOf($request);
+        $entry = OtherAccountChoices::read($this->choices, $request);
         return $entry === null ? null : new \TuurioId\Core\Session\Api\OtherAccountChoice($entry['entered'], $entry['tuurio']);
     }
     /**
@@ -494,7 +520,7 @@ final class SignIn
     {
         $site = $this->site->currentSite();
         try {
-            $entry = $this->choiceOf($request);
+            $entry = OtherAccountChoices::read($this->choices, $request);
             $binding = BrowserBinding::fromRequest($request);
             if ($entry === null || $binding === null) {
                 return $this->responses->toSignInPage($site, UserMessage::SignInExpired);
@@ -507,7 +533,7 @@ final class SignIn
             $target = $entry['landing'] ? null : $entry['target'];
             $hint = $anotherAccount ? $entry['entered'] : null;
             try {
-                $start = $this->flows->start($connection, new FlowRequest(FlowPurpose::SignIn, $site, $target, $this->site->accountPool(), $hint, $this->site->pageLanguage(), \false, self::startValues($site, $target, $hint, $entry['entry']), null, $anotherAccount), $request);
+                $start = $this->flows->start($connection, new FlowRequest(FlowPurpose::SignIn, $site, $target, $this->site->accountPool(), $hint, $this->site->pageLanguage(), \false, SignInStart::values($site, $target, $hint, $entry['entry']), null, $anotherAccount), $request);
             } catch (OidcFailure $failure) {
                 $this->logger->warning('tuurio-id.sign-in.not-started', ['kind' => $failure->kind->value, 'reason' => $failure->getMessage()]);
                 return $this->responses->toSignInPage($site, $failure->userMessage());
@@ -540,78 +566,8 @@ final class SignIn
         if ($binding === null) {
             return $this->responses->toSignInPage($site, UserMessage::SignInExpired);
         }
-        $choice = ['entered' => $hint, 'tuurio' => self::normalised($verified->identity->email ?? ''), 'target' => $verified->context->target, 'landing' => ($verified->context->values[self::LANDING] ?? null) === '1'];
-        $entry = $verified->context->values[EntryPointInfo::FLOW_VALUE] ?? null;
-        if (is_string($entry)) {
-            $choice['entry'] = $entry;
-        }
-        $this->choices->put(self::CHOICE_PREFIX . BrowserBinding::fingerprint($binding), StrictJson::encode($choice), self::CHOICE_SECONDS);
+        OtherAccountChoices::keep($this->choices, $binding, $verified, $hint);
         return $this->responses->toSignInPage($site, UserMessage::SignInOtherAccount);
-    }
-    /**
-     * Reads the choice of this browser.
-     *
-     * @param ServerRequestInterface $request The request.
-     *
-     * @return array{entered: string, tuurio: string, target: string, landing: bool, entry: string|null}|null The
-     *         entry, or null; the entry point the first flow began at goes on with the new one
-     *         (ANF-KERN-144).
-     *
-     * @throws \RuntimeException If the store fails.
-     */
-    private function choiceOf(ServerRequestInterface $request): ?array
-    {
-        $binding = BrowserBinding::fromRequest($request);
-        $stored = $binding === null ? null : $this->choices->get(self::CHOICE_PREFIX . BrowserBinding::fingerprint($binding));
-        if ($stored === null) {
-            return null;
-        }
-        try {
-            $entry = StrictJson::decodeObject($stored);
-            $entered = StrictJson::requiredString($entry, 'entered');
-            $tuurio = StrictJson::requiredString($entry, 'tuurio');
-            $target = StrictJson::requiredString($entry, 'target');
-            $landing = StrictJson::optionalBool($entry, 'landing') ?? \false;
-            $point = StrictJson::optionalString($entry, 'entry');
-        } catch (InvalidInput) {
-            return null;
-        }
-        return ['entered' => $entered, 'tuurio' => $tuurio, 'target' => $target, 'landing' => $landing, 'entry' => $point];
-    }
-    /**
-     * Returns the values a sign-in flow begins with: the mark of a sign-in without a target of its own
-     * (ANF-KERN-312) and the address sent as `login_hint`, normalised (ANF-KERN-315).
-     *
-     * @param SiteAddress $site      The area the flow begins on.
-     * @param string|null $target    The target, or null.
-     * @param string|null $loginHint The address entered, or null.
-     * @param string|null $entry     The entry point, or null; kept only in the form of an identifier
-     *                               (ANF-KERN-144).
-     *
-     * @return array<string, string> The values.
-     */
-    private static function startValues(SiteAddress $site, ?string $target, ?string $loginHint, ?string $entry = null): array
-    {
-        $values = $target === null || !$site->contains($target) ? [self::LANDING => '1'] : [];
-        if ($entry !== null && preg_match(EntryPointInfo::ID_PATTERN, $entry) === 1) {
-            $values[EntryPointInfo::FLOW_VALUE] = $entry;
-        }
-        $hint = self::normalised($loginHint ?? '');
-        if ($hint !== '' && strlen($hint) <= 254 && preg_match('/^[^\x00-\x20\x7F]+$/Du', $hint) === 1) {
-            $values[self::HINT] = $hint;
-        }
-        return $values;
-    }
-    /**
-     * Returns an address as the comparison reads it: without spaces at the edges and in lower case.
-     *
-     * @param string $email The address.
-     *
-     * @return string The normalised address.
-     */
-    private static function normalised(string $email): string
-    {
-        return strtolower(trim($email));
     }
     /**
      * Returns where a completed sign-in leads.
@@ -682,20 +638,6 @@ final class SignIn
         } catch (\Throwable $failure) {
             $this->logger->warning('tuurio-id.profile.failed', ['failure' => $failure::class]);
         }
-    }
-    /**
-     * Tells whether the website's connection is still the one the flow ran with.
-     *
-     * @param VerifiedSignIn $verified The completed flow.
-     *
-     * @return bool True if tenant domain and client ID are unchanged, read now.
-     *
-     * @phpstan-impure
-     */
-    private function connectionUnchanged(VerifiedSignIn $verified): bool
-    {
-        $connection = $this->settings->connection();
-        return $connection !== null && $connection->equals($verified->connection);
     }
     /**
      * Answers a failed flow.

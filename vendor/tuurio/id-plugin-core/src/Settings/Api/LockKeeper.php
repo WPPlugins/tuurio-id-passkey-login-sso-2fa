@@ -30,7 +30,8 @@ use TuurioId\Core\Session\Api\AccountSessionEnd;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Listens to the host's reports through `Binding\Api\HostEvents` and is asked by {@see Lifecycle} when
@@ -133,6 +134,20 @@ final class LockKeeper implements AccountStateListener
      */
     public function administratorRightsLost(AccountRef $account): void
     {
+    }
+    /**
+     * Tells whether accounts locked at switching off are on record.
+     *
+     * The e-mail at the end of the sign-in through Tuurio asks to check an account before lifting its
+     * lock only while there is such an account (ANF-KERN-628 (5), ANF-KERN-630).
+     *
+     * @return bool True if the host locks accounts and at least one record of a locked account exists.
+     *
+     * @throws \RuntimeException If the records cannot be read.
+     */
+    public function anyLocked(): bool
+    {
+        return $this->locks->hostHasLock() && $this->durable->entries(\TuurioId\Core\Settings\Api\Lifecycle::LOCKED_COLLECTION, null, 1) !== [];
     }
     /**
      * Locks again every account locked at switching off that is unlocked now; called when the plugin
@@ -240,7 +255,7 @@ final class LockKeeper implements AccountStateListener
             // The e-mail names the accounts and leads to the page where they are unlocked.
             $home = $this->site->currentSite()->homeUrl;
             $page = $this->administratorMail->pageAddress(AdminPage::SwitchOff) ?: $home;
-            $result = count($names) === 1 ? $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::AccountRelockedSubject, UserMessage::AccountRelockedBody, [MessageValues::host($home), $names[0], $home, $page]) : $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::AccountsRelockedSubject, UserMessage::AccountsRelockedBody, [MessageValues::host($home), implode(', ', $names), $home, $page]);
+            $result = count($names) === 1 ? $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::AccountRelockedSubject, UserMessage::AccountRelockedBody, MailValues::website($home)->with(MessagePlaceholder::AccountName, $names[0])->with(MessagePlaceholder::Link, $page)) : $this->administratorMail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, null, UserMessage::AccountsRelockedSubject, UserMessage::AccountsRelockedBody, MailValues::website($home)->with(MessagePlaceholder::AccountList, implode(', ', $names))->with(MessagePlaceholder::Link, $page));
             if ($result['failed'] > 0) {
                 $this->logger->error('tuurio-id.lifecycle.relock-notice-failed', ['account' => $first->id, 'pool' => $first->pool, 'sent' => $result['sent'], 'failed' => $result['failed']]);
             }

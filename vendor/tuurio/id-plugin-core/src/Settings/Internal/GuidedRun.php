@@ -56,8 +56,14 @@ final class GuidedRun
      * @param int|null    $validUntil      Until when the current step of the run holds, as Unix time:
      *                                     the earlier of Tuurio's deadline for it and the end of the
      *                                     run in the store; null for a run stored without it.
+     * @param string|null $tenantId        The identifier of the tenant Tuurio named with the session
+     *                                     (ANF-KERN-747); null before the session or if Tuurio named
+     *                                     none of its form.
+     * @param ClientChange|null $change    On a connected website: what the change to a new client of
+     *                                     the same tenant rests on and holds back (ANF-KERN-749); null
+     *                                     for the first setup.
      */
-    public function __construct(public readonly string $handoffId, public readonly string $deviceCode, public readonly string $browserUrl, public readonly int $interval, public readonly string $fingerprint, public readonly string $key, public readonly string $projectName, public readonly ?string $session = null, public readonly ?string $issuer = null, public readonly ?string $adminUrl = null, public readonly ?string $plan = null, public readonly ?string $commandId = null, public readonly ?string $confirmationUrl = null, public readonly ?string $approval = null, public readonly ?int $validUntil = null)
+    public function __construct(public readonly string $handoffId, public readonly string $deviceCode, public readonly string $browserUrl, public readonly int $interval, public readonly string $fingerprint, public readonly string $key, public readonly string $projectName, public readonly ?string $session = null, public readonly ?string $issuer = null, public readonly ?string $adminUrl = null, public readonly ?string $plan = null, public readonly ?string $commandId = null, public readonly ?string $confirmationUrl = null, public readonly ?string $approval = null, public readonly ?int $validUntil = null, public readonly ?string $tenantId = null, public readonly ?\TuurioId\Core\Settings\Internal\ClientChange $change = null)
     {
     }
     /**
@@ -67,6 +73,7 @@ final class GuidedRun
      * @param string      $issuer   The tenant domain.
      * @param string|null $adminUrl The address of the tenant's administration, if usable.
      * @param string|null $plan     The plan's name, if usable.
+     * @param string|null $tenantId The identifier of the tenant, if usable.
      *
      * @return self The new run.
      */
@@ -75,10 +82,11 @@ final class GuidedRun
         string $session,
         string $issuer,
         ?string $adminUrl,
-        ?string $plan
+        ?string $plan,
+        ?string $tenantId = null
     ): self
     {
-        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $session, $issuer, $adminUrl, $plan, null, null, null, $this->validUntil);
+        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $session, $issuer, $adminUrl, $plan, null, null, null, $this->validUntil, $tenantId, $this->change);
     }
     /**
      * Returns the run waiting for the confirmation of a write.
@@ -90,7 +98,7 @@ final class GuidedRun
      */
     public function awaitingConfirmation(string $commandId, string $confirmationUrl): self
     {
-        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $this->session, $this->issuer, $this->adminUrl, $this->plan, $commandId, $confirmationUrl, null, $this->validUntil);
+        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $this->session, $this->issuer, $this->adminUrl, $this->plan, $commandId, $confirmationUrl, null, $this->validUntil, $this->tenantId, $this->change);
     }
     /**
      * Returns the run with the proof of the confirmed write.
@@ -104,7 +112,7 @@ final class GuidedRun
         string $approval
     ): self
     {
-        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $this->session, $this->issuer, $this->adminUrl, $this->plan, $this->commandId, $this->confirmationUrl, $approval, $this->validUntil);
+        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $this->session, $this->issuer, $this->adminUrl, $this->plan, $this->commandId, $this->confirmationUrl, $approval, $this->validUntil, $this->tenantId, $this->change);
     }
     /**
      * Returns the run with a new end of its current step.
@@ -115,7 +123,18 @@ final class GuidedRun
      */
     public function until(int $validUntil): self
     {
-        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $this->session, $this->issuer, $this->adminUrl, $this->plan, $this->commandId, $this->confirmationUrl, $this->approval, $validUntil);
+        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $this->session, $this->issuer, $this->adminUrl, $this->plan, $this->commandId, $this->confirmationUrl, $this->approval, $validUntil, $this->tenantId, $this->change);
+    }
+    /**
+     * Returns the run with another record of the change to a new client.
+     *
+     * @param ClientChange $change The record (ANF-KERN-749).
+     *
+     * @return self The changed run.
+     */
+    public function withChange(\TuurioId\Core\Settings\Internal\ClientChange $change): self
+    {
+        return new self($this->handoffId, $this->deviceCode, $this->browserUrl, $this->interval, $this->fingerprint, $this->key, $this->projectName, $this->session, $this->issuer, $this->adminUrl, $this->plan, $this->commandId, $this->confirmationUrl, $this->approval, $this->validUntil, $this->tenantId, $change);
     }
     /**
      * Encodes the run for the store.
@@ -124,7 +143,7 @@ final class GuidedRun
      */
     public function encode(): string
     {
-        return StrictJson::encode(['format' => self::FORMAT, 'handoffId' => $this->handoffId, 'deviceCode' => $this->deviceCode, 'browserUrl' => $this->browserUrl, 'interval' => $this->interval, 'fingerprint' => $this->fingerprint, 'key' => $this->key, 'projectName' => $this->projectName, 'session' => $this->session, 'issuer' => $this->issuer, 'adminUrl' => $this->adminUrl, 'plan' => $this->plan, 'commandId' => $this->commandId, 'confirmationUrl' => $this->confirmationUrl, 'approval' => $this->approval, 'validUntil' => $this->validUntil]);
+        return StrictJson::encode(['format' => self::FORMAT, 'handoffId' => $this->handoffId, 'deviceCode' => $this->deviceCode, 'browserUrl' => $this->browserUrl, 'interval' => $this->interval, 'fingerprint' => $this->fingerprint, 'key' => $this->key, 'projectName' => $this->projectName, 'session' => $this->session, 'issuer' => $this->issuer, 'adminUrl' => $this->adminUrl, 'plan' => $this->plan, 'commandId' => $this->commandId, 'confirmationUrl' => $this->confirmationUrl, 'approval' => $this->approval, 'validUntil' => $this->validUntil, 'tenantId' => $this->tenantId, 'change' => $this->change?->toArray()]);
     }
     /**
      * Decodes a stored run.
@@ -147,7 +166,7 @@ final class GuidedRun
             if (!is_int($interval) || $interval < 1 || $validUntil !== null && !is_int($validUntil)) {
                 return null;
             }
-            return new self($text('handoffId'), $text('deviceCode'), $text('browserUrl'), $interval, $text('fingerprint'), $text('key'), $text('projectName'), $maybe('session'), $maybe('issuer'), $maybe('adminUrl'), $maybe('plan'), $maybe('commandId'), $maybe('confirmationUrl'), $maybe('approval'), $validUntil);
+            return new self($text('handoffId'), $text('deviceCode'), $text('browserUrl'), $interval, $text('fingerprint'), $text('key'), $text('projectName'), $maybe('session'), $maybe('issuer'), $maybe('adminUrl'), $maybe('plan'), $maybe('commandId'), $maybe('confirmationUrl'), $maybe('approval'), $validUntil, $maybe('tenantId'), ($record['change'] ?? null) === null ? null : \TuurioId\Core\Settings\Internal\ClientChange::fromArray($record['change']));
         } catch (InvalidInput) {
             return null;
         }

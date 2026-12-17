@@ -21,7 +21,9 @@ use TuurioId\Core\Oidc\Api\ConnectionCheck;
 use TuurioId\Core\Settings\Api\Setup;
 use TuurioId\Core\Settings\Api\SetupPage;
 use TuurioId\Core\Shared\Api\UserMessage;
-use TuurioId\WordPress\Admin\AdminTexts;
+use TuurioId\WordPress\Admin\ConnectionTab;
+use TuurioId\WordPress\Admin\GuidedSetupTexts;
+use TuurioId\WordPress\Admin\SettingsTexts;
 /**
  * Writes the steps whose forms take over and check the access data.
  *
@@ -46,16 +48,20 @@ final class ConnectionSteps
     /**
      * Writes step 3, the access data entered by hand, with the addresses to enter at Tuurio.
      *
-     * @param SetupPage $page What the core says the page shows.
+     * Once the setup is complete the page is opened from the tab of the configuration to enter new access
+     * data; its way back then leads there instead of to the choice of the way (UC-01 F8).
+     *
+     * @param SetupPage $page          What the core says the page shows.
+     * @param bool      $from_settings True once the setup is complete.
      */
-    public static function access_data(SetupPage $page): void
+    public static function access_data(SetupPage $page, bool $from_settings = \false): void
     {
         echo '<h2>' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupManualHeading)) . '</h2>';
         echo '<ol><li>' . esc_html(\TuurioId\WordPress\Wording::text(UserMessage::SetupManualOpenClients)) . '</li><li>' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupManualEnterAddresses)) . '</li><li>' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupManualCopyAccessData)) . '</li></ol>';
         if (null !== $page->addresses) {
             \TuurioId\WordPress\AddressList::render($page->addresses);
         }
-        $fields = AdminTexts::manual_client_fields();
+        $fields = GuidedSetupTexts::manual_client_fields();
         echo '<p>' . esc_html((string) array_shift($fields)) . '</p><ul class="ul-disc">';
         foreach ($fields as $field) {
             echo '<li>' . esc_html($field) . '</li>';
@@ -80,16 +86,21 @@ final class ConnectionSteps
         self::text_field($page, Setup::CLIENT_ID_FIELD, \TuurioId\WordPress\Wording::text(UserMessage::FieldClientId), $page->clientId ?? '', '');
         self::secret_field($page);
         echo '</tbody></table>';
-        echo '<p class="tuurio-id-actions"><a class="button" href="' . esc_url(\TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_WAY)) . '">' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupBack)) . '</a> ';
+        echo '<p class="tuurio-id-actions"><a class="button" href="' . esc_url($from_settings ? ConnectionTab::renewal_page() : \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_WAY)) . '">' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupBack)) . '</a> ';
         echo '<button type="submit" class="button button-primary"' . ($page->secretProtectable ? '' : ' disabled') . '>' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SaveAndCheck)) . '</button></p>';
         echo '</form>';
     }
     /**
      * Writes step 4, the three lines of the check with their results.
      *
-     * @param SetupPage $page What the core says the page shows.
+     * Once the setup is complete, new access data entered from the settings are checked here as well;
+     * the way on then leads back to the tab of the configuration, not to the next step of the setup
+     * (UC-01 F8).
+     *
+     * @param SetupPage $page          What the core says the page shows.
+     * @param bool      $from_settings True once the setup is complete.
      */
-    public static function check(SetupPage $page): void
+    public static function check(SetupPage $page, bool $from_settings = \false): void
     {
         echo '<h2>' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::CheckHeading)) . '</h2>';
         $check = $page->check;
@@ -129,7 +140,7 @@ final class ConnectionSteps
         }
         echo '<p class="tuurio-id-actions"><a class="button" href="' . esc_url(\TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_MANUAL)) . '">' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupBack)) . '</a> ';
         if ($passed) {
-            echo '<a class="button button-primary" href="' . esc_url(\TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_OWN_ACCOUNT)) . '">' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupContinue)) . '</a>';
+            echo '<a class="button button-primary" href="' . esc_url($from_settings ? ConnectionTab::renewal_page() : \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETUP, \TuurioId\WordPress\SetupScreen::STEP_OWN_ACCOUNT)) . '">' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::SetupContinue)) . '</a>';
         } elseif ($again) {
             echo '<button type="submit" class="button button-primary">' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::CheckAgain)) . '</button>';
         }
@@ -181,7 +192,7 @@ final class ConnectionSteps
         $ids = array_merge(null === $error ? array() : array($name . '-error'), array($name . '-format', $name . '-help'));
         echo '<tr><th scope="row"><label for="' . esc_attr($name) . '">' . esc_html(\TuurioId\WordPress\Texts::text(UserMessage::FieldTenantDomain)) . '</label></th><td>';
         echo '<span class="tuurio-id-prefixed"><span class="tuurio-id-prefix">https://</span>';
-        echo '<input type="text" class="regular-text" id="' . esc_attr($name) . '" name="' . esc_attr($name) . '" value="' . esc_attr(Setup::tenantEntry($page->tenantDomain ?? '')) . '" placeholder="' . esc_attr(\TuurioId\WordPress\Texts::text(UserMessage::FieldTenantDomainExample)) . '" autocomplete="off" autocapitalize="none" spellcheck="false" data-tuurio-id-tenant-domain="' . esc_attr(\TuurioId\WordPress\Texts::text(UserMessage::CheckTenantFormat)) . '" data-tuurio-id-tenant-character="' . esc_attr(AdminTexts::tenant_domain_character()) . '" data-tuurio-id-tenant-underscore="' . esc_attr(AdminTexts::tenant_domain_underscore()) . '"' . (null === $error ? '' : ' aria-invalid="true"') . ' aria-describedby="' . esc_attr(implode(' ', $ids)) . '"></span>';
+        echo '<input type="text" class="regular-text" id="' . esc_attr($name) . '" name="' . esc_attr($name) . '" value="' . esc_attr(Setup::tenantEntry($page->tenantDomain ?? '')) . '" placeholder="' . esc_attr(\TuurioId\WordPress\Texts::text(UserMessage::FieldTenantDomainExample)) . '" autocomplete="off" autocapitalize="none" spellcheck="false" data-tuurio-id-tenant-domain="' . esc_attr(\TuurioId\WordPress\Texts::text(UserMessage::CheckTenantFormat)) . '" data-tuurio-id-tenant-character="' . esc_attr(SettingsTexts::tenant_domain_character()) . '" data-tuurio-id-tenant-underscore="' . esc_attr(SettingsTexts::tenant_domain_underscore()) . '"' . (null === $error ? '' : ' aria-invalid="true"') . ' aria-describedby="' . esc_attr(implode(' ', $ids)) . '"></span>';
         \TuurioId\WordPress\FieldMarkup::error($name, $error);
         echo '<p class="tuurio-id-field-error" id="' . esc_attr($name . '-format') . '" role="status" hidden></p>';
         echo '<p class="description" id="' . esc_attr($name . '-help') . '">' . esc_html(\TuurioId\WordPress\Wording::text(UserMessage::FieldTenantDomainHelp)) . '</p>';

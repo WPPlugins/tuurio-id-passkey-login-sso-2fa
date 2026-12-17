@@ -54,6 +54,13 @@ final class StateChecks implements \TuurioId\Core\Diagnostics\Api\DiagnosisCheck
     }
     /**
      * {@inheritDoc}
+     */
+    public function identifiers(): array
+    {
+        return [self::EMERGENCY_ACCESS, self::REFUSALS, self::PENDING, self::VERSIONS];
+    }
+    /**
+     * {@inheritDoc}
      *
      * @return array{DiagnosisResult, DiagnosisResult, DiagnosisResult, DiagnosisResult} D6 to D9.
      */
@@ -88,7 +95,17 @@ final class StateChecks implements \TuurioId\Core\Diagnostics\Api\DiagnosisCheck
         foreach ($counts as $reason => $count) {
             $details['refused_' . $reason] = $count;
         }
-        return new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::REFUSALS, $accumulated === [] ? \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Ok : \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint, $accumulated === [] ? UserMessage::DiagnosisRefusalsNormal : UserMessage::DiagnosisRefusalsAccumulated, $details, $this->clock->now(), 'counters of refused sign-ins');
+        return new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(
+            self::REFUSALS,
+            $accumulated === [] ? \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Ok : \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint,
+            $accumulated === [] ? UserMessage::DiagnosisRefusalsNormal : UserMessage::DiagnosisRefusalsAccumulated,
+            $details,
+            $this->clock->now(),
+            // Not urgent: the counters include reasons every visitor causes alone, such as a sign-in
+            // that was cancelled or ran out, so a visitor could otherwise switch the state of the
+            // start page. What locks everybody out is reported as a disruption (ANF-KERN-638 (a)).
+            'counters of refused sign-ins'
+        );
     }
     /**
      * Runs D8.

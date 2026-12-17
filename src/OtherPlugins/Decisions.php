@@ -3,14 +3,14 @@
 /**
  * The decision of an administrator about another plugin: which plugins need one, which have one.
  *
- * Use cases UC-03 and UC-WP-002. Requirements ANF-WP-217 (for every plugin of the groups (b) and (c)
- * an administrator decides, also if its entry has a fixed rule; a plugin of group (a) needs no
- * decision; three ways, "keep both running" only with the confirmed warning, and a fourth for a
- * taken-over registration: the sign-in service is not offered in its forms; every decision is
+ * Use cases UC-03 and UC-WP-002. Requirements ANF-WP-217 (for every plugin with a measured conflict
+ * an administrator decides, in whatever group it stands, also if its entry has a fixed rule; a plugin
+ * without one needs no decision; three ways, "keep both running" only with the confirmed warning; the
+ * confirmation holds for the confirmed conflict; suspending the sign-in service in the forms of a
+ * taken-over registration is a setting of the plugin's tab and needs no conflict; every decision is
  * logged and can be changed; the locks of ANF-WP-210 and ANF-WP-214 hold whatever is decided),
- * ANF-WP-211 (the state falls back after a time without the plugin, with a new finding and with a
- * version that is no longer covered) and ANF-WP-216 (an unknown plugin with a decision falls back
- * with every new version).
+ * ANF-WP-211 (a decision ends when the conflict no longer holds; a new conflict asks again) and
+ * ANF-WP-216 (a new version alone asks for nothing).
  *
  * @package TuurioId\WordPress
  * @license GPL-2.0-or-later
@@ -76,9 +76,8 @@ final class Decisions
     {
     }
     /**
-     * Returns the detected plugins that need a decision: those of the groups (b) and (c), and a plugin
-     * of group (a) whose registration is taken over now, until an administrator confirmed its entry
-     * points (ANF-WP-502 (g), ANF-WP-217).
+     * Returns the detected plugins that need a decision: those with a measured conflict
+     * ({@see Conflicts}, ANF-WP-217).
      *
      * @param array<int|string, array<string, mixed>>|null $found The detected plugins as
      *        {@see Detection::found()} returns them, or null to detect them now.
@@ -91,7 +90,7 @@ final class Decisions
     {
         $needing = array();
         foreach ($found ?? \TuurioId\WordPress\OtherPlugins\Detection::found() as $id => $plugin) {
-            if (self::needs((string) $id, $plugin['group'])) {
+            if (self::needs((string) $id, $plugin)) {
                 $needing[(string) $id] = $plugin;
             }
         }
@@ -99,29 +98,52 @@ final class Decisions
     }
     /**
      * Tells whether a detected plugin needs a decision: the one definition behind the lists, the page
-     * of the plugin, the e-mail and the review of the setup (ANF-WP-217, ANF-WP-502 (g)). A plugin of
-     * the groups (b) and (c) needs one; a plugin of group (a) only while its registration is taken over
-     * and an administrator has not confirmed its entry points ({@see Families::needs_confirmation()}).
+     * of the plugin, the e-mail and the review of the setup (ANF-WP-217). A plugin needs one exactly
+     * while it has a measured conflict ({@see Conflicts::has()}), whatever its group.
      *
-     * @param string $id    The identifier of the plugin.
-     * @param string $group Its group, one of the groups of {@see Detection}.
+     * @param string               $id     The identifier of the plugin.
+     * @param array<string, mixed> $plugin The plugin as {@see Detection::found()} returns it.
+     *
+     * @phpstan-param array{findings: list<string>, ...} $plugin
      *
      * @return bool True if it needs a decision, whether or not one is held.
      */
-    public static function needs(string $id, string $group): bool
+    public static function needs(string $id, array $plugin): bool
     {
-        return \TuurioId\WordPress\OtherPlugins\Detection::GROUP_APPROVED !== $group || \TuurioId\WordPress\OtherPlugins\Families::needs_confirmation($id);
+        return \TuurioId\WordPress\OtherPlugins\Conflicts::has($id, $plugin);
     }
     /**
-     * Returns the decisions that hold now, by plugin; a decision that no longer holds is taken back
-     * and logged by the core.
+     * Returns the detected plugins that can hold a decision: those that need one, and a plugin whose
+     * registration is taken over, whose tab offers to suspend the sign-in service in its forms without
+     * a conflict (ANF-WP-217 (1a)).
      *
      * @param array<int|string, array<string, mixed>>|null $found The detected plugins, or null to
      *        detect them now.
      *
      * @phpstan-param array<int|string, array{name: string, text: string, findings: list<string>, group: string, version: string, approved: string|null, rule: string, third_part: bool}>|null $found
      *
-     * @return array<string, ExtensionDecision> By identifier of a plugin that needs a decision and has one.
+     * @return array<string, array{name: string, text: string, findings: list<string>, group: string, version: string, approved: string|null, rule: string, third_part: bool}> By identifier.
+     */
+    public static function decidable(?array $found = null): array
+    {
+        $decidable = array();
+        foreach ($found ?? \TuurioId\WordPress\OtherPlugins\Detection::found() as $id => $plugin) {
+            if (self::needs((string) $id, $plugin) || null !== \TuurioId\WordPress\OtherPlugins\Families::family_of((string) $id)) {
+                $decidable[(string) $id] = $plugin;
+            }
+        }
+        return $decidable;
+    }
+    /**
+     * Returns the decisions that hold now, by plugin; a decision that no longer holds, also one of a
+     * plugin whose conflict ended, is taken back and logged by the core.
+     *
+     * @param array<int|string, array<string, mixed>>|null $found The detected plugins, or null to
+     *        detect them now.
+     *
+     * @phpstan-param array<int|string, array{name: string, text: string, findings: list<string>, group: string, version: string, approved: string|null, rule: string, third_part: bool}>|null $found
+     *
+     * @return array<string, ExtensionDecision> By identifier of a plugin that can hold a decision and has one.
      *
      * @throws \RuntimeException If the plugin's stores fail.
      */
@@ -131,8 +153,14 @@ final class Decisions
         if (SetupState::Connected !== $core->setup->state()) {
             return array();
         }
-        $needing = self::needing($found);
-        return array() === $needing ? array() : $core->extension_notices->decisions(self::extensions($needing), self::covers(...));
+        $found ??= \TuurioId\WordPress\OtherPlugins\Detection::found();
+        // Every detected plugin goes to the core, not only those that can hold a decision now: one
+        // whose conflict ended offers no way, so the core takes its decision back at once and it cannot
+        // come back with the next conflict (ANF-WP-211, ANF-WP-217 (11)).
+        $held = array() === $found ? array() : $core->extension_notices->decisions(self::extensions($found), self::covers(...));
+        // A decision "resume" means no decision ({@see self::ways()}).
+        $held = array_filter($held, static fn(ExtensionDecision $decision): bool => ExtensionDecision::WAY_RESUME !== $decision->way);
+        return array_intersect_key($held, self::decidable($found));
     }
     /**
      * Returns the plugins that need a decision and have none: "needs your decision".
@@ -154,6 +182,8 @@ final class Decisions
             return array();
         }
         $found ??= \TuurioId\WordPress\OtherPlugins\Detection::found();
+        // A suspension taken without a conflict holds no finding; a new conflict therefore opens it
+        // again in the core ("new finding"), and the administrator decides about the conflict.
         return array_diff_key(self::needing($found), self::held($found));
     }
     /**
@@ -172,30 +202,47 @@ final class Decisions
             return \false;
         }
         self::reset();
-        return $core->extension_notices->choose($request, self::extensions(self::needing()));
+        $kept = $core->extension_notices->choose($request, self::extensions(self::decidable()));
+        // What this request found about suspensions was read before the decision.
+        self::reset();
+        return $kept;
     }
     /**
      * Returns the ways a plugin offers now.
      *
-     * Every plugin offers the three ways of {@see self::WAYS}. A plugin whose registration is taken
-     * over ({@see Families}) also offers {@see ExtensionDecision::WAY_SUSPEND}, but only while the
-     * own password sign-in for accounts that are not connected is on (ANF-WP-217 (1a)): with it off,
-     * an untouched form would create accounts that can never sign in. Because the core takes a
-     * decision back whose way is no longer offered, switching the password sign-in off ends the
-     * suspension at once and the plugin needs a decision again.
+     * A plugin with a measured conflict offers the three ways of {@see self::WAYS}; one without
+     * offers none of them, so that the core takes a decision back once its conflict is gone
+     * (ANF-WP-211). A plugin whose registration is taken over ({@see Families}) also offers
+     * {@see ExtensionDecision::WAY_SUSPEND}, with or without a conflict, but only while the own
+     * password sign-in for accounts that are not connected is on (ANF-WP-217 (1a)): with it off, an
+     * untouched form would create accounts that can never sign in. Because the core takes a decision
+     * back whose way is no longer offered, switching the password sign-in off ends the suspension at
+     * once. While the suspension holds, the plugin also offers {@see ExtensionDecision::WAY_RESUME},
+     * the way back to the forms with the sign-in service.
      *
-     * @param string $id The identifier of the plugin.
+     * @param string               $id     The identifier of the plugin.
+     * @param array<string, mixed> $plugin The plugin as {@see Detection::found()} returns it.
+     *
+     * @phpstan-param array{findings: list<string>, ...} $plugin
      *
      * @return list<string> The ways, in the order of the page.
      *
      * @throws \RuntimeException If the plugin's stores fail.
      */
-    public static function ways(string $id): array
+    public static function ways(string $id, array $plugin): array
     {
-        if (null !== \TuurioId\WordPress\OtherPlugins\Families::family_of($id) && CoreServices::instance()->paths->passwordSignInIsOn()) {
-            return array(...self::WAYS, ExtensionDecision::WAY_SUSPEND);
+        $ways = self::needs($id, $plugin) ? self::WAYS : array();
+        $family = \TuurioId\WordPress\OtherPlugins\Families::family_of($id);
+        if (null !== $family && CoreServices::instance()->paths->passwordSignInIsOn()) {
+            $ways[] = ExtensionDecision::WAY_SUSPEND;
+            // The way back, only while the suspension holds (ANF-WP-217 (3)). While the decisions are
+            // read it is not offered, so the core takes a decision "resume" back at once: it means
+            // no decision.
+            if (self::suspended($family)) {
+                $ways[] = ExtensionDecision::WAY_RESUME;
+            }
         }
-        return self::WAYS;
+        return $ways;
     }
     /**
      * Tells whether the sign-in service is suspended in the forms of a family now (ANF-WP-217 (1a)).
@@ -246,25 +293,20 @@ final class Decisions
         self::$suspended = array();
     }
     /**
-     * Tells whether a decision taken for one version still covers the installed one.
-     *
-     * For a known plugin, and for one whose registration is taken over, the rule of the approved
-     * version applies to the confirmed one ({@see Versions::covers()}): not higher, or higher only in
-     * the third part. For an unknown plugin every other version ends the decision (ANF-WP-216); a
-     * version that cannot be read covers only itself.
+     * Tells whether a decision taken for one version still covers the installed one: always, because
+     * a decision holds for the confirmed conflict and a new version alone asks for nothing
+     * (ANF-WP-216, ANF-WP-217). A new kind of conflict ends it through its findings instead.
      *
      * @param string $id   The identifier of the plugin.
      * @param string $then The version the decision was taken for.
      * @param string $now  The installed version.
      *
-     * @return bool True if the decision still holds for the installed version.
+     * @return bool True.
      */
     public static function covers(string $id, string $then, string $now): bool
     {
-        if ($then === $now) {
-            return \true;
-        }
-        return !str_starts_with($id, \TuurioId\WordPress\OtherPlugins\Detection::UNKNOWN) && \TuurioId\WordPress\OtherPlugins\Versions::covers($then, $now);
+        unset($id, $then, $now);
+        return \true;
     }
     /**
      * Returns the warnings that belong to a plugin, for the way "keep both running" (ANF-WP-217 (4)).
@@ -287,19 +329,26 @@ final class Decisions
         return array_values(array_filter(array($registration ? self::WARNING_REGISTRATION : null, $sign_in ? self::WARNING_SIGN_IN : null)));
     }
     /**
-     * Returns the plugins in the form the core takes: findings, installed version and ways.
+     * Returns the plugins in the form the core takes: the measured conflicts as findings, so that a
+     * new kind of conflict asks again and any other new finding does not, the installed version and
+     * the ways.
      *
-     * @param array<string, array<string, mixed>> $needing The plugins that need a decision.
+     * A plugin that cannot hold a decision now offers no way, so that the core takes a decision it
+     * still holds back ({@see self::held()}).
      *
-     * @phpstan-param array<string, array{findings: list<string>, version: string, ...}> $needing
+     * @param array<int|string, array<string, mixed>> $plugins The detected plugins, or those that can
+     *        hold a decision.
+     *
+     * @phpstan-param array<int|string, array{findings: list<string>, version: string, ...}> $plugins
      *
      * @return array<string, array{findings: list<string>, version: string, ways: list<string>}> By identifier.
      */
-    private static function extensions(array $needing): array
+    private static function extensions(array $plugins): array
     {
         $extensions = array();
-        foreach ($needing as $id => $plugin) {
-            $extensions[$id] = array('findings' => $plugin['findings'], 'version' => $plugin['version'], 'ways' => self::ways($id));
+        foreach ($plugins as $id => $plugin) {
+            $id = (string) $id;
+            $extensions[$id] = array('findings' => \TuurioId\WordPress\OtherPlugins\Conflicts::of($id, $plugin), 'version' => $plugin['version'], 'ways' => self::ways($id, $plugin));
         }
         return $extensions;
     }

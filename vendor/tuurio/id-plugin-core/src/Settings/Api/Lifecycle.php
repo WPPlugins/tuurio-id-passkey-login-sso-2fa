@@ -39,6 +39,8 @@ use TuurioId\Core\Settings\Internal\ProvisioningApi;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MailLayout;
+use TuurioId\Core\Shared\Api\MailValues;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -70,9 +72,11 @@ final class Lifecycle implements LifecycleListener
      */
     public const LOCKED_COLLECTION = 'tuurio_id.locked_at_off';
     /**
-     * Most accounts named in the e-mail; further ones are counted (an e-mail stays readable).
+     * Most lines of the list of accounts in the e-mail: up to this many accounts are named; with more,
+     * one line fewer is named and the last line counts the rest, so a website with a thousand accounts
+     * gets a readable e-mail too (ANF-KERN-628 (5)).
      */
-    public const MAX_NAMED_ACCOUNTS = 50;
+    public const MAX_NAMED_ACCOUNTS = 3;
     /**
      * Links read per page when the affected accounts are listed.
      */
@@ -265,8 +269,9 @@ final class Lifecycle implements LifecycleListener
      * Use case UC-05, steps 4 to 6 (ANF-KERN-628 (3), (5), ANF-KERN-629 (2), (3), ANF-KERN-204): the
      * guided setup ends, every website session that began through Tuurio ends on the server, and every
      * usable account with backend access gets one e-mail naming the affected accounts by identifier and
-     * name; it says that the website stays registered at Tuurio, with the link to the tenant's
-     * administration only as ANF-KERN-505 allows it ({@see CoreSettings::tenantAdministrationIn()}).
+     * name; it says that the website stays registered at Tuurio, with the link to the clients in the
+     * tenant's administration ({@see TuurioTarget::Clients}, ANF-KERN-748), read before anything is
+     * deleted; a website that is not connected gets the text without a link (ANF-KERN-505).
      *
      * A website that was never set up has no sign-in through Tuurio that could end: without access
      * data, account links or a session through Tuurio nobody is mailed. A store that cannot be read
@@ -308,7 +313,7 @@ final class Lifecycle implements LifecycleListener
         try {
             $stored = $this->settings->snapshot();
             $setUp = \TuurioId\Core\Settings\Api\CoreSettings::connectionIn($stored) !== null || $this->links->hasLinks();
-            $adminUrl = \TuurioId\Core\Settings\Api\CoreSettings::tenantAdministrationIn($stored);
+            $adminUrl = \TuurioId\Core\Settings\Api\TuurioLinks::in($stored, \TuurioId\Core\Settings\Api\TuurioTarget::Clients);
         } catch (\RuntimeException) {
             $setUp = \true;
             $adminUrl = null;
@@ -329,12 +334,14 @@ final class Lifecycle implements LifecycleListener
         $confirmed = $left === 0 && ($failed === 0 || $this->noCoreSessionListed());
         if ($confirmed && ($setUp || $ended > 0)) {
             $base = $this->site->currentSite()->baseUrl;
-            $parameters = [MessageValues::host($base), MessageValues::provider(), $base, $this->affectedAccounts()];
-            if ($adminUrl !== null) {
-                $parameters[] = $adminUrl;
-            }
+            $locked = $this->lockKeeper?->anyLocked() === \true;
             $body = $adminUrl !== null ? UserMessage::SwitchedOffBodyLink : UserMessage::SwitchedOffBody;
-            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SwitchedOffSubject, $body, $parameters);
+            // Each recipient reads only the accounts that concern them: with several areas the
+            // administrator of one area reads those of their own area (ANF-KERN-140).
+            $audience = $this->mail->audience();
+            $result = $this->mail->sendEach(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::SwitchedOffSubject, $body, function (AccountRef $recipient) use ($base, $locked, $adminUrl, $audience): MailValues {
+                return $this->switchedOffValues($base, $locked, $adminUrl, $audience($recipient));
+            });
         }
         $counts = ['why' => $why, 'set_up' => $setUp, 'sessions_ended' => $ended, 'sessions_failed' => $failed];
         if ($left === 0) {
@@ -408,34 +415,60 @@ final class Lifecycle implements LifecycleListener
         }
     }
     /**
-     * Lists the linked accounts for the e-mail.
+     * Makes the values of the e-mail after switching off for one recipient (ANF-KERN-628).
      *
-     * @return string Identifier and name of each, separated by commas, at most
-     *                {@see self::MAX_NAMED_ACCOUNTS} named and the rest counted; `-` for none.
+     * @param string                   $base     The address of the website.
+     * @param bool                     $locked   True if accounts were locked.
+     * @param string|null              $adminUrl The link to the management of the client, if known.
+     * @param \Closure(AccountRef): bool $concerns Whether an account concerns the recipient.
+     *
+     * @return MailValues The values of subject and text.
+     *
+     * @throws \RuntimeException If the store fails.
+     */
+    private function switchedOffValues(string $base, bool $locked, ?string $adminUrl, \Closure $concerns): MailValues
+    {
+        [$list, $count, $more] = $this->affectedAccounts($concerns);
+        $values = MailValues::website($base)->with(MessagePlaceholder::AccountList, $list)->with(MessagePlaceholder::Sentence, $count === 0 ? MessageValues::sentence(UserMessage::SwitchedOffNoAccounts) : MessageValues::sentence(UserMessage::SwitchedOffAccounts, [(string) $count]))->with(MessagePlaceholder::Sentence, $more === 0 ? '' : MessageValues::sentence(UserMessage::SwitchedOffMoreAccounts, [(string) $more]))->with(MessagePlaceholder::Sentence, $locked ? MessageValues::sentence(UserMessage::SwitchedOffLocked) : '');
+        return $adminUrl !== null ? $values->with(MessagePlaceholder::Link, $adminUrl) : $values;
+    }
+    /**
+     * Lists the linked accounts for the e-mail, in at most {@see self::MAX_NAMED_ACCOUNTS} lines.
+     *
+     * Up to that many accounts are named; with more, one fewer is named and the last line of the
+     * e-mail counts the rest. The number of all of them stands before the list (ANF-KERN-628 (5)).
+     *
+     * @param \Closure(AccountRef): bool $concerns Whether an account concerns the recipient.
+     *
+     * @return array{0: string, 1: int, 2: int} The named accounts, identifier and name of each,
+     *                                          separated by {@see MailLayout::ITEM_SEPARATOR}; the
+     *                                          number of all linked accounts; the number not named.
      *
      * @throws \RuntimeException If the binding cannot list the links.
      */
-    private function affectedAccounts(): string
+    private function affectedAccounts(\Closure $concerns): array
     {
-        $named = [];
-        $further = 0;
+        $first = [];
+        $count = 0;
         $after = null;
         do {
             $page = $this->links->listLinks($after, self::PAGE);
             foreach ($page as $record) {
                 $after = $record->account;
-                if (count($named) >= self::MAX_NAMED_ACCOUNTS) {
-                    $further++;
+                if (!$concerns($record->account)) {
                     continue;
                 }
-                $named[] = self::named($record->account, $this->profiles->profile($record->account)?->displayName);
+                $count++;
+                if (count($first) < self::MAX_NAMED_ACCOUNTS) {
+                    $first[] = $record->account;
+                }
             }
             // A page may hold fewer entries than asked for before the last one; only an empty page ends the list.
         } while ($page !== []);
-        if ($named === []) {
-            return '-';
-        }
-        return implode(', ', $named) . ($further > 0 ? ', +' . $further : '');
+        $shown = $count > self::MAX_NAMED_ACCOUNTS ? array_slice($first, 0, self::MAX_NAMED_ACCOUNTS - 1) : $first;
+        $named = array_map(fn(AccountRef $account): string => self::named($account, $this->profiles->profile($account)?->displayName), $shown);
+        // Each name is text on one line, so a name can never add a line to the list (MailLayout::listOf()).
+        return [MailLayout::listOf($named), $count, $count - count($shown)];
     }
     /**
      * Names an account for the e-mail, never with an e-mail address: a display name that holds one is

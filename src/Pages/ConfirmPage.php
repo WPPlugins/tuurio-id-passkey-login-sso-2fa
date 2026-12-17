@@ -67,7 +67,7 @@ final class ConfirmPage
         if (ConfirmationPage::RENEWED_SIGN_IN === $page->state) {
             $body .= self::open(self::FORM_LINK_RENEW) . '<p>' . \TuurioId\WordPress\Pages\Markup::button('tuurio-id-renew', '1', \TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkRenewedSignInButton, $service)) . '</p></form>';
         } elseif (ConfirmationPage::CONFIRM === $page->state && null !== $page->formToken) {
-            $body .= '<h2>' . esc_html(\TuurioId\WordPress\Pages\Markup::text(UserMessage::AccountAtService, $service)) . '</h2>' . '<dl>' . self::row(UserMessage::LabelEmail, (string) $page->tuurioEmail) . '</dl>' . '<h2>' . esc_html(\TuurioId\WordPress\Pages\Markup::text(UserMessage::AccountOnThisWebsite)) . '</h2>' . '<dl>' . self::row(UserMessage::LabelEmail, (string) $page->accountEmail) . self::row(UserMessage::LabelName, (string) $page->accountName) . self::row(UserMessage::LabelWebsite, (string) get_bloginfo('name', 'display')) . self::row(UserMessage::LabelWebsiteAddress, home_url('/')) . '</dl>' . \TuurioId\WordPress\Pages\Markup::paragraph(\TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkConfirmEffect, $service)) . '<p><strong>' . esc_html(\TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkConfirmOnlyIfRequested)) . '</strong></p>' . self::open(self::FORM_LINK) . \TuurioId\WordPress\Pages\Markup::form_token($page->formToken->value) . '<div class="wp-block-buttons">' . \TuurioId\WordPress\Pages\Markup::block_button(\TuurioId\WordPress\Pages\Markup::button(ConfirmationLinks::CHOICE_FIELD, ConfirmationLinks::CONFIRM, \TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkConfirmButton, $service), \true, \true)) . \TuurioId\WordPress\Pages\Markup::block_button(\TuurioId\WordPress\Pages\Markup::button(ConfirmationLinks::CHOICE_FIELD, ConfirmationLinks::DECLINE, \TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkDeclineButton, $service), \true, \true), \true) . '</div>' . '</form>';
+            $body .= '<h2>' . esc_html(\TuurioId\WordPress\Pages\Markup::text(UserMessage::AccountAtService, $service)) . '</h2>' . '<dl>' . self::row(UserMessage::LabelEmail, (string) $page->tuurioEmail, \true) . '</dl>' . '<h2>' . esc_html(\TuurioId\WordPress\Pages\Markup::text(UserMessage::AccountOnThisWebsite)) . '</h2>' . '<dl>' . self::row(UserMessage::LabelEmail, (string) $page->accountEmail, \true) . self::row(UserMessage::LabelName, (string) $page->accountName) . self::row(UserMessage::LabelWebsite, (string) get_bloginfo('name', 'display')) . self::row(UserMessage::LabelWebsiteAddress, home_url('/'), \true) . '</dl>' . \TuurioId\WordPress\Pages\Markup::paragraph(\TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkConfirmEffect, $service)) . '<p><strong>' . esc_html(\TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkConfirmOnlyIfRequested)) . '</strong></p>' . self::open(self::FORM_LINK) . \TuurioId\WordPress\Pages\Markup::form_token($page->formToken->value) . '<div class="wp-block-buttons">' . \TuurioId\WordPress\Pages\Markup::block_button(\TuurioId\WordPress\Pages\Markup::button(ConfirmationLinks::CHOICE_FIELD, ConfirmationLinks::CONFIRM, \TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkConfirmButton, $service), \true, \true)) . \TuurioId\WordPress\Pages\Markup::block_button(\TuurioId\WordPress\Pages\Markup::button(ConfirmationLinks::CHOICE_FIELD, ConfirmationLinks::DECLINE, \TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkDeclineButton, $service), \true, \true), \true) . '</div>' . '</form>';
         }
         return new \TuurioId\WordPress\Pages\PageView(\TuurioId\WordPress\Pages\Markup::text(UserMessage::LinkConfirmHeading), $body, $page->headers(), $page->setCookies());
     }
@@ -77,14 +77,22 @@ final class ConfirmPage
      * The details stand one below the other, so that the page reads in block and classic themes
      * alike and on narrow screens (ANF-KERN-614).
      *
+     * A value that a person compares or copies exactly, an e-mail address or the address of the website,
+     * stands in `<code>`: WordPress sets the typography of the theme into every text of a page (dashes,
+     * the multiplication sign, smileys) but leaves the content of `<code>` as it is, so the value on the
+     * screen is the value in the system (ANF-KERN-614). Names and titles stay plain text, where the
+     * typography does no harm. The theme styles the element; the plugin adds no rule for it.
+     *
      * @param UserMessage $label The label.
      * @param string      $value The value, not escaped.
+     * @param bool        $copy  True for a value to compare or copy exactly.
      *
      * @return string The markup.
      */
-    private static function row(UserMessage $label, string $value): string
+    private static function row(UserMessage $label, string $value, bool $copy = \false): string
     {
-        return '<dt>' . esc_html(\TuurioId\WordPress\Pages\Markup::text($label)) . '</dt><dd>' . esc_html('' === $value ? '–' : $value) . '</dd>';
+        $shown = esc_html('' === $value ? '–' : $value);
+        return '<dt>' . esc_html(\TuurioId\WordPress\Pages\Markup::text($label)) . '</dt><dd>' . ($copy && '' !== $value ? '<code>' . $shown . '</code>' : $shown) . '</dd>';
     }
     // phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
     /**
@@ -109,7 +117,7 @@ final class ConfirmPage
      */
     private static function connected_title(): string
     {
-        return __('Your accounts are connected', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Your accounts are linked', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the opening of one of the page's forms with its nonce and its name.

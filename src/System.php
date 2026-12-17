@@ -200,7 +200,7 @@ final class System implements SystemInfo, ServerConfiguration, PluginPages
     public function adminPage(AdminPage $page): string
     {
         return match ($page) {
-            AdminPage::SettingsSignIn => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'sign-in'),
+            AdminPage::SettingsSignIn => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, \TuurioId\WordPress\SettingsScreen::NEW_ACCOUNTS),
             AdminPage::SettingsSecurity => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'security'),
             AdminPage::SettingsConnection => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'connection'),
             AdminPage::YourAccess => \TuurioId\WordPress\AdminPages::tab(\TuurioId\WordPress\AdminPages::SETTINGS, 'my-account'),

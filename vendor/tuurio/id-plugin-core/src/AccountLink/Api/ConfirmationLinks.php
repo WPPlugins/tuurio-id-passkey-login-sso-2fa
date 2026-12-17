@@ -33,6 +33,7 @@ use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Protection\Api\BrowserBinding;
@@ -45,7 +46,8 @@ use TuurioId\Core\Shared\Api\Base64Url;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\RandomSource;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
@@ -175,7 +177,7 @@ final class ConfirmationLinks
                 $this->store->put(AccountKeys::MAILS, AccountKeys::account($account), StrictJson::encode(['sent' => $sent, 'notified' => \true]), max($sent) + self::DELETE_SECONDS);
                 $home = $this->site->currentSite()->homeUrl;
                 $name = $this->profiles->profile($account)?->label($account->id) ?? $account->id;
-                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::LinkLimitSubject, UserMessage::LinkLimitBody, [MessageValues::host($home), $name, (string) self::PER_DAY, $home, $this->administrators->accountAddress($account) ?: $home, $this->administrators->pageAddress(AdminPage::WaitingRoom) ?: $home, MessageValues::provider()]);
+                $this->administrators->send(\TuurioId\Core\AccountLink\Api\AdministratorMail::LINKED_ADMINISTRATORS, $area, null, UserMessage::LinkLimitSubject, UserMessage::LinkLimitBody, MailValues::website($home)->with(MessagePlaceholder::AccountName, $name)->with(MessagePlaceholder::Number, (string) self::PER_DAY)->with(MessagePlaceholder::Link, $this->administrators->accountAddress($account) ?: $home)->with(MessagePlaceholder::Link, $this->administrators->pageAddress(AdminPage::WaitingRoom) ?: $home));
             }
             return \true;
         }
@@ -190,7 +192,7 @@ final class ConfirmationLinks
         $url = AddressQuery::append($this->site->confirmationPage(), [self::PARAMETER => $key . '.' . $token]);
         try {
             $home = $this->site->currentSite()->homeUrl;
-            $accepted = $this->mailer->sendToAccount($account, UserMessage::LinkRequestSubject, UserMessage::LinkRequestBody, [MessageValues::host($home), $home, $url]);
+            $accepted = NamedMail::toAccount($this->mailer, $account, UserMessage::LinkRequestSubject, UserMessage::LinkRequestBody, MailValues::website($home)->with(MessagePlaceholder::ConfirmationAddress, $url));
         } catch (\Throwable) {
             $accepted = \false;
         }

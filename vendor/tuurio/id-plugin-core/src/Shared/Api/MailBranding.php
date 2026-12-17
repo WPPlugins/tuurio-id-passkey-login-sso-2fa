@@ -35,9 +35,13 @@ final class MailBranding
      */
     public const MAX_LOGO_BYTES = 102400;
     /**
-     * The longest footer, in characters (ANF-KERN-616).
+     * The longest sender details, in characters (ANF-KERN-616: 1,000).
      */
-    public const MAX_FOOTER = 300;
+    public const MAX_FOOTER = 1000;
+    /**
+     * The most lines of the sender details (ANF-KERN-616: ten).
+     */
+    public const MAX_FOOTER_LINES = 10;
     /**
      * The lowest contrast ratio of the white text on the button.
      */
@@ -51,11 +55,16 @@ final class MailBranding
      *
      * @param string      $siteName    The name of the website, shown in the head of the e-mail.
      * @param string      $siteAddress The address of the website.
-     * @param string      $footer      The footer, plain text; cut to {@see self::MAX_FOOTER} characters.
+     * @param string      $footer      The sender details, plain text with line breaks; the layout cuts
+     *                                 them to {@see self::MAX_FOOTER} characters on
+     *                                 {@see self::MAX_FOOTER_LINES} lines.
      * @param string|null $color       The chosen accent colour as `#rrggbb`, or null for the default.
      * @param bool        $logo        True if the binding embeds a logo under {@see self::LOGO_CID}.
+     * @param string      $imprint     The address of the imprint, or empty for none; the layout shows
+     *                                 only an `https://` address. Which website it must belong to, the
+     *                                 setting checks (ANF-KERN-742 (e)).
      */
-    public function __construct(public readonly string $siteName, public readonly string $siteAddress, public readonly string $footer, ?string $color = null, public readonly bool $logo = \false)
+    public function __construct(public readonly string $siteName, public readonly string $siteAddress, public readonly string $footer, ?string $color = null, public readonly bool $logo = \false, public readonly string $imprint = '')
     {
         $this->color = $color !== null && self::readable($color) ? strtolower($color) : self::DEFAULT_COLOR;
     }

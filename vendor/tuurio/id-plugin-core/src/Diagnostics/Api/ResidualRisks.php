@@ -6,7 +6,7 @@
  * plugin notices one.
  *
  * Use cases UC-01 (end of the setup), UC-03 (diagnosis), UC-04 (update), UC-05 (switching off) and UC-40.
- * Requirements ANF-KERN-634 (criteria 1, 3 and 4), ANF-KERN-631 (the confirmation and refusals are
+ * Requirements ANF-KERN-634 (criteria 1 and 3 to 6), ANF-KERN-631 (the confirmation and refusals are
  * logged) and ANF-KERN-429 (every form carries a protection value).
  *
  * @license GPL-2.0-or-later
@@ -28,6 +28,8 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MailLayout;
+use TuurioId\Core\Shared\Api\MailValues;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
@@ -45,8 +47,12 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * never marks an entry its page did not show.
  *
  * When the plugin notices a case in operation, the diagnosis or the switching off calls
- * {@see self::occurred()}: the administrators get one e-mail per entry until {@see self::ended()} reports
- * the case over, and the diagnosis shows the entry ({@see self::entry()}).
+ * {@see self::occurred()}: the administrators get one e-mail per case, and the diagnosis shows the entry
+ * ({@see self::entry()}). A case is over only when the plugin has not noticed it for
+ * {@see self::CASE_ENDS_AFTER} seconds; only a notice after that is a new case with a new e-mail
+ * (ANF-KERN-634 (3)). A report that the case is not noticed ({@see self::ended()}) does not end it,
+ * because on a website with few visitors the regular checks run on time and late in turns, and the
+ * e-mail would come back after every quiet hour.
  *
  * Example:
  *
@@ -87,6 +93,20 @@ final class ResidualRisks
      * The prefix of the key that marks a mailed case.
      */
     private const MAILED = 'mailed:';
+    /**
+     * The prefix of the value of a mark: the moment the case was noticed last follows it. A mark of an
+     * earlier version holds the moment of its e-mail without this prefix.
+     */
+    private const NOTICED = 'noticed:';
+    /**
+     * Seconds a mark may lie in the future and still count, for the clocks of several servers of one
+     * installation; a mark further ahead is damaged.
+     */
+    private const CLOCK_TOLERANCE = 300;
+    /**
+     * Seconds without a notice after which a case is over: seven days (ANF-KERN-634 (3)).
+     */
+    public const CASE_ENDS_AFTER = 604800;
     /**
      * How often a confirmation retries when another one changed the value meanwhile.
      */
@@ -135,7 +155,10 @@ final class ResidualRisks
      * bindings add them with their own sentences.
      *
      * @return list<ResidualRisk> The entries `GR-01`, `GR-03`, `GR-04`, `GR-05`, `GR-07`, `GR-08`,
-     *                            `GR-09` and `GR-10`.
+     *                            `GR-09`, `GR-10`, `GR-22`, `GR-23` and `GR-24`. The case of `GR-22` is the approval
+     *                            switching itself off; its own e-mail and the warning of the settings
+     *                            tell it (`Protection\Api\FourEyesApproval::ensureEffective()`), so it
+     *                            is not reported here a second time.
      */
     public static function coreEntries(): array
     {
@@ -144,7 +167,21 @@ final class ResidualRisks
         $a = \TuurioId\Core\Diagnostics\Api\ResidualRisk::AT_SWITCH_OFF;
         $h = \TuurioId\Core\Diagnostics\Api\ResidualRisk::IN_HANDBOOK;
         $p = \TuurioId\Core\Diagnostics\Api\ResidualRisk::IN_REPORT;
-        return [new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-01', [$e, $a, $h, $p], UserMessage::RiskSwitchOffOpensPasswords, UserMessage::RiskSwitchOffOpensPasswordsRemedy, title: UserMessage::RiskSwitchOffOpensPasswordsTitle), new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-03', [$e, $h], UserMessage::RiskCodeRemovedPastThePlugin, UserMessage::RiskCodeRemovedPastThePluginRemedy, title: UserMessage::RiskCodeRemovedPastThePluginTitle), new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-04', [$e, $d, $h], UserMessage::RiskNoScheduler, UserMessage::RiskNoSchedulerRemedy, title: UserMessage::RiskNoSchedulerTitle), new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-05', [$e, $d, $h], UserMessage::RiskOtherSignInPaths, UserMessage::RiskOtherSignInPathsRemedy, title: UserMessage::RiskOtherSignInPathsTitle), new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-07', [$e, $h], UserMessage::RiskNewAccountShowsAddress, UserMessage::RiskNewAccountShowsAddressRemedy, title: UserMessage::RiskNewAccountShowsAddressTitle), new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-08', [$h], UserMessage::RiskOpenTabAfterSignOut, title: UserMessage::RiskOpenTabAfterSignOutTitle), new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-09', [$h], UserMessage::RiskTenantChange, UserMessage::RiskTenantChangeRemedy, title: UserMessage::RiskTenantChangeTitle), new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-10', [$e, $h, $p], UserMessage::RiskTenantAdministrator, UserMessage::RiskTenantAdministratorRemedy, title: UserMessage::RiskTenantAdministratorTitle)];
+        return [
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-01', [$e, $a, $h, $p], UserMessage::RiskSwitchOffOpensPasswords, UserMessage::RiskSwitchOffOpensPasswordsRemedy, title: UserMessage::RiskSwitchOffOpensPasswordsTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-03', [$e, $h], UserMessage::RiskCodeRemovedPastThePlugin, UserMessage::RiskCodeRemovedPastThePluginRemedy, title: UserMessage::RiskCodeRemovedPastThePluginTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-04', [$e, $d, $h], UserMessage::RiskNoScheduler, UserMessage::RiskNoSchedulerRemedy, title: UserMessage::RiskNoSchedulerTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-05', [$e, $d, $h], UserMessage::RiskOtherSignInPaths, UserMessage::RiskOtherSignInPathsRemedy, title: UserMessage::RiskOtherSignInPathsTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-07', [$e, $h], UserMessage::RiskNewAccountShowsAddress, UserMessage::RiskNewAccountShowsAddressRemedy, title: UserMessage::RiskNewAccountShowsAddressTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-08', [$h], UserMessage::RiskOpenTabAfterSignOut, title: UserMessage::RiskOpenTabAfterSignOutTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-09', [$h], UserMessage::RiskTenantChange, UserMessage::RiskTenantChangeRemedy, title: UserMessage::RiskTenantChangeTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-10', [$e, $h, $p], UserMessage::RiskTenantAdministrator, UserMessage::RiskTenantAdministratorRemedy, title: UserMessage::RiskTenantAdministratorTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-22', [$e, $d, $h], UserMessage::RiskApproverRightsTaken, UserMessage::RiskApproverRightsTakenRemedy, title: UserMessage::RiskApproverRightsTakenTitle),
+            // Both arise only after a change to a new client the administrator started on purpose; the
+            // page of that change names them before its start (ANF-KERN-749).
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-23', [$h], UserMessage::RiskPreviousClient, UserMessage::RiskPreviousClientRemedy, title: UserMessage::RiskPreviousClientTitle),
+            new \TuurioId\Core\Diagnostics\Api\ResidualRisk('GR-24', [$h], UserMessage::RiskProbeSignIn, UserMessage::RiskProbeSignInRemedy, title: UserMessage::RiskProbeSignInTitle),
+        ];
     }
     /**
      * Returns every entry, for the page that stays reachable, the documentation and the report.
@@ -234,31 +271,69 @@ final class ResidualRisks
         return $this->refused('another confirmation changed the value meanwhile', $current->account);
     }
     /**
-     * Reports a case the plugin noticed; the administrators get one e-mail per entry while it lasts.
+     * Reports a case the plugin noticed; the administrators get one e-mail per case.
      *
-     * @param string $id             The entry's identifier.
-     * @param string $websiteAddress The website's address for the e-mail.
+     * The mark of a mailed case holds the moment the plugin noticed it last. A notice of a case that is
+     * not over moves that moment on, never back, and sends nothing; a notice after
+     * {@see self::CASE_ENDS_AFTER} seconds without one starts a new case. The mark is changed only from
+     * the value just read, so of two requests that notice a new case at the same moment only one sends
+     * the e-mail (ANF-KERN-136). A mark written by an earlier version stands for a case that was still
+     * going on, because that version removed the mark when a case ended; its first notice takes it over
+     * as a notice now and sends nothing, however old it is, so an update sends no additional e-mail
+     * (ANF-KERN-634 (6)). A damaged mark counts as over, so that the case is mailed rather than kept
+     * silent; a moment more than {@see self::CLOCK_TOLERANCE} seconds ahead counts as damaged in both
+     * forms.
      *
-     * @return bool True if the e-mail went out now; false if it went out for this case before, the system
-     *              has no such entry, the entry is not one the plugin notices, or no administrator got
-     *              it, in which case the next report of the case tries again.
+     * @param string       $id             The entry's identifier.
+     * @param string       $websiteAddress The website's address for the e-mail.
+     * @param list<string> $names          The names of the other extensions the case is about, as the
+     *                                     system shows them; the e-mail lists them, one per line.
+     *
+     * @return bool True if the e-mail went out now; false if the case was mailed before and is not over,
+     *              the system has no such entry, the entry is not one the plugin notices, or no
+     *              administrator got it, in which case the next report of the case tries again.
      *
      * @throws \RuntimeException If the binding's store fails.
      */
-    public function occurred(string $id, string $websiteAddress): bool
+    public function occurred(string $id, string $websiteAddress, array $names = []): bool
     {
         $entry = $this->entry($id);
         if ($entry === null || !$entry->isShownAt(\TuurioId\Core\Diagnostics\Api\ResidualRisk::IN_DIAGNOSIS) && !$entry->isShownAt(\TuurioId\Core\Diagnostics\Api\ResidualRisk::AT_SWITCH_OFF)) {
             return \false;
         }
-        if (!$this->durable->add(self::COLLECTION, self::MAILED . $id, (string) $this->clock->now(), null)) {
-            return \false;
+        $key = self::MAILED . $id;
+        $now = $this->clock->now();
+        $mark = self::NOTICED . $now;
+        if (!$this->durable->add(self::COLLECTION, $key, $mark, null)) {
+            $stored = $this->durable->get(self::COLLECTION, $key)?->value;
+            if ($stored === null) {
+                // Removed in between by a failed e-mail: the next notice tries again.
+                return \false;
+            }
+            if (preg_match('/^\d{1,10}$/D', $stored) === 1 && (int) $stored <= $now + self::CLOCK_TOLERANCE) {
+                // The mark of an earlier version: a case still going on, taken over without an e-mail.
+                $this->durable->replace(self::COLLECTION, $key, $stored, $mark, null);
+                return \false;
+            }
+            $noticed = $this->noticedAt($stored, $now);
+            if ($noticed !== null && $now - $noticed < self::CASE_ENDS_AFTER) {
+                // The same case: its end moves on, never back. A request that changed the mark meanwhile
+                // noticed it as well.
+                if ($noticed < $now) {
+                    $this->durable->replace(self::COLLECTION, $key, $stored, $mark, null);
+                }
+                return \false;
+            }
+            if (!$this->durable->replace(self::COLLECTION, $key, $stored, $mark, null)) {
+                // Another request started the new case and sends its e-mail.
+                return \false;
+            }
         }
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::RiskMailSubject, UserMessage::RiskMailBody, $this->mailValues($entry, $websiteAddress));
+        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::RiskMailSubject, UserMessage::RiskMailBody, $this->mailValues($entry, $websiteAddress, $names));
         $this->logger->notice('tuurio-id.residual-risks.occurred', ['entry' => $id, 'sent' => $result['sent'], 'failed' => $result['failed']]);
         if ($result['sent'] === 0) {
             // No administrator got it: the next notice of the case tries again.
-            $this->durable->delete(self::COLLECTION, self::MAILED . $id);
+            $this->durable->delete(self::COLLECTION, $key);
             return \false;
         }
         return \true;
@@ -272,35 +347,61 @@ final class ResidualRisks
      *
      * @param ResidualRisk $entry          The entry.
      * @param string       $websiteAddress The website's address.
+     * @param list<string> $names          The names of the other extensions the case is about.
      *
-     * @return list<string> The values in the order of the texts' placeholders.
+     * @return MailValues The values, named by what they hold.
      */
-    private function mailValues(\TuurioId\Core\Diagnostics\Api\ResidualRisk $entry, string $websiteAddress): array
+    private function mailValues(\TuurioId\Core\Diagnostics\Api\ResidualRisk $entry, string $websiteAddress, array $names): MailValues
     {
         $sentence = static function (?UserMessage $text, UserMessage $fallback): string {
             $text ??= $fallback;
             $values = [];
             foreach ($text->placeholders() as $placeholder) {
                 if ($placeholder->fixedValue() === null) {
-                    // A risk of the core names the sign-in service; to administrators it is the provider.
-                    $values[] = $placeholder === MessagePlaceholder::ServiceName ? MessageValues::provider() : '';
+                    // A risk of the core names the sign-in service; an e-mail to administrators names it
+                    // "Tuurio ID" in every case (ANF-KERN-610).
+                    $values[] = $placeholder === MessagePlaceholder::ServiceName ? (string) MessagePlaceholder::ProductName->fixedValue() : '';
                 }
             }
             return MessageValues::sentence($text, $values);
         };
         $known = $entry->risk !== null;
-        return [MessageValues::host($websiteAddress), $sentence($known ? $entry->title : null, UserMessage::RiskMailUnnamed), $websiteAddress, $sentence($entry->risk, UserMessage::RiskMailReadMore), $known ? $sentence($entry->remedy, UserMessage::RiskMailReadMore) : '', $this->mail->pageAddress(AdminPage::Limits) ?: $websiteAddress, $this->mail->pageAddress(AdminPage::Diagnosis) ?: $websiteAddress];
+        return MailValues::website($websiteAddress)->with(MessagePlaceholder::Sentence, $sentence($known ? $entry->title : null, UserMessage::RiskMailUnnamed))->with(MessagePlaceholder::Sentence, $sentence($entry->risk, UserMessage::RiskMailReadMore))->with(MessagePlaceholder::Sentence, $known ? $sentence($entry->remedy, UserMessage::RiskMailReadMore) : '')->with(MessagePlaceholder::Link, $this->mail->pageAddress(AdminPage::Limits) ?: $websiteAddress)->with(MessagePlaceholder::Link, $this->mail->pageAddress(AdminPage::Diagnosis) ?: $websiteAddress)->with(MessagePlaceholder::ExtensionName, MailLayout::listOf($names));
     }
     /**
-     * Reports that a case is over, so that a new occurrence mails again.
+     * Reports that the plugin did not notice a case this time; changes nothing.
+     *
+     * The end of a case follows only from the time since its last notice ({@see self::CASE_ENDS_AFTER},
+     * {@see self::occurred()}), so that a case which comes and goes with the visits of a quiet website is
+     * mailed once (ANF-KERN-634 (3)). The mark is not removed here: removing it could undo the mark of a
+     * new case another request has just written, and that case would be mailed twice. A binding still
+     * reports both outcomes, so that the place stays where a later rule needs it.
      *
      * @param string $id The entry's identifier.
-     *
-     * @throws \RuntimeException If the binding's store fails.
      */
     public function ended(string $id): void
     {
-        $this->durable->delete(self::COLLECTION, self::MAILED . $id);
+        unset($id);
+    }
+    /**
+     * Reads the moment a case was noticed last from its mark.
+     *
+     * Ten digits at most keep the number far below the largest integer of PHP, so that no value wraps
+     * around; a moment more than {@see self::CLOCK_TOLERANCE} seconds in the future would keep a case
+     * open for good. Both count as damaged.
+     *
+     * @param string $stored The mark as stored.
+     * @param int    $now    The current time, as a Unix timestamp.
+     *
+     * @return int|null The moment, as a Unix timestamp; null if the mark is damaged.
+     */
+    private function noticedAt(string $stored, int $now): ?int
+    {
+        if (preg_match('/^' . self::NOTICED . '(\d{1,10})$/D', $stored, $match) !== 1) {
+            return null;
+        }
+        $noticed = (int) $match[1];
+        return $noticed <= $now + self::CLOCK_TOLERANCE ? $noticed : null;
     }
     /**
      * Reads the confirmed identifiers.

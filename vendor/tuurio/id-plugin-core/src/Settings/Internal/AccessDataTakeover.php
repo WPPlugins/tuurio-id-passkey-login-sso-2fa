@@ -39,6 +39,11 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * if the website has no account besides the acting administrator (ANF-KERN-607 (1), UC-01 step 8);
  * the module that links the administrator's account applies it afterwards.
  *
+ * Every takeover ends the task about a previous client that names the client taken over
+ * ({@see CoreSettings::PREVIOUS_CLIENT_ID}). The takeover of a change to a new client of the same
+ * tenant compares, under the same lock, the access data the change rests on, and writes the task about
+ * the client it replaces in the same write (ANF-KERN-749 (c), (f), ANF-KERN-615).
+ *
  * A check publishes its mark only while the checked identifier is still stored and the acting account
  * still administers the installation, decided in a guarded write; the page keeps "passed" only for a
  * published mark, and every failed check, so the latest result of the stored access data is the one
@@ -80,6 +85,9 @@ final class AccessDataTakeover
      *                                                   from Tuurio's answer; every field not named is
      *                                                   removed.
      * @param array<string, mixed>|null $before          Receives the settings the decision saw.
+     * @param ClientChange|null         $change          The change to a new client the access data come
+     *                                                   from, or null for a setup.
+     * @param (\Closure(): bool)|null   $valid           Checks the acting session under the setup lock.
      *
      * @param-out array<string, mixed> $before
      *
@@ -95,7 +103,9 @@ final class AccessDataTakeover
         string $protectedSecret,
         string $setupId,
         array $registration,
-        ?array &$before = null
+        ?array &$before = null,
+        ?\TuurioId\Core\Settings\Internal\ClientChange $change = null,
+        ?\Closure $valid = null
     ): \TuurioId\Core\Settings\Internal\TakeoverResult
     {
         $fields = [CoreSettings::TENANT_DOMAIN => $issuer->value, CoreSettings::CLIENT_ID => $clientId, CoreSettings::CLIENT_SECRET => $protectedSecret, CoreSettings::SETUP_ID => $setupId];
@@ -103,19 +113,28 @@ final class AccessDataTakeover
             $fields[$name] = $registration[$name] ?? null;
         }
         $refusal = null;
-        $result = $this->writes->apply(function (array $stored) use ($issuer, $account, $fields, &$refusal): array {
+        $result = $this->writes->apply(function (array $stored) use ($issuer, $account, $change, $fields, &$refusal): array {
             $refusal = $this->refusal($stored, $issuer, $account);
+            if ($refusal === null && $change !== null && (!$change->stillBasisOf($stored) || !$change->actedBy($account))) {
+                $refusal = \TuurioId\Core\Settings\Internal\TakeoverResult::Changed;
+            }
             if ($refusal !== null) {
                 return [];
+            }
+            // No task about the previous client is kept; one an earlier version stored falls away with
+            // the next takeover (ANF-KERN-749 (f)).
+            if (array_key_exists(CoreSettings::PREVIOUS_CLIENT_ID, $stored)) {
+                $fields[CoreSettings::PREVIOUS_CLIENT_ID] = null;
             }
             if (!CoreSettings::wasConnectedIn($stored) && !array_key_exists(CoreSettings::PASSWORD_LOGIN_PRESET_OFF, $stored)) {
                 $fields[CoreSettings::PASSWORD_LOGIN_PRESET_OFF] = !$this->accounts->hasAccountsBesides($account);
             }
             return $fields;
-        }, $before);
+        }, $before, $valid);
         return match (\true) {
             $result === \TuurioId\Core\Settings\Internal\SetupWriteResult::Busy => \TuurioId\Core\Settings\Internal\TakeoverResult::Busy,
             $refusal !== null => $refusal,
+            $result === \TuurioId\Core\Settings\Internal\SetupWriteResult::Unchanged => \TuurioId\Core\Settings\Internal\TakeoverResult::Changed,
             $result === \TuurioId\Core\Settings\Internal\SetupWriteResult::Undone => \TuurioId\Core\Settings\Internal\TakeoverResult::Undone,
             default => \TuurioId\Core\Settings\Internal\TakeoverResult::Stored,
         };

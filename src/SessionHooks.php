@@ -26,7 +26,7 @@ use TuurioId\Core\Protection\Api\EmergencySession;
 use TuurioId\Core\Session\Api\SessionCheck;
 use TuurioId\Core\Session\Api\SignOut;
 use TuurioId\Core\Session\Api\SignOutQuestion;
-use TuurioId\Core\Session\Api\WebsiteSessions;
+use TuurioId\Core\Session\Api\TuurioSignInTime;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\WordPress\Pages\SignOutPage;
 /**
@@ -210,7 +210,7 @@ final class SessionHooks
         if (null !== $emergency) {
             return max(1, $emergency->endsAt - $now);
         }
-        $signed_in = WebsiteSessions::tuurioSignInTime($session->record);
+        $signed_in = TuurioSignInTime::ofRecord($session->record);
         $user = get_userdata($user_id);
         if (null === $signed_in || !$user instanceof \WP_User) {
             return 1;
@@ -284,14 +284,30 @@ final class SessionHooks
     }
     /**
      * Tells whether a session through Tuurio or the emergency access may begin on this request
-     * (ANF-WP-304).
+     * (ANF-WP-301, ANF-WP-304).
      *
-     * @return bool True if the request came by HTTPS and the cookies are set by WordPress's own
-     *              function, which marks them `HttpOnly`.
+     * @return bool True if the request came by HTTPS, the cookies are set by WordPress's own
+     *              function, which marks them `HttpOnly`, and WordPress keeps the sessions in its own
+     *              store, in which the plugin begins and ends them.
      */
     public static function tuurio_session_possible(): bool
     {
-        return self::is_secure_request() && self::auth_cookie_is_wordpress();
+        return self::is_secure_request() && self::auth_cookie_is_wordpress() && self::session_store_is_wordpress();
+    }
+    /**
+     * Tells whether WordPress keeps the sessions of accounts in its own store (ANF-WP-301).
+     *
+     * The plugin writes and ends sessions in the user meta `session_tokens` ({@see SessionStore}). A
+     * plugin that replaces the store through the filter `session_token_manager` keeps them elsewhere:
+     * WordPress would then check a session the plugin began against a store that does not hold it,
+     * and a session the plugin ends would stay open there.
+     *
+     * @return bool True if the filter names WordPress's own class.
+     */
+    public static function session_store_is_wordpress(): bool
+    {
+        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Runs the filter of WordPress as WP_Session_Tokens::get_instance() runs it.
+        return 'WP_User_Meta_Session_Tokens' === apply_filters('session_token_manager', 'WP_User_Meta_Session_Tokens');
     }
     /**
      * Tells whether the current request came by HTTPS, directly or through a trusted forwarding
@@ -559,7 +575,7 @@ final class SessionHooks
      */
     public static function after_logout(): void
     {
-        global $pagenow;
+        $pagenow = \TuurioId\WordPress\Site::admin_page_global('pagenow');
         if (null === self::$after_sign_out) {
             if (null !== self::$checked) {
                 try {

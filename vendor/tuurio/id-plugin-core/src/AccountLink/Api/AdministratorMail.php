@@ -7,7 +7,7 @@
  * (the linked administrators; the others than the one concerned), ANF-KERN-115, ANF-KERN-116 and
  * ANF-KERN-127 (the administrators are told), ANF-KERN-140 (for a matter of an area: the administrators
  * of that area and of the whole installation), ANF-KERN-407, ANF-KERN-408 and ANF-KERN-505 (every
- * account with backend access), ANF-KERN-423 (all other linked administrators), ANF-KERN-628 (the
+ * account with backend access; with several areas their administrators only), ANF-KERN-423 (all other linked administrators), ANF-KERN-628 (the
  * administrators after switching off), ANF-KERN-634 (3) and ANF-KERN-631 (a failed mail is logged with
  * its kind and recipient; a sent one by {@see \TuurioId\Core\Diagnostics\Api\LoggedMailer}); one definition,
  * used everywhere.
@@ -18,15 +18,21 @@ declare (strict_types=1);
 namespace TuurioId\Core\AccountLink\Api;
 
 use TuurioIdVendor\Psr\Log\LoggerInterface;
+use TuurioId\Core\Binding\Api\DividedInstallation;
+use TuurioId\Core\Binding\Api\SiteArea;
+use TuurioId\Core\Binding\Api\SiteAreas;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AdminPage;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Binding\Api\AreaMembership;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\PluginPages;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MailValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Finds the recipients fresh and sends each one e-mail to the address the website stores.
@@ -42,7 +48,7 @@ use TuurioId\Core\Shared\Api\UserMessage;
  * Example:
  *
  * ```php
- * $result = $mail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, $actingAccount, $subject, $body, []);
+ * $result = $mail->send(AdministratorMail::LINKED_ADMINISTRATORS, null, $actingAccount, $subject, $body, MailValues::website($home));
  * ```
  */
 final class AdministratorMail
@@ -76,13 +82,40 @@ final class AdministratorMail
      * @param PluginPages|null  $pages    The pages an e-mail leads to; null gives no addresses.
      * @param AccountProfile|null $profiles The names of the accounts an e-mail names; null names them
      *                                      by their identifiers.
+     * @param SiteAreas|null    $siteAreas The areas of the installation: with several areas a matter of
+     *                                     the whole installation reaches only its administrators
+     *                                     (ANF-KERN-140); null treats the installation as one area.
      */
-    public function __construct(private readonly AccountDirectory $accounts, private readonly \TuurioId\Core\AccountLink\Api\AccountLinks $links, private readonly AreaMembership $areas, private readonly Mailer $mailer, LoggerInterface $logger, private readonly ?DurableStore $durable = null, private readonly ?PluginPages $pages = null, private readonly ?AccountProfile $profiles = null)
+    public function __construct(private readonly AccountDirectory $accounts, private readonly \TuurioId\Core\AccountLink\Api\AccountLinks $links, private readonly AreaMembership $areas, private readonly Mailer $mailer, LoggerInterface $logger, private readonly ?DurableStore $durable = null, private readonly ?PluginPages $pages = null, private readonly ?AccountProfile $profiles = null, private readonly ?SiteAreas $siteAreas = null)
     {
         $this->logger = GuardedLogger::around($logger);
     }
     /**
+     * Tells whether an installation has more than one area: the one definition, which
+     * {@see \TuurioId\Core\AccountLink\Internal\AreaScope::severalAreas()} asks as well.
+     *
+     * @param SiteAreas $areas The areas of the installation.
+     *
+     * @return bool True for two or more areas, and for a system divided into areas
+     *              ({@see DividedInstallation}) also while it has one; then a matter of the installation
+     *              is for its administrators only, and so is the last access path to the backend
+     *              (ANF-KERN-140).
+     *
+     * @phpstan-impure
+     */
+    public static function severalAreas(SiteAreas $areas): bool
+    {
+        return $areas instanceof DividedInstallation && $areas->dividedIntoAreas() || count($areas->areas()) > 1;
+    }
+    /**
      * Lists the recipients of a group, read fresh.
+     *
+     * In an installation of several areas only administrators are told, never other accounts with
+     * backend access (ANF-KERN-140): a matter of an area reaches the
+     * administrators of that area and of the installation; a matter of the installation reaches the
+     * administrators of the installation, and for {@see self::ALL_BACKEND_ACCOUNTS}, the state of the
+     * sign-in that every area shares, the administrators of every area as well. A list of accounts in
+     * such an e-mail is narrowed per recipient with {@see self::concerns()}.
      *
      * @param string          $group  {@see self::ALL_BACKEND_ACCOUNTS} or {@see self::LINKED_ADMINISTRATORS}.
      * @param string|null     $area   The area of the matter, or null for a matter of the installation.
@@ -100,6 +133,12 @@ final class AdministratorMail
             default => throw new \InvalidArgumentException('Unknown group of administrators'),
         };
         $responsible = $area === null ? null : $this->areas->administrators($area);
+        // A matter of the whole installation of several areas is for administrators only: those of the
+        // installation, and for the shared state of the sign-in those of every area (ANF-KERN-140).
+        $installationOnly = $area === null && $this->siteAreas !== null && self::severalAreas($this->siteAreas);
+        if ($installationOnly && $group === self::ALL_BACKEND_ACCOUNTS) {
+            $responsible = $this->administratorsOfEveryArea();
+        }
         $found = [];
         foreach ($candidates as $account) {
             $name = $account->pool . '|' . $account->id;
@@ -107,6 +146,9 @@ final class AdministratorMail
                 continue;
             }
             if ($responsible !== null && !$this->accounts->status($account)->administersInstallation() && !self::contains($responsible, $account)) {
+                continue;
+            }
+            if ($installationOnly && $responsible === null && !$this->accounts->status($account)->administersInstallation()) {
                 continue;
             }
             $found[$name] = $account;
@@ -121,19 +163,47 @@ final class AdministratorMail
      * @param AccountRef|null $except     An account to leave out, or null.
      * @param UserMessage     $subject    The subject line.
      * @param UserMessage     $body       The text.
-     * @param list<string>    $parameters Values for the placeholders of both texts.
+     * @param MailValues      $values     The values of both texts, named by what they hold.
+     *
+     * @return array{sent: int, failed: int} How many e-mails the host accepted and how many failed.
+     *
+     * @throws \InvalidArgumentException If the group is unknown.
+     * @throws \LogicException           If the values do not fit the texts; checked before any e-mail
+     *                                   goes out ({@see MailValues::parametersFor()}).
+     */
+    public function send(string $group, ?string $area, ?AccountRef $except, UserMessage $subject, UserMessage $body, MailValues $values): array
+    {
+        $values->parametersFor($subject, $body);
+        return $this->sendEach($group, $area, $except, $subject, $body, static fn(): MailValues => $values);
+    }
+    /**
+     * Sends one e-mail to every recipient of a group, with values made for each recipient.
+     *
+     * For an e-mail whose list of accounts is narrowed to the accounts that concern the recipient
+     * ({@see self::concerns()}), for example the one after switching off (ANF-KERN-628).
+     *
+     * @param string                          $group   {@see self::ALL_BACKEND_ACCOUNTS} or {@see self::LINKED_ADMINISTRATORS}.
+     * @param string|null                     $area    The area of the matter, or null for the installation.
+     * @param AccountRef|null                 $except  An account to leave out, or null.
+     * @param UserMessage                     $subject The subject line.
+     * @param UserMessage                     $body    The text.
+     * @param \Closure(AccountRef): MailValues $values  The values of both texts for a recipient.
      *
      * @return array{sent: int, failed: int} How many e-mails the host accepted and how many failed.
      *
      * @throws \InvalidArgumentException If the group is unknown.
      */
-    public function send(string $group, ?string $area, ?AccountRef $except, UserMessage $subject, UserMessage $body, array $parameters): array
+    public function sendEach(string $group, ?string $area, ?AccountRef $except, UserMessage $subject, UserMessage $body, \Closure $values): array
     {
         $sent = 0;
         $failed = 0;
         foreach ($this->recipients($group, $area, $except) as $account) {
+            // Making the values reads the store for this recipient; a failure there is this recipient's
+            // failure and never keeps the e-mail from the others.
             try {
-                $accepted = $this->mailer->sendToAccount($account, $subject, $body, $parameters);
+                $valuesOf = $values($account);
+                $valuesOf->parametersFor($subject, $body);
+                $accepted = NamedMail::toAccount($this->mailer, $account, $subject, $body, $valuesOf);
             } catch (\Throwable) {
                 $accepted = \false;
             }
@@ -164,18 +234,19 @@ final class AdministratorMail
      * @param AccountRef|null $except     An account to leave out, or null.
      * @param UserMessage     $subject    The subject line.
      * @param UserMessage     $body       The text.
-     * @param list<string>    $parameters Values for the placeholders of both texts.
+     * @param MailValues      $values     The values of both texts, named by what they hold.
      *
      * @return array{sent: int, failed: int}|null How many e-mails the host accepted and how many failed;
      *                                            null if the e-mail of this case and state went out before.
      *
      * @throws \InvalidArgumentException If the group is unknown.
      * @throws \RuntimeException         If the durable store fails.
+     * @throws \LogicException           If the values do not fit the texts.
      */
-    public function sendOnce(string $case, string $state, string $group, ?string $area, ?AccountRef $except, UserMessage $subject, UserMessage $body, array $parameters): ?array
+    public function sendOnce(string $case, string $state, string $group, ?string $area, ?AccountRef $except, UserMessage $subject, UserMessage $body, MailValues $values): ?array
     {
         if ($this->durable === null) {
-            return $this->send($group, $area, $except, $subject, $body, $parameters);
+            return $this->send($group, $area, $except, $subject, $body, $values);
         }
         $key = hash('sha256', $case);
         $mark = hash('sha256', $state);
@@ -189,7 +260,7 @@ final class AdministratorMail
             return null;
         }
         try {
-            $result = $this->send($group, $area, $except, $subject, $body, $parameters);
+            $result = $this->send($group, $area, $except, $subject, $body, $values);
         } catch (\Throwable $failure) {
             // Nobody got it, for example because the accounts could not be read: the next occurrence
             // tries again.
@@ -212,6 +283,31 @@ final class AdministratorMail
     public function pageAddress(AdminPage $page): string
     {
         return $this->pages?->adminPage($page) ?? '';
+    }
+    /**
+     * Returns the address of one entry on a page of the plugin for an e-mail, so that the recipient
+     * lands on the entry the e-mail is about rather than on the top of the list (ANF-KERN-616,
+     * ANF-WP-211).
+     *
+     * The mark comes from {@see EntryAnchor}, which the page uses for the `id` of the entry. An entry
+     * that is no longer on the page, for example a request decided meanwhile, leaves the browser on the
+     * top of the page; the link still leads to the right page.
+     *
+     * @param AdminPage $page   The page that lists the entry.
+     * @param string    $anchor The mark of the entry from {@see EntryAnchor}.
+     *
+     * @return string The address with the mark; without it for a mark of another form; empty for a
+     *                binding that hands in no pages.
+     */
+    public function entryAddress(AdminPage $page, string $anchor): string
+    {
+        $address = $this->pageAddress($page);
+        if ($address === '' || preg_match('/^tuurio-id-[a-z]+-[0-9a-f]+$/D', $anchor) !== 1 || str_contains($address, '#')) {
+            // A mark that does not come from EntryAnchor, or a page address that already has a fragment,
+            // gets no mark: the link then leads to the page as it is.
+            return $address;
+        }
+        return $address . '#' . $anchor;
     }
     /**
      * Returns the address of the page of one other extension for an e-mail.
@@ -278,6 +374,114 @@ final class AdministratorMail
         } catch (\Throwable $failure) {
             $this->logger->warning('tuurio-id.administrator-mail.case-not-ended', ['error' => $failure::class]);
         }
+    }
+    /**
+     * Tells whether an account concerns a recipient: whether its name may stand in the recipient's
+     * e-mail.
+     *
+     * With one area every account concerns every recipient. With several, an account concerns the
+     * administrators of the installation and the administrators of an area the account is a member of;
+     * an administrator of one site never reads the accounts of another (ANF-KERN-140).
+     *
+     * @param AccountRef $recipient The recipient of the e-mail.
+     * @param AccountRef $account   The account the e-mail would name.
+     *
+     * @return bool True if the e-mail may name it to this recipient.
+     *
+     * @phpstan-impure
+     */
+    public function concerns(AccountRef $recipient, AccountRef $account): bool
+    {
+        return $this->audience()($recipient)($account);
+    }
+    /**
+     * Reads once what {@see self::concerns()} needs for one e-mail to many recipients about many
+     * accounts.
+     *
+     * The areas and their administrators are read when this is called, once; each recipient's areas
+     * once per recipient; per account only its membership in those areas. Call it per e-mail, so that
+     * every e-mail reads them fresh.
+     *
+     * @return \Closure(AccountRef): (\Closure(AccountRef): bool) For a recipient, whether an account
+     *                                                           concerns them.
+     *
+     * @throws \RuntimeException If the host fails.
+     */
+    public function audience(): \Closure
+    {
+        if ($this->siteAreas === null || !self::severalAreas($this->siteAreas)) {
+            return static fn(): \Closure => static fn(): bool => \true;
+        }
+        $administrators = [];
+        foreach ($this->areaIds() as $area) {
+            $administrators[$area] = $this->areas->administrators($area);
+        }
+        return function (AccountRef $recipient) use ($administrators): \Closure {
+            if ($this->accounts->status($recipient)->administersInstallation()) {
+                return static fn(): bool => \true;
+            }
+            $own = array_keys(array_filter($administrators, static fn(array $listed): bool => self::contains($listed, $recipient)));
+            return function (AccountRef $account) use ($own): bool {
+                foreach ($own as $area) {
+                    if ($this->areas->isMember($account, (string) $area)) {
+                        return \true;
+                    }
+                }
+                return \false;
+            };
+        };
+    }
+    /**
+     * Returns the area of a matter as {@see self::send()} takes it.
+     *
+     * A matter that concerns one named area is a matter of that area where the installation is divided
+     * into areas; with one area it is a matter of the installation, so that its group stays the same
+     * as before areas were told apart (ANF-KERN-140).
+     *
+     * @param string|null $area The area the matter concerns, or null.
+     *
+     * @return string|null The area for {@see self::send()}.
+     *
+     * @throws \RuntimeException If the host fails.
+     */
+    public function matterArea(?string $area): ?string
+    {
+        return $area !== null && $this->siteAreas !== null && self::severalAreas($this->siteAreas) ? $area : null;
+    }
+    /**
+     * Includes active areas whose address cannot currently be used for a return.
+     *
+     * @return list<string> The area identifiers.
+     */
+    private function areaIds(): array
+    {
+        $areas = $this->siteAreas;
+        if ($areas === null) {
+            return [];
+        }
+        if ($areas instanceof DividedInstallation && $areas instanceof \IteratorAggregate && $areas->dividedIntoAreas()) {
+            $ids = [];
+            foreach (SiteArea::active($areas) as $id => $bases) {
+                $ids[] = $id;
+            }
+            return $ids;
+        }
+        return array_map(static fn(SiteArea $area): string => $area->area, $areas->areas());
+    }
+    /**
+     * Lists the administrators of every area, each once.
+     *
+     * @return list<AccountRef> The accounts.
+     */
+    private function administratorsOfEveryArea(): array
+    {
+        $found = [];
+        foreach ($this->areaIds() as $area) {
+            foreach ($this->areas->administrators($area) as $account) {
+                $found[$account->pool . '|' . $account->id] = $account;
+            }
+        }
+        return array_values($found);
     }
     /**
      * Lists every account with backend access that is usable now.

@@ -26,7 +26,10 @@ final class DiagnosisReport
     {
     }
     /**
-     * Returns the overall state: the worst state of any check.
+     * Returns the overall state: the worst state of any open check ({@see DiagnosisResult::open()}).
+     *
+     * A check that runs only when the operator switches it on, and is not switched on, does not
+     * count (ANF-KERN-746 (f)).
      *
      * @return DiagnosisStatus In order, hint or error; a check that could not run counts as a hint.
      */
@@ -34,7 +37,7 @@ final class DiagnosisReport
     {
         $worst = \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Ok;
         foreach ($this->results as $result) {
-            if ($result->status->weight() > $worst->weight()) {
+            if ($result->open() && $result->status->weight() > $worst->weight()) {
                 $worst = $result->status === \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::NotChecked ? \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint : $result->status;
             }
         }

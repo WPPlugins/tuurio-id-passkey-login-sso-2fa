@@ -19,9 +19,11 @@ use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Binding\Api\SiteContext;
+use TuurioId\Core\Settings\Api\TuurioTarget;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
+use TuurioId\Core\Shared\Api\MailValues;
 use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -77,7 +79,8 @@ final class ProfileNotices
      * @param DurableStore       $durable      Holds the state and the mark.
      * @param AdministratorMail  $mail         Sends to the accounts with backend access.
      * @param SiteContext        $site         The website address for the e-mail.
-     * @param RegistrationRecord $registration The address of the tenant's administration, if known.
+     * @param RegistrationRecord $registration Names the address of the clients at Tuurio, if the website
+     *                                         is connected.
      * @param Clock              $clock        The clock.
      * @param LoggerInterface    $logger       The log.
      */
@@ -109,7 +112,7 @@ final class ProfileNotices
         $state = $this->decode($entry->value);
         $first = $state->mailedAt === null;
         $body = $this->tenantLink() !== null ? UserMessage::ProfileMissingBodyLink : UserMessage::ProfileMissingBody;
-        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $first ? UserMessage::ProfileMissingSubject : UserMessage::ProfileMissingReminderSubject, $body, $this->parameters($body, $first ? null : $state->since));
+        $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $first ? UserMessage::ProfileMissingSubject : UserMessage::ProfileMissingReminderSubject, $body, $this->values($body, $first ? null : $state->since));
         $sentAt = $this->clock->now();
         $this->durable->put(self::COLLECTION, self::MAIL, (string) $sentAt, $sentAt + self::MAIL_SECONDS);
         $this->logger->notice('tuurio-id.profile.mail', ['kind' => $first ? 'first' : 'reminder'] + $result);
@@ -147,39 +150,40 @@ final class ProfileNotices
      *
      * @param UserMessage $body The text of the e-mail.
      *
-     * @return list<string> The values, in the order of the placeholders.
+     * @return MailValues The values of the placeholders the text declares, named by what they hold.
      */
-    private function parameters(UserMessage $body, ?int $since = null): array
+    private function values(UserMessage $body, ?int $since = null): MailValues
     {
         $base = $this->site->currentSite()->baseUrl;
         // The administration of the tenant, where the permission is switched on, is the button; the
         // diagnosis follows.
         $links = [...$this->tenantLink() === null ? [] : [(string) $this->tenantLink()], $this->mail->pageAddress(AdminPage::Diagnosis) ?: $base];
-        $values = [];
+        $values = MailValues::none();
         foreach ($body->placeholders() as $placeholder) {
-            $values[] = match ($placeholder) {
+            $values = $values->with($placeholder, match ($placeholder) {
                 MessagePlaceholder::WebsiteHost => MessageValues::host($base),
                 MessagePlaceholder::WebsiteAddress => $base,
                 MessagePlaceholder::Link => array_shift($links) ?? '',
                 MessagePlaceholder::Sentence => $since === null ? '' : MessageValues::sentence(UserMessage::ProfileMissingSince, [gmdate('Y-m-d', $since)]),
                 default => $placeholder->fixedValue() ?? '',
-            };
+            });
         }
         return $values;
     }
     /**
-     * Returns the address of the tenant's administration from the guided setup.
+     * Returns the address of the clients in the tenant's administration, where the permission of the
+     * website's client is switched on (ANF-KERN-748).
      *
-     * @return string|null An `https://` address, or null if none is known or it cannot be read.
+     * @return string|null The address, or null if the website is not connected or the record cannot be
+     *                     read.
      */
     private function tenantLink(): ?string
     {
         try {
-            $url = $this->registration->tenantAdministrationUrl();
+            return $this->registration->tuurioLink(TuurioTarget::Clients);
         } catch (\RuntimeException) {
             return null;
         }
-        return $url !== null && str_starts_with($url, 'https://') ? $url : null;
     }
     /**
      * Reads the stored state; one of another form counts as beginning now.

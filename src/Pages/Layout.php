@@ -14,6 +14,9 @@ declare (strict_types=1);
 namespace TuurioId\WordPress\Pages;
 
 defined('ABSPATH') || exit;
+use TuurioId\WordPress\AdminPages;
+use TuurioId\WordPress\Checks\PageTemplateCheck;
+use TuurioId\WordPress\Plugin;
 use TuurioId\WordPress\Response;
 use TuurioId\WordPress\SignOutHeaders;
 use TuurioId\WordPress\StyleHashes;
@@ -23,10 +26,11 @@ use TuurioId\WordPress\StyleHashes;
  * The page is built into a buffer first; only then are status, headers and cookies sent, so a header
  * that another plugin sets while the theme writes its header or footer is replaced by the plugin's
  * own. The buffer is then released as it is: the theme and WordPress wrote the document, and the
- * plugin's content in it is escaped where it is written. A block theme gets its template parts `header`
- * and `footer` inside `wp-site-blocks`, as WordPress's own canvas writes them; a classic theme its
- * `header.php` and `footer.php`. The content sits in `<main>` with the classes themes give the content
- * of a page.
+ * plugin's content in it is escaped where it is written. A block theme gets the page as its template
+ * `page` renders it, written by WordPress's own canvas ({@see PageTemplate}, ANF-WP-413); if it has none
+ * that can take the page, it gets its template parts `header` and `footer` inside `wp-site-blocks`, as WordPress's own canvas writes them, around
+ * a `<main>` of the plugin. A classic theme gets its `header.php` and `footer.php` and the content in a
+ * `<main>` with the classes themes give the content of a page.
  */
 final class Layout
 {
@@ -108,7 +112,9 @@ final class Layout
         add_filter('wp_robots', 'wp_robots_sensitive_page');
         $content = '<main id="main" class="site-main wp-block-group is-layout-constrained"><article class="page type-page hentry"><header class="entry-header"><h1 class="entry-title wp-block-post-title">' . esc_html($page->title) . '</h1></header><div class="entry-content wp-block-post-content">' . $page->body . '</div></article></main>';
         if (wp_is_block_theme()) {
-            self::block_theme($content);
+            if (!\TuurioId\WordPress\Pages\PageTemplate::write($page)) {
+                self::block_theme(str_replace('</article></main>', self::fallback_note() . '</article></main>', $content));
+            }
         } else {
             get_header();
             echo wp_kses($content, \TuurioId\WordPress\Pages\Markup::ALLOWED_HTML);
@@ -117,7 +123,21 @@ final class Layout
         remove_filter('pre_get_document_title', $title, \PHP_INT_MAX);
     }
     /**
-     * Writes the document of a block theme: its header and footer parts around the content.
+     * Returns the quiet note for administrators that the page is shown in the simple layout because the
+     * theme's template did not show it (ANF-WP-413, {@see PageTemplateCheck}); visitors see nothing.
+     *
+     * @return string The note's markup, escaped; empty when there is nothing to note or for a visitor.
+     */
+    private static function fallback_note(): string
+    {
+        if (!is_array(get_site_option(PageTemplateCheck::OPTION, null)) || !current_user_can(AdminPages::capability(AdminPages::DIAGNOSIS))) {
+            return '';
+        }
+        return '<p class="has-small-font-size">' . esc_html__('The page uses the simple layout because your theme\'s page template didn\'t show its title or text. Only administrators see this note.', 'tuurio-id-passkey-login-sso-2fa') . ' <a href="' . esc_url(AdminPages::url(AdminPages::DIAGNOSIS)) . '">' . esc_html__('Open the diagnostics', 'tuurio-id-passkey-login-sso-2fa') . '</a>' . ' · <a href="' . esc_url('mailto:' . Plugin::SUPPORT_ADDRESS) . '">' . esc_html(Plugin::SUPPORT_ADDRESS) . '</a></p>';
+    }
+    /**
+     * Writes the document of a block theme that has no template `page` the page can use: its header and
+     * footer parts around the plugin's own `<main>`.
      *
      * The styles of the parts' blocks must be enqueued before `wp_head()` prints them, while the parts
      * themselves stand after it. So both parts are rendered once before `wp_head()` into a buffer that is
@@ -128,7 +148,7 @@ final class Layout
      * templates writes it whether the theme declares `title-tag` or not (WCAG 2.2 SC 2.4.2): this page
      * does not go through that canvas, so it writes the title itself, unless `wp_head()` already does.
      *
-     * @param string $content The content as escaped HTML.
+     * @param string $content The content as escaped HTML, framed by the plugin's own `<main>`.
      */
     private static function block_theme(string $content): void
     {

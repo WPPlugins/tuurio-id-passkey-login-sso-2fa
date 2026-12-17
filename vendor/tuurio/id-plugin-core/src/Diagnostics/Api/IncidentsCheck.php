@@ -35,6 +35,13 @@ final class IncidentsCheck implements \TuurioId\Core\Diagnostics\Api\DiagnosisCh
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         $open = $this->incidents->open();
@@ -47,6 +54,7 @@ final class IncidentsCheck implements \TuurioId\Core\Diagnostics\Api\DiagnosisCh
             $notSent !== [] => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Error, UserMessage::DiagnosisIncidentsNotSent],
             default => [\TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint, UserMessage::DiagnosisIncidentsOpen],
         };
-        return [new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, $status, $message, $details, $this->clock->now(), 'notices of disruptions')];
+        // An open disruption of the sign-in is urgent also once its e-mail is out (ANF-KERN-638 (a)).
+        return [new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, $status, $message, $details, $this->clock->now(), 'notices of disruptions', urgentHint: $status === \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Hint)];
     }
 }

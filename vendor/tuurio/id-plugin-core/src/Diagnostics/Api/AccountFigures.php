@@ -24,6 +24,9 @@ namespace TuurioId\Core\Diagnostics\Api;
  *   (`AccountStatus::$exists` false); a locked account is not orphaned.
  * - {@see self::linkedByKind()}: the number of links per account pool, keyed by the pool's
  *   identifier as `AccountRef::$pool` names it; pools without links are left out.
+ * - {@see self::linkedAccounts()}: the number of links whose website account still exists, and how
+ *   many of these accounts are usable and administer the whole installation, read now for every
+ *   link, so an account that lost its rights is not counted.
  * - Every method counts the stored state afresh, for every area of the installation together, and
  *   counts everything: it reads every list of the store page by page to its end, never only a first
  *   page or up to a cap. It returns numbers only and changes nothing; a store that cannot be read throws
@@ -55,4 +58,16 @@ interface AccountFigures
      * @throws \RuntimeException If the store cannot be read.
      */
     public function linkedByKind(): array;
+    /**
+     * Returns the number of linked accounts and how many of them administer the installation, for
+     * the figure of the start page (ANF-KERN-638 (a1)).
+     *
+     * @return array{linked: int, administrators: int} `linked`: the links whose website account
+     *                                                 still exists; `administrators`: those of them
+     *                                                 whose account is usable and administers the
+     *                                                 whole installation.
+     *
+     * @throws \RuntimeException If the store cannot be read.
+     */
+    public function linkedAccounts(): array;
 }

@@ -18,26 +18,57 @@
  * - ANF-KERN-621 and ANF-KERN-117 (the sentences of check D5 of the diagnosis)
  * - ANF-KERN-405 to ANF-KERN-407 (the hint at the entrance to the backend and the emergency access; UC-24)
  * - ANF-KERN-613 (English is the source language; every text goes through the host's translation)
+ * - ANF-KERN-744 and ANF-KERN-610 (every text states its kind and its readers)
  *
  * @license GPL-2.0-or-later
  */
 declare (strict_types=1);
 namespace TuurioId\Core\Shared\Api;
 
+use TuurioId\Core\Shared\Internal\AccountTexts;
+use TuurioId\Core\Shared\Internal\AdministratorTexts;
+use TuurioId\Core\Shared\Internal\ApprovalTexts;
+use TuurioId\Core\Shared\Internal\CheckTexts;
+use TuurioId\Core\Shared\Internal\ClientTexts;
+use TuurioId\Core\Shared\Internal\DiagnosisTexts;
+use TuurioId\Core\Shared\Internal\EnglishTexts;
+use TuurioId\Core\Shared\Internal\IncidentTexts;
+use TuurioId\Core\Shared\Internal\MessageCatalog;
+use TuurioId\Core\Shared\Internal\RiskTexts;
+use TuurioId\Core\Shared\Internal\SettingsTexts;
+use TuurioId\Core\Shared\Internal\SetupPageTexts;
+use TuurioId\Core\Shared\Internal\SetupTexts;
+use TuurioId\Core\Shared\Internal\SignInTexts;
+use TuurioId\Core\Shared\Internal\WaitingRoomTexts;
 /**
- * Lists every text of the core with its key and English source text.
+ * Lists every text of the core with its key, English source text, kind and readers.
  *
  * The core passes only these keys to the system binding, which translates and shows them in the
- * host's markup (ANF-KERN-613, 614). Because all texts live here, a check can confirm that no text of
- * the core bypasses the translation. A key received from outside, for example in an address, is
+ * host's markup (ANF-KERN-613, 614). Because all texts are listed here, a check can confirm that no
+ * text of the core bypasses the translation. The English wording of each text is kept in
+ * `texts/en.json` outside the program ({@see EnglishTexts}); kind, readers and placeholders are held
+ * by its part of the list ({@see MessageCatalog}). A key received from outside, for example in an address, is
  * accepted only if it is one of these cases ({@see self::tryFrom()}), so no free text reaches a page.
  */
 enum UserMessage : string
 {
     /**
+     * The parts of the message list that hold the kind, readers and placeholders of the texts, in the
+     * order of the cases.
+     *
+     * @var list<class-string<MessageCatalog>>
+     */
+    private const CATALOGS = [SignInTexts::class, AdministratorTexts::class, RiskTexts::class, SetupTexts::class, ClientTexts::class, SettingsTexts::class, SetupPageTexts::class, CheckTexts::class, ApprovalTexts::class, WaitingRoomTexts::class, AccountTexts::class, IncidentTexts::class, DiagnosisTexts::class];
+    /**
      * The person cancelled at Tuurio, or Tuurio reported an error.
      */
     case SignInCancelled = 'sign_in_cancelled';
+    /**
+     * A logout reached the sign-in while its session began: Tuurio ended the person's sign-in a moment
+     * ago, and for up to thirty seconds after a refused check at Tuurio every new sign-in is refused, so
+     * the text asks the person to wait and sign in again.
+     */
+    case SignInJustSignedOut = 'sign_in_just_signed_out';
     /**
      * The sign-in took too long, its binding to the browser expired, or it was already used.
      */
@@ -97,6 +128,12 @@ enum UserMessage : string
      */
     case SignInNotPossible = 'sign_in_not_possible';
     /**
+     * The entry point of the sign-in opens no new accounts: the other extension behind it has its own
+     * registration switched off, so no account is created for a person without one (ANF-WP-502 (i),
+     * ANF-KERN-501).
+     */
+    case NoNewAccountsHere = 'no_new_accounts_here';
+    /**
      * Tuurio refused the code with `access_denied`, possibly because of the user limit (ANF-KERN-506).
      */
     case UserLimitReached = 'user_limit_reached';
@@ -108,10 +145,6 @@ enum UserMessage : string
      * The website is not connected to Tuurio.
      */
     case SignInUnavailable = 'sign_in_unavailable';
-    /**
-     * Button label in the mode `STANDARD` (ANF-KERN-610).
-     */
-    case ButtonTuurio = 'button_tuurio';
     /**
      * Button label in the mode `WHITE_LABEL`; `%1$s` is the tenant's display name (ANF-KERN-610).
      */
@@ -178,6 +211,11 @@ enum UserMessage : string
      */
     case ServiceNeutral = 'service_neutral';
     /**
+     * Addition to the product's name in a text of the administration: the tenant's display name as
+     * the name of its sign-in page; a page or an e-mail shows it at most once (ANF-KERN-610).
+     */
+    case ServiceSignInPage = 'service_sign_in_page';
+    /**
      * Profile box of a linked account: the connection (ANF-KERN-611; UC-16).
      */
     case ProfileBoxConnected = 'profile_box_connected';
@@ -231,12 +269,30 @@ enum UserMessage : string
      */
     case FurtherAdminDecided = 'further_admin_decided';
     /**
-     * The way to a further linked administrator, shown while point (d) is open: rights with the means
-     * of the system, the sign-in with the same e-mail address, the approval in the waiting room; the
-     * plugin gives no rights and creates no account (ANF-KERN-426 (d), criteria (4), (7);
-     * ANF-KERN-105).
+     * Sentence of the checklist, visible without unfolding: a further administrator has full rights,
+     * also over the first (ANF-KERN-426 (d), criterion (10)).
      */
-    case FurtherAdminWay = 'further_admin_way';
+    case FurtherAdminFullRights = 'further_admin_full_rights';
+    /**
+     * First of the numbered steps to a further linked administrator, shown while point (d) is open:
+     * the rights come with the means of the system (ANF-KERN-426 (d), criteria (4), (12)).
+     */
+    case FurtherAdminStepRights = 'further_admin_step_rights';
+    /**
+     * Second of the numbered steps: the sign-in with the same e-mail address as in the account on the
+     * website (ANF-KERN-426 (d), criteria (7), (12); ANF-KERN-114).
+     */
+    case FurtherAdminStepSignIn = 'further_admin_step_sign_in';
+    /**
+     * Third of the numbered steps: a linked administrator approves the sign-in in the waiting room
+     * (ANF-KERN-426 (d), criterion (12); ANF-KERN-114).
+     */
+    case FurtherAdminStepApprove = 'further_admin_step_approve';
+    /**
+     * Sentence below the numbered steps: the plugin gives no rights and creates no account
+     * (ANF-KERN-426 (d), criterion (4); ANF-KERN-105).
+     */
+    case FurtherAdminNoRights = 'further_admin_no_rights';
     /**
      * Sentence of the checklist and of the page of the linked accounts: administrators can take each
      * other's rights with the means of the system, the plugin shows it and counts accounts, not persons
@@ -605,11 +661,49 @@ enum UserMessage : string
      */
     case RiskTenantAdministratorTitle = 'risk_tenant_administrator_title';
     /**
+     * Entry GR-22: with the two-person approval on, one administrator can take the other's rights.
+     */
+    case RiskApproverRightsTaken = 'risk_approver_rights_taken';
+    /**
+     * Entry GR-22: what the administrator can do.
+     */
+    case RiskApproverRightsTakenRemedy = 'risk_approver_rights_taken_remedy';
+    /**
+     * Entry GR-22: its short heading (ANF-KERN-634).
+     */
+    case RiskApproverRightsTakenTitle = 'risk_approver_rights_taken_title';
+    /**
+     * Entry GR-23: after a change to a new client the previous client stays valid at Tuurio.
+     */
+    case RiskPreviousClient = 'risk_previous_client';
+    /**
+     * Entry GR-23: what the administrator can do.
+     */
+    case RiskPreviousClientRemedy = 'risk_previous_client_remedy';
+    /**
+     * Entry GR-23: its short heading (ANF-KERN-634).
+     */
+    case RiskPreviousClientTitle = 'risk_previous_client_title';
+    /**
+     * Entry GR-24: the probe sign-in proves only the account of the acting administrator.
+     */
+    case RiskProbeSignIn = 'risk_probe_sign_in';
+    /**
+     * Entry GR-24: what the administrator can do.
+     */
+    case RiskProbeSignInRemedy = 'risk_probe_sign_in_remedy';
+    /**
+     * Entry GR-24: its short heading (ANF-KERN-634).
+     */
+    case RiskProbeSignInTitle = 'risk_probe_sign_in_title';
+    /**
      * Subject of the e-mail when the plugin notices a case of an entry (ANF-KERN-634 (3)).
      */
     case RiskMailSubject = 'risk_mail_subject';
     /**
-     * Text of the e-mail when the plugin notices a case of an entry (ANF-KERN-634 (3)).
+     * Text of the e-mail when the plugin notices a case of an entry (ANF-KERN-634 (3)); the names of the
+     * other extensions the case is about stand as a list, one per line, and the list is left out where
+     * the case names none.
      */
     case RiskMailBody = 'risk_mail_body';
     /**
@@ -654,6 +748,25 @@ enum UserMessage : string
      * ({@see \TuurioId\Core\Diagnostics\Api\SignInBlockNotices}).
      */
     case SignInBlockMailBody = 'sign_in_block_mail_body';
+    /**
+     * Subject of the e-mail when a page of the plugin could not use the page template of the theme
+     * ({@see \TuurioId\Core\Diagnostics\Api\PageLayoutNotices}).
+     */
+    case PageLayoutMailSubject = 'page_layout_mail_subject';
+    /**
+     * Text of that e-mail: what it means, the support address and the address of the diagnosis ({@see \TuurioId\Core\Diagnostics\Api\PageLayoutNotices}).
+     */
+    case PageLayoutMailBody = 'page_layout_mail_body';
+    /**
+     * Subject of the e-mail when another extension keeps the sign-in sessions in place of the host system
+     * ({@see \TuurioId\Core\Diagnostics\Api\SessionStoreNotices}).
+     */
+    case SessionStoreMailSubject = 'session_store_mail_subject';
+    /**
+     * Text of that e-mail: the extension, that the plugin deactivated itself, what it means, the options
+     * and the support address ({@see \TuurioId\Core\Diagnostics\Api\SessionStoreNotices}).
+     */
+    case SessionStoreMailBody = 'session_store_mail_body';
     /**
      * Subject of the e-mail when another extension has a version that needs a decision
      * ({@see \TuurioId\Core\Diagnostics\Api\ExtensionVersions}).
@@ -753,6 +866,16 @@ enum UserMessage : string
      */
     case SetupSaveFailed = 'setup_save_failed';
     /**
+     * Confirmation, shown once on the start page, that the setup is complete (ANF-KERN-637 (c),
+     * criterion (6)).
+     */
+    case SetupCompleted = 'setup_completed';
+    /**
+     * Message when the setup cannot be completed because a prerequisite is missing at the moment of
+     * the click; the page names it with its link (ANF-KERN-637 (c), criterion (11)).
+     */
+    case SetupPrerequisitesMissing = 'setup_prerequisites_missing';
+    /**
      * Heading of the choice of the way (ANF-KERN-602).
      */
     case SetupWayHeading = 'setup_way_heading';
@@ -851,6 +974,138 @@ enum UserMessage : string
      */
     case GuidedConnectedReplaced = 'guided_connected_replaced';
     /**
+     * On a connected website: the guided way creates a new client of the same tenant (ANF-KERN-749).
+     */
+    case ClientRenewalOffer = 'client_renewal_offer';
+    /**
+     * The change to a new client is not offered: the identifier of the tenant is not kept yet (ANF-KERN-749 (a), ANF-KERN-747).
+     */
+    case ClientRenewalNoTenantId = 'client_renewal_no_tenant_id';
+    /**
+     * The change to a new client is not offered: the acting administrator's own account is not linked with an account of this tenant (ANF-KERN-749 (a)).
+     */
+    case ClientRenewalNotLinked = 'client_renewal_not_linked';
+    /**
+     * The website cannot store a client secret protected, so no new client is created or taken over (ANF-KERN-749 (a), ANF-KERN-431).
+     */
+    case ClientRenewalNoProtection = 'client_renewal_no_protection';
+    /**
+     * After the approval Tuurio reported another tenant domain; nothing was created (ANF-KERN-749 (b)). The page lists both domains.
+     */
+    case ClientRenewalOtherDomain = 'client_renewal_other_domain';
+    /**
+     * After the approval Tuurio reported another identifier of the tenant; nothing was created (ANF-KERN-749 (b)). The page lists both identifiers.
+     */
+    case ClientRenewalOtherTenant = 'client_renewal_other_tenant';
+    /**
+     * The answer to the creation names another identifier of the tenant; nothing was taken over (ANF-KERN-749 (b)). The page lists the client ID and both identifiers.
+     */
+    case ClientRenewalCreatedOtherTenant = 'client_renewal_created_other_tenant';
+    /**
+     * Tuurio did not accept the access data of the new client; nothing was taken over (ANF-KERN-749 (d)). The page lists the client ID.
+     */
+    case ClientRenewalRejected = 'client_renewal_rejected';
+    /**
+     * The new client is created and held back; the administrator signs in once through it (ANF-KERN-749 (d), (e)).
+     */
+    case ClientRenewalProbe = 'client_renewal_probe';
+    /**
+     * The probe sign-in failed or named another account or tenant; nothing was taken over (ANF-KERN-749 (e)). The page lists the client ID and both values where they differ.
+     */
+    case ClientRenewalProbeFailed = 'client_renewal_probe_failed';
+    /**
+     * The probe sign-in did not return before the run ended; nothing was taken over (ANF-KERN-749 (e)). The page lists the client ID.
+     */
+    case ClientRenewalProbeMissing = 'client_renewal_probe_missing';
+    /**
+     * The access data the change rests on changed meanwhile; nothing was taken over (ANF-KERN-749 (c)). The page lists the client ID.
+     */
+    case ClientRenewalChanged = 'client_renewal_changed';
+    /**
+     * The new client could not be taken over for another reason; the website stays at its client (ANF-KERN-749 (c)). The page lists the client ID.
+     */
+    case ClientRenewalNotTaken = 'client_renewal_not_taken';
+    /**
+     * Whether a new client was created is unclear; nothing was taken over (ANF-KERN-749 (g)).
+     */
+    case ClientRenewalUnclear = 'client_renewal_unclear';
+    /**
+     * The website is connected with the new client; the task about the previous client is open (ANF-KERN-749 (f), GR-23).
+     */
+    case ClientRenewalDone = 'client_renewal_done';
+    /**
+     * The change to a new client was cancelled after Tuurio created the new client; it names that client
+     * to delete at Tuurio (ANF-KERN-749 (f)).
+     */
+    case ClientRenewalCancelled = 'client_renewal_cancelled';
+    /**
+     * Label of the value stored at the website, under a message of a change to a new client (ANF-KERN-749 (b), (e)).
+     */
+    case ClientRenewalStoredValue = 'client_renewal_stored_value';
+    /**
+     * Label of the value Tuurio reported, under a message of a change to a new client (ANF-KERN-749 (b), (e)).
+     */
+    case ClientRenewalReportedValue = 'client_renewal_reported_value';
+    /**
+     * Label of the client ID of the new client (ANF-KERN-749 (e), (f)).
+     */
+    case ClientRenewalNewClientId = 'client_renewal_new_client_id';
+    /**
+     * Label of the client ID of the previous client (ANF-KERN-749 (f)).
+     */
+    case ClientRenewalPreviousClientId = 'client_renewal_previous_client_id';
+    /**
+     * Heading of the way to a new client of the same tenant on the page of the connection (ANF-KERN-749, ANF-WP-516 (a)).
+     */
+    case ClientRenewalTitle = 'client_renewal_title';
+    /**
+     * Button that starts the change to a new client (ANF-KERN-749 (a)).
+     */
+    case ClientRenewalStart = 'client_renewal_start';
+    /**
+     * Button that begins the probe sign-in through the new client (ANF-KERN-749 (d), (e)).
+     */
+    case ClientRenewalProbeButton = 'client_renewal_probe_button';
+    /**
+     * Heading of the open probe step, first on the tab: the change is done only after the sign-in
+     * through the new client (ANF-KERN-749 (d)).
+     */
+    case ClientRenewalProbeTitle = 'client_renewal_probe_title';
+    /**
+     * Button of the open probe step that ends the run and keeps the current client, whose access data
+     * stay stored until a takeover (ANF-KERN-749 (d)).
+     */
+    case ClientRenewalKeepCurrent = 'client_renewal_keep_current';
+    /**
+     * Second sentence of the open probe step: keeping the current client, or letting the step run out,
+     * leaves the website on its current client, which stays active (ANF-KERN-749 (d)).
+     */
+    case ClientRenewalProbeOtherwise = 'client_renewal_probe_otherwise';
+    /**
+     * Heading of the note after the update that took the values of the sign-in page and the registration
+     * form over into the settings of the area (ANF-KERN-607 "Update").
+     */
+    case UpdateNoteEntriesTitle = 'update_note_entries_title';
+    /**
+     * The note: the area now puts new accounts into the waiting room, because the sign-in page or the
+     * registration form did (ANF-KERN-607 "Update").
+     */
+    case UpdateNoteEntriesWaiting = 'update_note_entries_waiting';
+    /**
+     * The note: the area did not change, but people from the sign-in page or the registration form, who
+     * were admitted at once, now wait as the area says (ANF-KERN-607 "Update").
+     */
+    case UpdateNoteEntriesStricter = 'update_note_entries_stricter';
+    /**
+     * The note: a role of its own of the sign-in page or the registration form was removed; the role of the
+     * area applies (ANF-KERN-607 "Update").
+     */
+    case UpdateNoteEntriesRole = 'update_note_entries_role';
+    /**
+     * Button that confirms the note after the update (ANF-KERN-607, ANF-KERN-638 (b)).
+     */
+    case UpdateNoteEntriesDone = 'update_note_entries_done';
+    /**
      * The guided way is not available; the way by hand is offered (ANF-KERN-602 (a)).
      */
     case GuidedUnsupported = 'guided_unsupported';
@@ -926,6 +1181,22 @@ enum UserMessage : string
      */
     case SwitchedOffBodyLink = 'switched_off_body_link';
     /**
+     * Sentence of the e-mail when the sign-in through Tuurio ends: how many accounts were connected, before the list of at most three of them (ANF-KERN-628 (5)).
+     */
+    case SwitchedOffAccounts = 'switched_off_accounts';
+    /**
+     * Sentence of the e-mail when the sign-in through Tuurio ends and no account was connected (ANF-KERN-628 (5)).
+     */
+    case SwitchedOffNoAccounts = 'switched_off_no_accounts';
+    /**
+     * Last line of the list of accounts in the e-mail when the sign-in through Tuurio ends: the accounts not named (ANF-KERN-628 (5); the list has at most three lines).
+     */
+    case SwitchedOffMoreAccounts = 'switched_off_more_accounts';
+    /**
+     * Step in the e-mail when the sign-in through Tuurio ends, only while accounts locked at switching off are on record (ANF-KERN-628 (5), ANF-KERN-630).
+     */
+    case SwitchedOffLocked = 'switched_off_locked';
+    /**
      * The final notice after removing the plugin (ANF-KERN-629 (3)).
      */
     case RemovedStillAtTuurio = 'removed_still_at_tuurio';
@@ -958,7 +1229,9 @@ enum UserMessage : string
      */
     case SettingAutoCreate = 'setting_auto_create';
     /**
-     * Effect of the setting (ANF-KERN-607).
+     * Effect of the setting (ANF-KERN-607), with the cases in which a new person still waits in the
+     * waiting room: no default role, a default role with backend access, an entry point that admits
+     * nobody automatically (ANF-KERN-116, ANF-KERN-141, ANF-KERN-144).
      */
     case SettingAutoCreateEffect = 'setting_auto_create_effect';
     /**
@@ -1384,6 +1657,22 @@ enum UserMessage : string
      */
     case SignInDirectHint = 'sign_in_direct_hint';
     /**
+     * Sign-in dialog of the administration: the account signs in through the sign-in service, which
+     * opens in a window of its own, because the service shows its page in no other website
+     * (ANF-KERN-401, ANF-WP-204).
+     */
+    case SignInNewWindow = 'sign_in_new_window';
+    /**
+     * Sign-in dialog of the administration: the button that opens the sign-in service in a window of its
+     * own (ANF-KERN-401).
+     */
+    case SignInNewWindowButton = 'sign_in_new_window_button';
+    /**
+     * The window of its own after the sign-in from the administration's dialog: the work goes on in the
+     * first window (ANF-WP-204).
+     */
+    case SignInWindowDone = 'sign_in_window_done';
+    /**
      * Help on the sign-in page (ANF-KERN-405).
      */
     case SignInLostAccess = 'sign_in_lost_access';
@@ -1512,17 +1801,100 @@ enum UserMessage : string
      */
     case SettingMailFooterEffect = 'setting_mail_footer_effect';
     /**
-     * The label of the button of the main action in the HTML version of an e-mail (ANF-KERN-616).
+     * The name of the setting of the address of the imprint (ANF-KERN-607, ANF-KERN-742).
+     */
+    case SettingMailImprint = 'setting_mail_imprint';
+    /**
+     * What the address of the imprint does (ANF-KERN-742 (e)).
+     */
+    case SettingMailImprintEffect = 'setting_mail_imprint_effect';
+    /**
+     * The error below the field of the imprint when its address is not a page of this website over
+     * HTTPS (ANF-KERN-616 (3), ANF-KERN-742 (e)); it names the address of the website, with which every
+     * accepted entry starts.
+     */
+    case ImprintNotOwnSite = 'imprint_not_own_site';
+    /**
+     * The name of the confirmation that an area needs no sender details (ANF-KERN-742 (b)).
+     */
+    case SettingMailSenderNone = 'setting_mail_sender_none';
+    /**
+     * What that confirmation does (ANF-KERN-742 (b)).
+     */
+    case SettingMailSenderNoneEffect = 'setting_mail_sender_none_effect';
+    /**
+     * The title of the step of the setup on the sender details (ANF-KERN-742 (a)).
+     */
+    case SenderStepTitle = 'sender_step_title';
+    /**
+     * What the sender details are for, at the start of the step (ANF-KERN-742 (d)).
+     */
+    case SenderStepIntro = 'sender_step_intro';
+    /**
+     * That the details can be mandatory and that the plugin does not check them (ANF-KERN-742 (d)).
+     */
+    case SenderStepHint = 'sender_step_hint';
+    /**
+     * The example below the field of the sender details (ANF-KERN-607, ANF-KERN-742 (a)).
+     */
+    case SenderStepExample = 'sender_step_example';
+    /**
+     * The heading of the preview of the footer, in the step and at the field (ANF-KERN-742 (a), (d)).
+     */
+    case SenderPreview = 'sender_preview';
+    /**
+     * The button that stores the entries of the step and goes on (ANF-KERN-742 (a)).
+     */
+    case SenderSave = 'sender_save';
+    /**
+     * The button that leaves the sender details for later and goes on (ANF-KERN-742 (a)).
+     */
+    case SenderLater = 'sender_later';
+    /**
+     * The title of the open item of the start page (ANF-KERN-742 (b)).
+     */
+    case SenderOpenTitle = 'sender_open_title';
+    /**
+     * The text of the open item of the start page (ANF-KERN-742 (b)).
+     */
+    case SenderOpenText = 'sender_open_text';
+    /**
+     * The button of the open item and the link of the notice after the update, to the field (ANF-KERN-742 (b), (c)).
+     */
+    case SenderOpenButton = 'sender_open_button';
+    /**
+     * The notice after the update from a version without sender details (ANF-KERN-742 (c)).
+     */
+    case SenderNotice = 'sender_notice';
+    /**
+     * The general label of the button of the main action, for a text without a named link
+     * (ANF-KERN-616).
      */
     case MailButton = 'mail_button';
     /**
-     * The sentence before the address of the main action to copy (ANF-KERN-616).
+     * The sentence before the links of an e-mail to copy, at its end (ANF-KERN-616).
      */
     case MailCopyLink = 'mail_copy_link';
+    /**
+     * The name of the link to the imprint in the footer of the e-mails (ANF-KERN-616, ANF-KERN-742).
+     */
+    case MailImprint = 'mail_imprint';
     /**
      * The default footer of the e-mails: the name and the address of the website (ANF-KERN-616).
      */
     case MailFooterDefault = 'mail_footer_default';
+    /**
+     * The head before the paragraph that says what to do if the reader did not start the case (ANF-KERN-616).
+     */
+    case WasThisNotYou = 'was_this_not_you';
+    /**
+     * The head before the paragraph that says what the reader can do, in e-mails and at the entries of the limits (ANF-KERN-616, ANF-KERN-634).
+     */
+    case WhatYouCanDo = 'what_you_can_do';
+    /**
+     * The head before the paragraph that says what a case means, in e-mails and at the entries of the limits (ANF-KERN-616, ANF-KERN-634).
+     */
+    case WhatThisMeans = 'what_this_means';
     /**
      * Short title of the check of sign-out messages for another website connection on the diagnosis
      * page (ANF-KERN-621 D15, ANF-KERN-635).
@@ -2693,654 +3065,39 @@ enum UserMessage : string
     /**
      * Returns the English source text.
      *
+     * The wording is kept in `texts/en.json`, outside the program; {@see EnglishTexts} holds it as
+     * written from that file (ANF-KERN-613, ANF-KERN-706).
+     *
      * @return string One sentence, or a button label; `%1$s`, `%2$s` mark the places that
      *                {@see self::placeholders()} describes.
      */
     public function english(): string
     {
-        return match ($this) {
-            self::SignInCancelled => 'The sign-in was not completed. You can try again.',
-            self::SignInExpired => 'This sign-in is no longer valid. Please sign in again.',
-            self::SignInFormExpired => 'This sign-in form has expired. Please click the button to sign in with %1$s once more.',
-            self::SignInFailed => 'The sign-in could not be confirmed. Please try again.',
-            self::SignInContact => 'If you need help, please contact: %1$s',
-            self::SignInNotSetUp => 'Signing in with %1$s is not fully set up on this website yet. Please tell the operator of this website.',
-            self::SignInOtherAccount => 'Which account do you want to use?',
-            self::SignInOtherAccountExplain => 'You are signed in to %1$s with a different e-mail address from the one you entered.',
-            self::LabelEmailEntered => 'E-mail address you entered',
-            self::LabelSignedInAs => 'Signed in to %1$s as',
-            self::SignInOtherAccountHint => 'If this is not your account, sign in with a different account. %1$s will ask you to sign in again.',
-            self::SignInOtherAccountContinue => 'Continue with %1$s',
-            self::SignInOtherAccountSwitch => 'Sign in with a different account',
-            self::TuurioUnreachable => 'The sign-in service cannot be reached at the moment. Please try again later.',
-            self::SignInNotPossible => 'You cannot sign in to this website with this account at %1$s. Please contact the operator of this website.',
-            self::UserLimitReached => 'Signing in is not possible at the moment. The operator has been informed.',
-            self::SignInPaused => 'Too many attempts. Please wait a few minutes and try again.',
-            self::SignInUnavailable => 'Signing in is not set up on this website yet. Please try again later or contact the operator of this website.',
-            self::ButtonTuurio => 'Sign in with Tuurio',
-            self::ButtonTenant => 'Sign in with %1$s',
-            self::ButtonNeutral => 'Sign in',
-            self::SignOutQuestion => 'Sign out of %1$s too?',
-            self::SignOutHeading => 'Signed out of this website',
-            self::SignOutConsequence => 'If you stay signed in to %1$s, you or the next person on this device can sign in here and on other websites without entering anything. Signing out ends your %1$s session for other websites too.',
-            self::SignOutConfirmationNote => 'This website can confirm your sign-out at %1$s only after you return. If you do not come back here, open your account page at %1$s and sign out there.',
-            self::SignOutYes => 'Sign out of %1$s too',
-            self::SignOutNo => 'Stay signed in to %1$s',
-            self::SignOutConfirmed => 'You are also signed out of %1$s.',
-            self::SignOutStayedSignedIn => 'You are signed out of this website. You are still signed in to %1$s.',
-            self::SignedOutOfWebsite => 'You are signed out.',
-            self::SignOutNotConfirmed => 'You are signed out of this website. Your sign-out at %1$s could not be confirmed. To be sure, open your account page at %1$s and sign out there.',
-            self::SignOutReturnNotConfirmed => 'You are signed out of this website. Your sign-out at %1$s is not confirmed. To be sure, open %2$s and sign out there.',
-            self::SignOutExpired => 'You are signed out of this website. The question about signing out of %1$s has expired. To sign out there as well, open your account page at %1$s and sign out there.',
-            self::ServiceNeutral => 'the sign-in service',
-            self::ProfileBoxConnected => 'Your account on this website is connected with your account at %1$s.',
-            self::ProfileBoxEmailNote => 'Your e-mail address is managed at %1$s. Change it there; this website then uses the new address.',
-            self::ProfileBoxAccountPage => 'Open your account page at %1$s',
-            self::ProfileBoxDeletion => 'Here you delete your account on this website. Your account at %1$s can only be deleted at %1$s itself. If you delete only your account at %1$s, you can no longer get into your account on this website.',
-            self::HardeningSignIn => 'Strengthen your sign-in at %1$s: add a passkey. In addition, switch on the passkey requirement or "passkey only" for your tenant, or the multi-factor requirement for your role.',
-            self::HardeningRecovery => 'Set up recovery at %1$s, so that you can get back into your account if you lose access: a recovery code and a second e-mail address. If your tenant does not use "passkey only", "forgot password" at %1$s also helps.',
-            self::HardeningEmergencyAccess => 'Read in the handbook how the emergency access works, in case you can no longer sign in with %1$s. It needs access to the server of this website.',
-            self::OwnLinkStartButton => 'Connect my account with %1$s',
-            self::OwnLinkConfirmQuestion => 'Connect your account on this website with this account at %1$s?',
-            self::OwnLinkWarning => 'After connecting, the password of this website no longer works for this account. If you can no longer sign in with %1$s, only the emergency access helps; it needs access to the server of this website.',
-            self::OwnLinkConfirmButton => 'Connect',
-            self::OwnLinkCancelButton => 'Cancel',
-            self::OwnLinkCompleted => 'Your account on this website is now connected with your account at %1$s. From now on, you sign in to this website with %1$s.',
-            self::OwnLinkCancelled => 'Your account on this website was not connected. Nothing was changed.',
-            self::OwnLinkExpired => 'The confirmation is no longer valid. Please start connecting again.',
-            self::OwnLinkReplaced => 'This sign-in belongs to an earlier attempt that you have since restarted. Nothing was connected. Continue with the newer attempt or start again.',
-            self::OwnLinkNotAssigned => 'The sign-in at %1$s could not be matched to your attempt to connect. Nothing was connected. Please start connecting again.',
-            self::OwnLinkConfirmationExpired => 'The confirmation took longer than five minutes after the sign-in at %1$s. Nothing was connected. Please start connecting again.',
-            self::OwnLinkFailed => 'Connecting was not possible: the sign-in could not be confirmed. Please sign in with an account at the tenant shown here.',
-            self::OwnLinkStateChanged => 'Your account on this website or its rights changed in the meantime. Nothing was connected. Please start again.',
-            self::OwnLinkTuurioAccountTaken => 'This account at %1$s is already connected with another account on this website. An administrator can first remove that connection.',
-            self::OwnLinkNotAvailable => 'Another administrator account on this website is already connected with %1$s. That administrator can connect further administrators.',
-            self::OwnLinkNotAllowed => 'Only administrators of this website can connect their own account.',
-            self::OwnLinkAlreadyLinked => 'Your account on this website is already connected with %1$s.',
-            self::OwnLinkNoticeSubject => '%1$s: your account was connected with an account at %2$s',
-            self::OwnLinkNoticeBody => "Your account on %3\$s was connected with an account at %2\$s. From now on, you sign in to %3\$s with your account at %2\$s; the password of the website no longer works for this account. If you did not connect these accounts yourself, contact the operator of the website at once and ask them to remove the connection.\n\nYou get this e-mail because your account on %1\$s was connected.",
-            self::DiagnosisSetupIncomplete => 'Setup not completed: connect your administrator account on this website with your account at %1$s. Until then, nobody else can sign in to this website with %1$s.',
-            self::DiagnosisNoAdminConnected => 'No administrator account on this website is connected with %1$s. Please connect an administrator account.',
-            self::DiagnosisHardeningOpen => 'Administrator accounts connected with %1$s: %2$s. Some points under "Protect your access" are still open.',
-            self::DiagnosisAdminConnected => 'Administrator accounts connected with %1$s: %2$s. No point under "Protect your access" is open.',
-            self::DiagnosisAdminLongUnseen => 'Administrator accounts connected with %1$s: %2$s. At least one of them has not signed in for a long time; the list of the linked accounts shows which.',
-            self::PersonalDataKeptLog => 'Log entries about this person stay until their retention period ends: they are deleted after 90 days, the e-mail addresses in them after 30 days. They show what happened to the account and are needed to investigate security incidents.',
-            self::HardeningFurtherAdmin => 'Make sure a further administrator is connected, so that the website does not depend on a single account.',
-            self::FurtherAdminFulfilled => 'At least two accounts administer this website and are connected with %1$s.',
-            self::FurtherAdminOpen => 'Only one account that administers this website is connected with %1$s. If that person is unavailable, nobody decides about waiting sign-ins and approvals.',
-            self::FurtherAdminAttention => 'A further administrator is connected with %1$s but has not signed in for more than 30 days. Please check whether the person still has access. Nothing was locked.',
-            self::FurtherAdminDecided => 'It was confirmed that one person administers this website alone and knows the emergency access. This point counts as decided, not as fulfilled.',
-            self::FurtherAdminWay => 'How a further administrator is connected: 1. Give the person the rights of an administrator with the means of the system. 2. The person signs in on the sign-in page of this website with %1$s, with the same e-mail address as in their account here. 3. A connected administrator approves the sign-in in the waiting room. The plugin gives no rights and creates no account.',
-            self::FurtherAdminSystemMeans => 'Administrators can take each other\'s rights or delete each other\'s accounts with the means of the system. The plugin does not prevent that; it shows it. The plugin counts accounts, not persons.',
-            self::FurtherAdminTenant => 'The tenant at %1$s should have a second manager as well.',
-            self::FurtherAdminAlone => 'I administer this website alone and know the emergency access',
-            self::FurtherAdminNotLinked => 'This account administers the website but is not connected with %1$s. Next step: the person signs in on the sign-in page with %1$s, with the same e-mail address as in the account here; a connected administrator then approves the sign-in in the waiting room.',
-            self::FurtherAdminLabelAdministers => 'Administers the website',
-            self::FurtherAdminLabelYou => 'You',
-            self::FurtherAdminLabelUnseen => 'Not signed in for more than 30 days',
-            self::AccountRelockedSubject => '%1$s: %2$s was locked again',
-            self::AccountsRelockedSubject => '%1$s: accounts were locked again after reactivation',
-            self::AccountsRelockedBody => "When the plugin was activated again, these accounts on your website %3\$s were unlocked although they were locked when it was switched off: %2\$s. The plugin locked them again, because their e-mail addresses have not been checked yet.\n\nWhat this means: The accounts stay locked until an administrator lifts the lock.\n\nWhat you should do: Check the addresses of these accounts and unlock them on the page of the plugin for switching off:\n%4\$s\n\nThis e-mail comes once when the plugin is activated again. It goes to every connected administrator of %1\$s.",
-            self::AccountRelockedBody => "The account %2\$s on your website %3\$s was locked when the plugin was switched off, and its lock was lifted without the plugin. The plugin locked it again, because the e-mail address of the account has not been checked yet.\n\nWhat this means: The account stays locked until an administrator lifts the lock.\n\nWhat you should do: Check the address of %2\$s and unlock the account on the page of the plugin for switching off:\n%4\$s\n\nThis e-mail comes at most once a day per account. It goes to every connected administrator of %1\$s.",
-            self::FurtherAdminUnseenSubject => '%1$s: %2$s has not signed in for 30 days',
-            self::FurtherAdminUnseenBody => "The administrator %2\$s of your website %3\$s is connected, but has not signed in through %6\$s since %4\$s.\n\nWhat this means: Nothing was locked or changed: the account keeps its rights, its connection and the right to approve. If the person no longer has access, the website depends on fewer accounts than you think.\n\nWhat you should do: Ask the person whether they still have access, or remove the connection. The connected administrators:\n%5\$s\n\nThis e-mail comes once until the administrator signs in again. It goes to every connected administrator of %1\$s.",
-            self::FourEyesSwitchedOff => 'Two-person approval switched off: only one administrator is connected with %1$s. Critical changes now need only your renewed sign-in. The approval does not switch on again by itself.',
-            self::FourEyesSwitchedOffSubject => '%1$s: two-person approval was switched off',
-            self::FourEyesSwitchedOffBody => "Two-person approval on your website %2\$s switched itself off, because no other connected administrator can approve any more. %4\$s\n\nWhat this means: Critical changes now need only the renewed sign-in of the acting administrator. Open requests are no longer valid; nothing was carried out.\n\nWhat you should do: Connect a further administrator, then switch two-person approval on again in the settings, tab \"Security rules\"; it does not switch on again by itself:\n%3\$s\n\nThe task \"further administrator\" under \"Your access\":\n%5\$s\n\nThis e-mail comes once each time two-person approval switches itself off. It goes to every connected administrator of %1\$s.",
-            self::FourEyesGoneAccount => 'The account %1$s lost its access.',
-            self::FourEyesLapsedHint => 'A change you asked for is no longer valid: %1$s. Nothing was carried out. Please ask for it again.',
-            self::FourEyesFactOperations => 'It applies to: weakening these settings, removing the plugin, changing the tenant domain, and connecting or disconnecting an account with access to the administration.',
-            self::FourEyesFactApprovers => 'Accounts that can approve your requests: %1$s (%2$s).',
-            self::FourEyesFactNoApprover => 'No other account can approve your requests at the moment.',
-            self::FourEyesFactFirstDecision => 'If several accounts can approve, the first approval or rejection counts.',
-            self::FourEyesFactSwitchesOff => 'If no other account can approve any more, the approval switches itself off and the administrators are told.',
-            self::FourEyesFactTwoAccounts => 'With exactly two such accounts: if the other person cannot be reached while their account is still connected, every critical change waits. If that account loses its rights, is deleted or is disconnected, the approval switches itself off.',
-            self::HardeningLimits => 'This website cannot check how you sign in to %1$s, for example whether with a passkey, nor whether you have set up recovery there; it does not receive this information from %1$s. That is why it treats every sign-in like the least secure one possible.',
-            self::SetupTitle => '%1$s – Setup',
-            self::SetupMenu => 'Setup',
-            self::SetupProgress => 'Step %1$s of %2$s',
-            self::SetupStepConsent => 'Consent',
-            self::SetupStepWay => 'Method',
-            self::SetupStepConnection => 'Connection',
-            self::SetupStepCheck => 'Check',
-            self::SetupStepOwnAccount => 'Your account',
-            self::SetupStepLimits => 'Notes and limitations',
-            self::RisksHeading => 'Things you should know',
-            self::RisksConfirm => 'I have read this',
-            self::RiskSwitchOffOpensPasswords => 'Website passwords and "forgot password" work again for accounts that are not locked. If an account still uses an old e-mail address, the person who now owns that address could gain access.',
-            self::RiskSwitchOffOpensPasswordsRemedy => 'Read the warning before switching off. Afterwards, check the e-mail addresses of the accounts and remove accounts that are no longer needed.',
-            self::RiskSwitchOffOpensPasswordsTitle => 'Switching off the plugin',
-            self::RiskCodeRemovedPastThePlugin => 'Removing the plugin\'s files or data outside its removal process can leave sessions begun through %1$s active and make "forgot password" of this website available again.',
-            self::RiskCodeRemovedPastThePluginRemedy => 'Follow the steps for this case in the handbook: replace the security keys of the website or end its sessions.',
-            self::RiskCodeRemovedPastThePluginTitle => 'Removing files or data directly',
-            self::RiskNoScheduler => 'Without visits to the website or a scheduled task on the server, the regular checks do not run. Problems may only be noticed at the next visit.',
-            self::RiskNoSchedulerRemedy => 'Ask your host to set up a regular task on the server, also called cron.',
-            self::RiskNoSchedulerTitle => 'Checks need regular activity',
-            self::RiskOtherSignInPaths => 'Another plugin may let people sign in without %1$s if this plugin cannot block that way of signing in.',
-            self::RiskOtherSignInPathsRemedy => 'Review the sign-in plugins the diagnostics list. Switch a plugin off, or keep it after deciding to accept this limit.',
-            self::RiskOtherSignInPathsTitle => 'Other ways of signing in',
-            self::RiskNewAccountShowsAddress => 'When a new account is created at once, this reveals that its e-mail address was not registered on this website before.',
-            self::RiskNewAccountShowsAddressRemedy => 'Switch off the automatic creation of accounts if your website needs to keep this information private.',
-            self::RiskNewAccountShowsAddressTitle => 'New accounts reveal addresses',
-            self::RiskOpenTabAfterSignOut => 'A browser tab that was open before signing out keeps showing its content until it is reloaded; nothing can be done in it any more.',
-            self::RiskOpenTabAfterSignOutTitle => 'Open tabs after signing out',
-            self::RiskTenantChange => 'Changing to another tenant means that every account on this website has to be connected again.',
-            self::RiskTenantChangeRemedy => 'Plan the change and inform the people who sign in to this website beforehand.',
-            self::RiskTenantChangeTitle => 'Changing the tenant',
-            self::RiskTenantAdministrator => 'An administrator of your tenant at %1$s can gain access to a connected account through its e-mail address and password recovery, unless the account is protected by multi-factor sign-in or "passkey only".',
-            self::RiskTenantAdministratorRemedy => 'Protect administrator accounts at %1$s with multi-factor sign-in or "passkey only".',
-            self::RiskTenantAdministratorTitle => 'Administrators of the tenant',
-            self::RiskMailSubject => '%1$s: %2$s',
-            self::RiskMailBody => "The plugin noticed a case on your website %3\$s that limits how well it can protect the sign-in: %2\$s.\n\nWhat this means: %4\$s\n\nWhat you should do: %5\$s The limits of the plugin:\n%6\$s\n\nThe diagnosis of the plugin:\n%7\$s\n\nThis e-mail comes once per case while it lasts. It goes to every account with access to the administration of %1\$s.",
-            self::RiskMailUnnamed => 'Something you should know about the sign-in',
-            self::RiskMailReadMore => 'Open the limits of the plugin to read what it means and what you can do.',
-            self::ExtensionMailSubject => '%1$s: %2$s needs your decision',
-            self::ExtensionMailInfoSubject => '%1$s: %2$s can affect the sign-in',
-            self::SignInBlockMailSubject => '%1$s: sign-in through %3$s is blocked by %2$s',
-            self::SignInBlockMailBody => "%2\$s on your website %4\$s has a second sign-in step of its own switched on.\n\nWhat this means: As long as it is on, nobody can sign in through %3\$s and no account can be connected. People who are signed in stay signed in; the emergency access still works.\n\nWhat you should do: Either set up a second factor or a passkey at %3\$s and switch the second step of %5\$s off in its settings, or deactivate %5\$s. The page of the plugin:\n%6\$s\n\nYour access, where you protect your own sign-in:\n%7\$s\n\nThis e-mail comes once per plugin while its second step blocks the sign-in. It goes to every account with access to the administration of %1\$s.",
-            self::ExtensionVersionMailSubject => '%1$s: %2$s is not tested with %3$s yet',
-            self::ExtensionVersionMailBody => "%5\$s\n\nWhat this means: The sign-in through %3\$s on your website %4\$s keeps working; nobody knows yet whether %2\$s works well with it. Nothing was switched off.\n\nWhat you should do: Please decide by %6\$s on the page of the plugin whether you keep it, switch it off or go on with a warning:\n%7\$s\n\nAll other plugins that affect the sign-in:\n%8\$s\n\nThis e-mail comes once per plugin and version. It goes to every account with access to the administration of %1\$s.",
-            self::ExtensionVersionInstalled => '%1$s is installed in version %2$s; %3$s has tested it up to version %4$s.',
-            self::ExtensionVersionUnreadable => 'The installed version of %1$s cannot be read; %2$s has tested it up to version %3$s.',
-            self::ExtensionVersionReminderSubject => 'Reminder – %1$s: decision on %2$s is open',
-            self::ExtensionVersionReminderBody => "The day to decide on %2\$s on your website %3\$s has passed (%4\$s). %5\$s\n\nWhat this means: Nothing was switched off. The notice in the administration stays.\n\nWhat you should do: Please decide on the page of the plugin whether you keep it, switch it off or go on with a warning:\n%6\$s\n\nAll other plugins that affect the sign-in:\n%7\$s\n\nThis reminder comes once a week until you decide or %8\$s approves the version. It goes to every account with access to the administration of %1\$s.",
-            self::ExtensionMailBody => "The plugin %2\$s became active on your website %3\$s.\n\nWhat this means: %4\$s\n\nWhat you should do: %5\$s The page of the plugin:\n%6\$s\n\nNothing was switched off; the sign-in through %8\$s keeps working. All other plugins that affect the sign-in:\n%7\$s\n\nThis e-mail comes once per plugin. It goes to every account with access to the administration of %1\$s.",
-            self::ExtensionMailSeveralSubject => '%1$s: new plugins affect the sign-in (%2$s)',
-            self::ExtensionMailSeveralBody => "Plugins that affect the sign-in became active on your website %3\$s (number: %2\$s). %4\$s\n\nWhat you should do: Open the page of each plugin under \"Other plugins\" and decide where it asks for a decision:\n%5\$s\n\nNothing was switched off; the sign-in through %6\$s keeps working.\n\nThis e-mail comes once per plugin; plugins that become active together come in one e-mail. It goes to every account with access to the administration of %1\$s.",
-            self::SetupBack => 'Back',
-            self::SetupContinue => 'Continue',
-            self::SetupLater => 'Set up later',
-            self::SetupLaterNote => 'Nothing is lost. You can continue under %1$s.',
-            self::SetupConsentHeading => 'Connect your website with %1$s',
-            self::SetupConsentMeaning => 'With this connection, visitors sign in to your website through %1$s. %2$s processes the sign-in data on your behalf, in the EU.',
-            self::SetupNextHeading => 'What happens next?',
-            self::SetupNextConsent => 'You agree to the connection.',
-            self::SetupNextWay => 'You choose how to connect.',
-            self::SetupNextRegister => 'You register this website at %1$s, guided or by hand.',
-            self::SetupNextCheck => 'The plugin checks the connection.',
-            self::SetupNextOwnAccount => 'You connect your own account.',
-            self::SetupNextLimits => 'You read what you should know.',
-            self::SetupConsentCheckbox => 'I agree that this website connects to %1$s.',
-            self::SetupNoContactBeforeConsent => 'Until you agree, the plugin does not connect to anything outside this website.',
-            self::SetupExpired => 'This page was open too long or was changed in the meantime. Nothing was saved. Please enter the data again.',
-            self::SetupSaveFailed => 'Your entries could not be saved. Please try again.',
-            self::SetupWayHeading => 'How do you want to connect this website?',
-            self::SetupWayManual => 'Use a client that already exists (connect manually): you enter the tenant domain, the client ID and the client secret of a client you created at %1$s yourself. Use a client for one website only: if its secret ever becomes known, only that website is affected.',
-            self::SetupWayGuided => 'Create a new client automatically (guided setup): you sign in to %1$s or register there. That sign-in shows which tenant is yours, and %1$s creates the client for this website in it (a client is %1$s\'s name for the entry of a website).',
-            self::GuidedAddressesHeading => 'These addresses of this website will be registered at %1$s. Please check them.',
-            self::GuidedApproveAddresses => 'Addresses are correct, continue at %1$s',
-            self::GuidedWaitingApproval => 'Approve the connection on the %1$s page, then return here.',
-            self::GuidedOpenApproval => 'Open approval at %1$s',
-            self::GuidedWaitingConfirmation => 'An administrator who can manage clients at %1$s must approve this website before setup can continue. Open the approval page below. This approval allows %1$s to register this website and its sign-in and sign-out addresses.',
-            self::GuidedOpenConfirmation => 'Open approval at %1$s',
-            self::GuidedCheckNow => 'Check approval now',
-            self::GuidedManualCheck => 'After approving at %1$s, return here and choose "Check approval now".',
-            self::GuidedStillWaiting => 'Approval has not been received yet. Complete the approval at %1$s.',
-            self::GuidedTryAgain => '%1$s could not be reached. Nothing is lost. Try checking again in a moment.',
-            self::GuidedWait => 'Please wait a few seconds before checking again.',
-            self::GuidedCancel => 'Cancel guided setup',
-            self::GuidedCancelled => 'The guided setup was cancelled. Nothing was saved. You can start again.',
-            self::GuidedExpired => 'The time for the confirmation has run out. Nothing was saved. Start the guided setup again with one click. If you could not get as far as the approval, check in the administration of your tenant whether its contract is active, or connect manually.',
-            self::GuidedFailed => 'The guided setup could not be completed. Nothing was saved. Please start again or connect manually.',
-            self::GuidedNoContract => '%1$s refused the setup: your tenant has no active contract, or the limit of your plan for websites is reached. Check your plan in the administration of your tenant at %1$s. Nothing was saved.',
-            self::GuidedNoPermission => '%1$s refused the setup: your %1$s account lacks the right to add websites, or your plan does not include the guided setup. Ask an administrator of your tenant or connect manually. Nothing was taken over.',
-            self::GuidedApprovalHint => 'Unable to get as far as the approval at %1$s, for example because its sign-in page keeps coming back? Check in the administration of your tenant whether its contract is active, or connect manually.',
-            self::GuidedConnected => '%1$s created the client for this website, and the website is now connected.',
-            self::GuidedConnectedReplaced => '%1$s created a new client for this website, and the website is now connected with it. The previous client still exists at %1$s: delete it under "Clients" in the administration of %1$s, so that it no longer sends logout notifications to this website.',
-            self::GuidedUnsupported => 'The guided setup is not available for this website at the moment. Please connect manually.',
-            self::GuidedTooManyAddresses => 'This installation has more website addresses than the guided setup can register at %1$s. Please connect manually.',
-            self::GuidedSharedHost => 'Several sites of this installation share one domain with different paths. The guided setup registers only one address per domain at %1$s. Please connect manually and enter all addresses shown there at %1$s.',
-            self::GuidedAddressesChanged => 'The addresses of this website changed in the meantime. Please check them and confirm them again.',
-            self::SetupHintPlanLimits => 'Your plan at %1$s limits how many websites and active users your tenant may have. When a limit is reached, no further website can be added and new people cannot sign in until you change the plan.',
-            self::SetupHintAvailability => '%1$s commits to a set level of availability only in the Business and Enterprise plans.',
-            self::SetupHintPlanName => 'Your plan',
-            self::PhpVersionTooOld => 'The plugin needs PHP 8.2 or newer. Please ask your host to update PHP; until then the plugin cannot be activated or updated.',
-            self::UpdateFailed => 'The update could not convert the stored data. Nothing was changed. Please go back to the previous version of the plugin; the emergency access still works.',
-            self::SwitchOffWhatApplies => 'After deactivating, the sign-in with %1$s ends. Anyone who can sign in to this website only with %1$s will no longer get in, and the website\'s own password sign-in applies to every account again.',
-            self::SwitchOffLockOffer => 'The e-mail address of a connected account may be outdated and now belong to someone else, for example the address of a former employee that was given to a new colleague. That person could get into the account with "forgot password". The connected accounts below are therefore locked with the website\'s own lock; you can exclude individual accounts. An administrator lifts a lock after checking the address.',
-            self::SwitchOffNoLockNotice => 'This website has no account lock that keeps working without the plugin. After switching off, connected accounts can be opened with "forgot password" at their last address, even if that address now belongs to someone else.',
-            self::SwitchOffOwnAccessMissing => 'Your account has no e-mail address on this website. After switching off you may not get back in with "forgot password". Set a password or an e-mail address for your account first.',
-            self::SwitchOffListChanged => 'The list of accounts changed in the meantime. Nothing was changed. Please check the list again.',
-            self::SwitchOffLockFailed => 'Not every account could be locked. The plugin was not deactivated. Please try again.',
-            self::SwitchedOffSubject => '%1$s: sign-in through %2$s has ended',
-            self::SwitchedOffBody => "The sign-in with %2\$s on your website %3\$s has ended because the plugin was deactivated or removed. Every sign-in that began through %2\$s has ended. Connected accounts: %4\$s.\n\nWhat this means: From now on, the website's own sign-in applies to every account. This website stays registered at %2\$s.\n\nWhat you should do: Check the locked accounts and lift a lock only after checking the address; to use %2\$s again, activate the plugin again. If you no longer want to use %2\$s on this website, you can delete its client in the administration of your tenant.\n\nThis e-mail comes each time the plugin is switched off. It goes to every account with access to the administration of %1\$s.",
-            self::SwitchedOffBodyLink => "The sign-in with %2\$s on your website %3\$s has ended because the plugin was deactivated or removed. Every sign-in that began through %2\$s has ended. Connected accounts: %4\$s.\n\nWhat this means: From now on, the website's own sign-in applies to every account. This website stays registered at %2\$s.\n\nWhat you should do: Check the locked accounts and lift a lock only after checking the address; to use %2\$s again, activate the plugin again. If you no longer want to use %2\$s on this website, you can delete its client in the administration of your tenant:\n%5\$s\n\nThis e-mail comes each time the plugin is switched off. It goes to every account with access to the administration of %1\$s.",
-            self::RemovedStillAtTuurio => 'The plugin and all its data were removed. This website is still registered at %1$s; you can delete its client in the administration of your tenant.',
-            self::RemovalFailed => 'The plugin\'s data could not be removed completely. Please try again; the handbook describes how to delete the data by hand.',
-            self::LockedAtSwitchOff => 'Accounts locked when the plugin was deactivated',
-            self::UnlockAfterCheck => 'Lift the lock after checking the address',
-            self::AccountUnlocked => 'The lock of the account was lifted.',
-            self::SettingAutoLink => 'Connect accounts without access to the administration automatically',
-            self::SettingAutoLinkEffect => 'If a person\'s account here has no access to the administration and has the same confirmed e-mail address as their account at %1$s, the two are connected at the first sign-in. No administrator is asked.',
-            self::SettingAutoCreate => 'Create new accounts automatically',
-            self::SettingAutoCreateEffect => 'A person who signs in with %1$s and has no account here gets a new account with the default role.',
-            self::SettingDefaultRole => 'Role of new accounts',
-            self::SettingDefaultRoleEffect => 'New accounts get this role. Only roles without access to the administration can be chosen.',
-            self::SettingsEntriesHeading => 'Settings per entry point',
-            self::SettingEntryAutoCreate => 'New accounts',
-            self::SettingEntryAutoCreateEffect => 'Decides whether a person who signs in here for the first time gets an account at once or waits for an administrator.',
-            self::SettingEntryRole => 'Role of new accounts from here',
-            self::SettingEntryRoleEffect => 'Accounts created from here get this role. Only roles without access to the administration can be chosen.',
-            self::SettingEntryRoleByExtension => 'The plugin that provides this form creates the account and sets its role itself.',
-            self::SettingEntryNoProtection => 'Entry points are no protection: a person who wants to avoid the waiting room can sign in at an entry point that admits at once. To review every new person, set every entry point to "Waiting room".',
-            self::SettingEntryFollowArea => 'Like the rest of this website',
-            self::SettingEntryPresetAdmit => 'Default of this entry point: admit immediately',
-            self::SettingEntryPresetWait => 'Default of this entry point: waiting room',
-            self::SettingEntryPresetRole => 'Default of this entry point',
-            self::SettingEntryAdmit => 'Admit immediately',
-            self::SettingEntryWait => 'Waiting room',
-            self::SettingFourEyes => 'Two-person approval',
-            self::SettingValueOn => 'on',
-            self::SettingValueOff => 'off',
-            self::SettingFourEyesEffect => 'Critical changes, such as weakening these settings or removing the plugin, need the approval of a second connected administrator.',
-            self::SettingFourEyesSuggested => 'A second administrator is connected now. We suggest switching on two-person approval.',
-            self::SettingPasswordLogin => 'Website password sign-in for accounts that are not connected',
-            self::SettingPasswordLoginEffect => 'Accounts that are not connected with %1$s can still sign in with the password of this website. Connected accounts always sign in with %1$s.',
-            self::SettingMaxWithoutBackend => 'Longest time signed in, accounts without access to the administration (seconds)',
-            self::SettingIdleWithoutBackend => 'Sign-out after inactivity, accounts without access to the administration (seconds, empty for none)',
-            self::SettingMaxWithBackend => 'Longest time signed in, accounts with access to the administration (seconds)',
-            self::SettingIdleWithBackend => 'Sign-out after inactivity, accounts with access to the administration (seconds)',
-            self::SettingSessionEffect => 'A sign-in on this website ends at the latest after this time. The values can be shortened, not extended beyond the defaults.',
-            self::SettingTrustedProxies => 'Proxy servers in front of this website (IP addresses)',
-            self::SettingTrustedProxiesEffect => 'The plugin trusts the visitor\'s address passed on by a server only if that server is listed here. Leave this empty unless your host runs a proxy in front of the website.',
-            self::SettingWaitingRoomLimit => 'Maximum new waiting-room entries per hour',
-            self::SettingWaitingRoomLimitEffect => 'Beyond this number, further people who wait for an administrator are turned away for the rest of the hour, so the waiting room cannot be flooded.',
-            self::SettingContact => 'Contact for people who get stuck',
-            self::SettingContactEffect => 'Shown to people who cannot sign in or connect their account, for example an e-mail address or a page.',
-            self::SettingsSaved => 'The settings were saved.',
-            self::SettingsInvalid => 'Some entries are not valid. Nothing was saved. Please check the marked fields.',
-            self::SettingsImportInvalid => 'This file is not a settings file of this plugin, or it holds entries that are not settings. Nothing was imported.',
-            self::SetupManualHeading => 'Connect manually',
-            self::SetupManualOpenClients => 'In the administration of your tenant at %1$s, open "OAuth2 client applications" and choose "Create new client".',
-            self::SetupManualEnterAddresses => 'Enter every address below there exactly as shown.',
-            self::SetupManualCopyAccessData => 'Copy the client ID and the client secret of the new client into the fields below.',
-            self::AddressLoginReturn => 'Login return address',
-            self::AddressLogoutReturn => 'Logout return address',
-            self::AddressLogoutNotification => 'Logout notification address',
-            self::AddressesExplanation => '%1$s sends visitors back to a return address after they sign in or out, and sends logout notifications to the logout notification address.',
-            self::AddressesAtService => 'Addresses at %1$s',
-            self::CopyButton => 'Copy',
-            self::CopyDone => 'Copied',
-            self::LogoutAddressNotPublic => '%1$s cannot reach the logout notification address. If someone signs out at %1$s, this website is not told, and their sign-in here only ends when its time runs out. Ask your host to make the address reachable from the internet, or shorten the time under "Longest time signed in" in the settings.',
-            self::FieldTenantDomain => 'Tenant domain',
-            self::FieldTenantDomainHelp => 'The address at which you sign in to %1$s, for example yourname.id.tuurio.com or login.example.com. You can find it in the address bar of your browser while you are signed in there. It is not the name of the client.',
-            self::FieldTenantDomainExample => 'yourname.id.tuurio.com',
-            self::FieldClientId => 'Client ID (as at %1$s)',
-            self::FieldClientSecret => 'Client secret',
-            self::FieldClientSecretHelp => 'At %1$s under "Show client secret". After saving here, it is never shown again.',
-            self::SaveAndCheck => 'Save and check',
-            self::FieldRequired => 'Please fill in this field.',
-            self::FieldInvalid => 'This entry contains characters that are not allowed. Please copy it again from %1$s.',
-            self::CheckHeading => 'Checking the connection',
-            self::CheckReachable => '%1$s reachable at this address',
-            self::CheckTenant => 'Address belongs to this tenant',
-            self::CheckSigningKey => 'Signing key available (the website uses it to check sign-ins from %1$s)',
-            self::CheckMainDomain => 'This is the general %1$s address. Please enter your tenant domain.',
-            self::CheckIssuerMismatch => 'This address does not belong to your tenant. Enter exactly the address at which you sign in to %1$s.',
-            self::CheckNoKey => '%1$s offers no suitable signing key at this address, so the website cannot check sign-ins. Please try again later; if the error remains, contact %1$s support.',
-            self::CheckOtherTenant => 'These access details belong to a different tenant. To switch tenants, delete the plugin with all its data and set it up again; afterwards every account on this website that was connected must be connected again.',
-            self::SetupTenantFixed => 'This website is already connected, so its tenant domain can no longer be changed here and the guided setup is no longer offered. You can enter a new client ID and a new client secret of the same tenant by hand: every account link and every setting stays. To move to another domain of the same tenant, for example your own domain, change the tenant domain in the settings. Another tenant has other accounts: for it, delete the plugin with all its data and set it up again; afterwards every account on this website that was connected must be connected again.',
-            self::CheckTenantFormat => 'This is not a tenant domain. Enter it without "https://", for example yourname.id.tuurio.com. Letters, digits, dots and hyphens are allowed.',
-            self::CheckNoTenant => 'No tenant of %1$s answers at this address. Check the tenant domain; if it is correct, try again later.',
-            self::CheckAgain => 'Check again',
-            self::CheckRegistrationHint => 'By default, people cannot create an account in your tenant at %1$s themselves.',
-            self::StatusOk => 'OK',
-            self::StatusNotice => 'Notice',
-            self::StatusError => 'Error',
-            self::StatusNotChecked => 'Not checked',
-            self::SettingsTitle => '%1$s – Settings',
-            self::SettingsMenu => 'Settings',
-            self::SettingsTabConnection => 'Connection',
-            self::SettingsTabMyAccount => 'Your access',
-            self::SettingsConnectedTenant => 'This website is connected with the tenant %1$s.',
-            self::SettingsTenantDomainNote => 'The address at which you sign in to %1$s.',
-            self::LabelClientId => 'Client ID',
-            self::SettingsClientIdNote => 'The identifier of this website at %1$s.',
-            self::SettingsClientSecretNote => 'The secret that proves the identity of this website. It is never shown again.',
-            self::SecretSaved => 'saved',
-            self::EnterNewAccessData => 'Enter new access details',
-            self::OpenTenantAdmin => 'Open the administration of your tenant at %1$s',
-            self::OwnAccountIntro => 'First connect your administrator account on this website with your account at %1$s. Until then, nobody else can sign in to this website with %1$s.',
-            self::AccountOnThisWebsite => 'Account on this website',
-            self::AccountAtService => 'Account at %1$s',
-            self::LabelName => 'Name',
-            self::LabelDisplayName => 'Display name',
-            self::LabelWebsite => 'Website',
-            self::LabelWebsiteAddress => 'Website address',
-            self::LabelEmail => 'E-mail address',
-            self::LabelEmailAtService => 'E-mail address at %1$s',
-            self::LabelTenant => 'Tenant',
-            self::OwnLinkOtherAccount => 'Sign in with a different account at %1$s',
-            self::HardeningHeading => 'Protect your access',
-            self::HardeningMarkDone => 'Mark as done',
-            self::HardeningMarkOpen => 'Mark as open',
-            self::SignInOr => 'or',
-            self::SignInContinue => 'Continue',
-            self::SignInEmailHint => 'Enter your e-mail address to continue to the next sign-in step.',
-            self::SignInDirectHint => 'Already use %1$s? You can skip the e-mail step here.',
-            self::SignInLostAccess => 'Need help signing in? Recover access with %1$s or contact the operator of this website.',
-            self::SignOutButton => 'Sign out',
-            self::SignOutFallbackButton => 'Sign out of %1$s',
-            self::SignOutHome => 'Back to the home page',
-            self::NoticeSetupUnfinished => 'The setup of %1$s is not finished yet.',
-            self::NoticeContinueSetup => 'Continue the setup',
-            self::DiagnosisTitle => '%1$s – Diagnostics',
-            self::CheckTitleDiscovery => 'Connection to %1$s',
-            self::CheckTitleKeySet => 'Signing keys of %1$s',
-            self::CheckTitleCertificate => 'Certificate of %1$s',
-            self::CheckTitleLogoutAddress => 'Logout notifications from %1$s',
-            self::CheckTitleAdminConnected => 'Connected administrator',
-            self::CheckTitleEmergencyAccess => 'Emergency access',
-            self::CheckTitleRefusals => 'Rejected sign-ins',
-            self::CheckTitlePending => 'Waiting room and connections',
-            self::CheckTitleVersions => 'Version of the plugin',
-            self::CheckTitleTestSignIn => 'Test sign-in',
-            self::CheckTitleRegisteredAddresses => 'Addresses registered at %1$s',
-            self::CheckTitleCredentials => 'Access details at %1$s',
-            self::CheckTitleTestMail => 'Test e-mail',
-            self::CheckTitleReturnAddress => 'Return address of this website',
-            self::CheckTitleClock => 'Time of the server',
-            self::CheckTitleIncidents => 'Disruptions',
-            self::CheckTitleProfile => 'Names of new accounts',
-            self::SettingMailSiteName => 'Name of the website in e-mails',
-            self::SettingMailSiteNameEffect => 'Shown at the top of every e-mail of the plugin. Empty: the name of the website.',
-            self::SettingMailLogo => 'Logo in e-mails',
-            self::SettingMailLogoEffect => 'An image of this website, PNG or JPEG up to 100 KB, sent within the e-mail, never loaded from elsewhere. Empty: no logo.',
-            self::SettingMailColor => 'Accent colour of e-mails',
-            self::SettingMailColorEffect => 'Colour of the line on top and of the button. A colour with too little contrast for white text is replaced by the neutral one. Empty: neutral.',
-            self::SettingMailFooter => 'Footer of e-mails',
-            self::SettingMailFooterEffect => 'Plain text up to 300 characters at the end of every e-mail. Empty: "This message comes from" with the name and address of the website.',
-            self::MailButton => 'Open the link',
-            self::MailCopyLink => 'If the button does not work, copy this address into your browser:',
-            self::MailFooterDefault => 'This message comes from %1$s (%2$s).',
-            self::CheckTitleLogoutAudience => 'Logout notifications for other clients',
-            self::DiagnosisLogoutOtherClient => 'A logout notification arrived that was meant for a different client of your tenant. Check which clients at the sign-in service use the addresses of this website.',
-            self::DiagnosisLogoutOtherClientNone => 'The log holds no logout notification meant for another client. This does not prove that logout notifications are arriving.',
-            self::CheckTitleFailed => 'Check that could not run',
-            self::DiagnosisMenu => 'Diagnostics',
-            self::EmergencyRelinkButton => 'Connect my account with %1$s again',
-            self::EmergencyRelinkSummary => 'Connect this account again after the emergency access; an earlier connection of it is removed.',
-            self::EmergencyRelinkedSubject => '%1$s: %2$s was connected again after the emergency access',
-            self::EmergencyRelinkedBody => "After a sign-in through the emergency access, the account %2\$s on your website %3\$s was connected with an account at %5\$s again; its earlier connection was removed.\n\nWhat this means: From now on the account signs in through its new connection.\n\nWhat you should do: If none of you planned this, remove the code from the configuration and check the administrator accounts at once. The connected accounts:\n%4\$s\n\nThis e-mail comes once per new connection. It goes to every account with access to the administration of %1\$s.",
-            self::SettingsOwnAccountNotLinked => 'You can switch off the password sign-in of this website only after your own account is connected with %1$s; otherwise you would lock yourself out. Nothing was changed.',
-            self::SettingsWeakenSummary => 'Change settings so that the protection becomes weaker: %1$s.',
-            self::SettingsWeakenedSubject => '%1$s: %2$s made the protection weaker',
-            self::SettingsWeakenedBody => "%2\$s changed settings of your website %3\$s: %4\$s.\n\nWhat this means: The sign-in is less well protected from now on.\n\nWhat you should do: If none of you planned this, check the settings at once, tab \"Security rules\":\n%5\$s\n\nThis e-mail comes each time the protection is made weaker. It goes to every account with access to the administration of %1\$s.",
-            self::FourEyesWaiting => 'Waiting for the approval of a second administrator. Nothing has been changed yet. The request expires after 48 hours.',
-            self::FourEyesRequestOpen => 'There is already an open request for this. Wait for its decision or withdraw it. Nothing was changed.',
-            self::FourEyesRequestSubject => '%1$s: %2$s asks for your approval',
-            self::FourEyesRequestBody => "%2\$s wants to make this change on your website %3\$s: %4\$s.\n\nWhat this means: Two-person approval is on: the change happens only after another administrator approves it.\n\nWhat you should do: Open the approvals, check exactly what is to happen, and approve or reject the request within 48 hours; after that it expires:\n%5\$s\n\nThis e-mail comes once per request. It goes to every other connected administrator of %1\$s.",
-            self::FourEyesDoneBody => "%4\$s approved the requested change on the website %3\$s, and it was made exactly as requested: %2\$s.\n\nWhat this means: The change is in effect from now on.\n\nWhat you should do: You need to do nothing. The approvals:\n%5\$s\n\nThis e-mail comes once per request. It goes to the administrator who asked for the change and to the one who decided on it on %1\$s.",
-            self::FourEyesDoneSubject => '%1$s: the requested change was made',
-            self::FourEyesNotDoneBody => "%4\$s approved the requested change on the website %3\$s, but it could not be completed as requested: something changed in the meantime or a step of it failed. The change was: %2\$s.\n\nWhat this means: The website may not be in the state that was requested.\n\nWhat you should do: Please check the current state. The approvals:\n%5\$s\n\nThis e-mail comes once per request. It goes to the administrator who asked for the change and to the one who decided on it on %1\$s.",
-            self::FourEyesNotDoneSubject => '%1$s: the requested change was approved but not completed',
-            self::FourEyesRejectedBody => "%4\$s rejected the requested change on the website %3\$s. The change was: %2\$s.\n\nWhat this means: Nothing was changed.\n\nWhat you should do: You need to do nothing. Ask for the change again only if it is still needed. The approvals:\n%5\$s\n\nThis e-mail comes once per request. It goes to the administrator who asked for the change and to the one who decided on it on %1\$s.",
-            self::FourEyesRejectedSubject => '%1$s: the requested change was rejected',
-            self::FourEyesLapsedBody => "Your requested change on the website %3\$s is no longer valid. %4\$s The change was: %2\$s.\n\nWhat this means: Nothing was changed.\n\nWhat you should do: Ask for it again if it is still needed. The approvals:\n%5\$s\n\nThis e-mail comes once per request. It goes only to the administrator who asked for the change on %1\$s.",
-            self::FourEyesLapsedSubject => '%1$s: your requested change is no longer valid',
-            self::FourEyesLapsedExpired => 'Nobody decided on it within 48 hours.',
-            self::FourEyesLapsedWithdrawn => 'It was withdrawn.',
-            self::FourEyesLapsedSwitchedOff => 'Two-person approval was switched off or started anew.',
-            self::FourEyesLapsedAccess => 'The administrator who asked for it lost access to the administration, the connection or the sign-in.',
-            self::FourEyesRejected => 'The request was rejected. Nothing was changed.',
-            self::FourEyesWithdrawn => 'The request was withdrawn. Nothing was changed.',
-            self::FourEyesExpired => 'This request is no longer valid. Nothing was changed.',
-            self::FourEyesNotAllowed => 'You cannot decide on this request. It needs another administrator with another account at %1$s. Nothing was changed.',
-            self::FourEyesApproveButton => 'Approve',
-            self::FourEyesRejectButton => 'Reject',
-            self::FourEyesWithdrawButton => 'Withdraw',
-            self::CriticalOperationSignInAgain => 'Please confirm that it is you: sign in again at %1$s. The change is then carried out.',
-            self::CriticalOperationDone => 'Done. The change has been made.',
-            self::CriticalOperationNotAllowed => 'Your account may not make this change. Nothing was changed.',
-            self::CriticalOperationNeedsLink => 'First connect your account on this website with %1$s. Until then you cannot make this change. Nothing was changed.',
-            self::CriticalOperationExpired => 'The confirmation of your sign-in is no longer valid. Nothing was changed. Please start again.',
-            self::CriticalOperationOtherPerson => 'You signed in at %1$s with a different account from the one connected with your account on this website. Nothing was changed.',
-            self::CriticalOperationCancelled => 'The sign-in was not completed. Nothing was changed.',
-            self::CriticalOperationStateChanged => 'The situation has changed in the meantime, so your change was not made. Please check and start again.',
-            self::CriticalOperationFailed => 'The change could not be completed. Please check the current state and try again.',
-            self::BackendLockedOut => 'Locked out as an administrator? This is how you get back in.',
-            self::EmergencyAccessTitle => '%1$s – Emergency access',
-            self::EmergencyAccessIntro => 'Enter the emergency access code from the configuration of this website and the user name or e-mail address of an account with access to the administration. The code works once.',
-            self::EmergencyAccessCodeLabel => 'Emergency access code',
-            self::EmergencyAccessAccountLabel => 'User name or e-mail address',
-            self::EmergencyAccessButton => 'Sign in with the emergency access',
-            self::EmergencyAccessRefused => 'The emergency access code or the account was not accepted. Every attempt is reported to the administrators of this website.',
-            self::EmergencyAccessClosed => 'The emergency access is not open. Someone with access to the server must set a new code in the configuration of this website.',
-            self::EmergencyAccessFailed => 'The emergency access could not sign you in. The code is used up; someone with access to the server must set a new code.',
-            self::EmergencyAccessSignedIn => 'You are signed in through the emergency access for at most 60 minutes. Connect your account with %1$s again now, check "Protect your access" and remove the code from the configuration of this website.',
-            self::EmergencyAccessWarning => 'An emergency access code is set in the configuration of this website. Remove it as soon as you no longer need it.',
-            self::EmergencyAccessUnacceptable => 'The emergency access code in the configuration of this website is too short or not random enough, so the emergency access stays closed. Create a code with the command from the handbook.',
-            self::EmergencyAccessUsedSubject => '%1$s: someone signed in through the emergency access',
-            self::EmergencyAccessUsedBody => "%2\$s signed in to your website %3\$s through the emergency access.\n\nWhat this means: This needs the code from the configuration of the website on the server.\n\nWhat you should do: If none of you planned this, remove the code from the configuration at once and check the administrator accounts. The account %2\$s in the user administration:\n%4\$s\n\nThe handbook on the emergency access:\n%5\$s\n\nThis e-mail comes once per code. It goes to every account with access to the administration of %1\$s.",
-            self::EmergencyAccessFailedSubject => '%1$s: failed attempt at the emergency access',
-            self::EmergencyAccessFailedBody => "Someone tried to sign in to your website %2\$s through the emergency access and entered a wrong code or an account that is not accepted. %4\$s\n\nWhat this means: After %3\$s failed attempts the emergency access closes until the code in the configuration is changed.\n\nWhat you should do: If none of you set a code, remove it from the configuration. The handbook on the emergency access:\n%5\$s\n\nThis e-mail comes once per failed attempt. It goes to every account with access to the administration of %1\$s.",
-            self::EmergencyAccessAttempts => 'This was failed attempt %1$s of %2$s.',
-            self::AccessUnderReview => 'Your access is being checked. You will receive an e-mail with the next step. Check your inbox and spam folder. If you need help, contact the operator of this website.',
-            self::WaitingReasonAutoLinkOff => 'Connecting accounts automatically is switched off; an administrator decides about every sign-in.',
-            self::WaitingReasonAlreadyLinked => 'The website account with this address already belongs to another sign-in account. Probably another person uses this address now. A confirmation link to this address proves nothing here.',
-            self::WaitingReasonBackendAccess => 'The website account with this address has access to the administration; it is never connected automatically.',
-            self::WaitingReasonAddressUnverified => 'The website account with this address was disconnected, and no administrator has confirmed its stored address yet.',
-            self::WaitingReasonSeveralAccounts => 'Several website accounts have this address, so it is not clear which one to connect.',
-            self::WaitingReasonNoAddress => 'The website account has no stored address, or the confirmation e-mail could not be sent.',
-            self::WaitingReasonAutoCreateOff => 'No website account has this address, and new accounts are created only after approval.',
-            self::WaitingReasonNoDefaultRole => 'No website account has this address, and no default role for new accounts is set.',
-            self::WaitingReasonDefaultRoleBackend => 'The default role for new accounts gives access to the administration; no account was created.',
-            self::WaitingReasonPoolAlwaysBackend => 'Every account of this kind has access to the administration; it can only be connected with an existing account.',
-            self::WaitingReasonNotMember => 'The account is not a member of this part of the website, and this part admits no one automatically.',
-            self::WaitingReasonFormRegistration => 'The account was created by the registration form of another plugin after a sign-in here and is not connected yet. Connect it to this person or reject the entry.',
-            self::WaitingWarningOtherPerson => 'Caution: probably another person uses this address now. Do not connect this entry with the account that is already connected. Remove that connection first, and only if you have confirmed by other means that it is the same person.',
-            self::WaitingLimitSubject => '%1$s: unusually many sign-ins are waiting',
-            self::WaitingLimitBody => "In the last hour, the sign-ins into the waiting room of your website %3\$s went over the limit (%2\$s per hour).\n\nWhat this means: Further sign-ins get no entry in the waiting room until the next hour.\n\nWhat you should do: Check the waiting room. If the sign-ins are not expected, check the registration settings of your tenant at %5\$s. Open the waiting room:\n%4\$s\n\nThis e-mail comes at most once an hour. It goes to every connected administrator of %1\$s.",
-            self::WaitingBackendSubject => '%1$s: sign-in for the administrator account %2$s is waiting',
-            self::WaitingBackendBody => "Someone signed in through %6\$s on your website %3\$s with the e-mail address of the account %2\$s, which has access to the administration.\n\nWhat this means: The sign-in waits in the waiting room; the account is not connected yet.\n\nWhat you should do: Before you connect it, ask the person through a channel you already trust, for example by phone, whether it was them. Open the waiting room:\n%4\$s\n\nThe account %2\$s in the user administration:\n%5\$s\n\nThis e-mail comes once per waiting sign-in. It goes to every connected administrator of %1\$s.",
-            self::DefaultRoleBackendSubject => '%1$s: new accounts are refused – check the default role',
-            self::DefaultRoleBackendBody => "A sign-in through %5\$s on your website %2\$s did not get a new account. %3\$s\n\nWhat this means: So that nobody gets the administration by signing in, no new account is created; the person waits.\n\nWhat you should do: Choose a default role without access to the administration in the settings, tab \"Sign-in on the website\":\n%4\$s\n\nThis e-mail comes once per default role. It goes to every connected administrator of %1\$s.",
-            self::DefaultRoleNamed => 'The default role for new accounts is "%1$s", and that role has access to the administration.',
-            self::DefaultRoleUnnamed => 'The default role for new accounts has access to the administration.',
-            self::AccountDisabledSubject => '%1$s: account %2$s was made unusable',
-            self::AccountDisabledBody => "The new account %2\$s was created on your website %3\$s for a sign-in through %5\$s, but it could not be connected and could not be removed again.\n\nWhat this means: It has no rights, no connection and no password; nobody can sign in with it.\n\nWhat you should do: Check it in the user administration and delete it:\n%4\$s\n\nThis e-mail comes once per account. It goes to every connected administrator of %1\$s.",
-            self::WaitingExpired => 'This form is no longer valid. Please open the page again.',
-            self::WaitingAlreadyDecided => 'This entry was already decided or is being decided right now.',
-            self::WaitingNotAllowed => 'You cannot decide this; it belongs to another part of the website.',
-            self::WaitingRejected => 'The sign-in was rejected.',
-            self::WaitingRefusalRevoked => 'The rejection was withdrawn. The person can sign in again.',
-            self::WaitingStateChanged => 'Something changed in the meantime; nothing was connected. Please check the entry again.',
-            self::WaitingLinked => 'The sign-in was connected with the account.',
-            self::WaitingCreated => 'A new account was created and connected.',
-            self::LinkRequestSubject => '%1$s: review your account connection',
-            self::LinkRequestBody => "Someone requested a connection between your existing account on this website and a sign-in account.\n\nWebsite:\n%2\$s\n\nReview both accounts, then choose \"Connect accounts\" or \"Decline request\":\n%3\$s\n\nOpening the page does not connect the accounts.\n\nThe link is valid for 60 minutes and can be used once.\n\nIf you did not request this, you can ignore this e-mail. The accounts will remain separate.\n\nYou get this e-mail because someone asked to connect the account of this address on %1\$s.",
-            self::LinkConfirmQuestion => 'Do you want to use the sign-in account below to access your existing account on this website?',
-            self::LinkConfirmHeading => 'Connect your accounts',
-            self::LinkConfirmEffect => 'After connecting, sign in to this website with %1$s. The password of this website will no longer sign you in.',
-            self::LinkConfirmOnlyIfRequested => 'Only connect these accounts if you requested this yourself.',
-            self::LinkConfirmButton => 'Connect accounts',
-            self::LinkDeclineButton => 'Decline request',
-            self::LinkRenewedSignInNeeded => 'You opened this link in another browser. Sign in again with the same sign-in account to continue.',
-            self::LinkRenewedSignInButton => 'Sign in again',
-            self::LinkRequestInvalid => 'This link is no longer valid. Sign in again to receive a new one.',
-            self::LinkConfirmed => 'Your account is now connected. Sign in again to continue.',
-            self::LinkConfirmedSignedIn => 'Your accounts are connected. You are signed in.',
-            self::LinkDeclined => 'The request was declined. Nothing was connected.',
-            self::LinkStateChanged => 'The accounts could not be connected because something changed in the meantime. Sign in again.',
-            self::EmailConfirmQuestion => 'Your sign-in account reports a new e-mail address. Use it for your account on this website?',
-            self::EmailConfirmButton => 'Use the new address',
-            self::EmailRejectButton => 'This is not my address',
-            self::EmailConfirmExpired => 'There is no address change to confirm, or this form is no longer valid.',
-            self::EmailConfirmed => 'The new address is now stored for your account.',
-            self::EmailRejected => 'The previous address stays. The administrators have been informed.',
-            self::EmailConflict => 'Another account on this website already has this address. An administrator has been informed.',
-            self::EmailTakenOverNewSubject => '%1$s: your address was updated',
-            self::EmailTakenOverNewBody => "The address of your account on %2\$s was copied from your sign-in account. From now on the website sends its e-mails to this address.\n\nYou get this e-mail because this is the new address of your account on %1\$s.",
-            self::EmailTakenOverOldSubject => '%1$s: this address is no longer used',
-            self::EmailTakenOverOldBody => "This address is no longer used for an account on %2\$s. If you did not change it, contact the operator of the website.\n\nYou get this e-mail because this address was used for an account on %1\$s until now.",
-            self::EmailPendingOldSubject => '%1$s: please confirm your new e-mail address',
-            self::EmailPendingOldBody => "%5\$s reports a new e-mail address for your account %2\$s on the website %3\$s.\n\nWhat this means: The website keeps this address until you confirm the new one.\n\nWhat you should do: Sign in to the website and confirm or reject the new address. If you did not change your address, reject it and contact another administrator. Sign in:\n%4\$s\n\nThis e-mail comes once per new address. It goes only to this address of your account on %1\$s.",
-            self::EmailPendingAdminsSubject => '%1$s: e-mail address of %2$s is to change',
-            self::EmailPendingAdminsBody => "%5\$s reports a new e-mail address for the administrator account %2\$s on your website %3\$s.\n\nWhat this means: The website keeps the previous address until the owner confirms the new one after signing in again.\n\nWhat you should do: If %2\$s did not change the address at %5\$s, ask the person and check the account at %5\$s. The connected accounts:\n%4\$s\n\nThis e-mail comes once per new address. It goes to every other connected administrator of %1\$s.",
-            self::EmailRejectedAdminsSubject => '%1$s: %2$s rejected a new e-mail address',
-            self::EmailRejectedAdminsBody => "The owner of the administrator account %2\$s on your website %3\$s rejected the new e-mail address %5\$s reported.\n\nWhat this means: The previous address stays. Someone else may have changed the address at %5\$s.\n\nWhat you should do: Check the account of %2\$s at %5\$s. The connected accounts:\n%4\$s\n\nThis e-mail comes once per rejected address. It goes to every other connected administrator of %1\$s.",
-            self::EmailConflictAdminsSubject => '%1$s: e-mail address of %2$s could not be updated',
-            self::EmailConflictAdminsBody => "%5\$s reports a new e-mail address for the account %2\$s on your website %3\$s, but another account of the website already has it.\n\nWhat this means: %2\$s keeps its previous address and is marked \"address conflict not yet checked\".\n\nWhat you should do: Check both accounts and mark the conflict as checked. The connected accounts:\n%4\$s\n\nThis e-mail comes once per account until the conflict is checked. It goes to every connected administrator of %1\$s.",
-            self::RightsRaisedSubject => '%1$s: %2$s got access to the administration',
-            self::RightsRaisedBody => "The connected account %2\$s on your website %3\$s now has access to the administration.\n\nWhat this means: It can change the website from now on.\n\nWhat you should do: If that was not intended, withdraw the rights in the user administration:\n%4\$s\n\nThis e-mail comes each time a connected account gets access to the administration. It goes to every other connected administrator of %1\$s.",
-            self::UnlinkConsequence => 'After the connection is removed, the person is signed out. The stored address counts as unchecked until an administrator confirms it; until then the password of the website does not work for this account, and it can only be connected again through the waiting room.',
-            self::UnlinkBackendWarning => 'This account has access to the administration. A lock at the sign-in service does not take away its rights on this website; withdraw them here if needed.',
-            self::UnlinkLastPathWarning => 'Please confirm: after this, fewer accounts can enter the administration. If you lose access, only the emergency access helps.',
-            self::UnlinkSoleAdminWarning => 'Please confirm: after this, only one administrator of this website is connected with %1$s. Two-person approval switches itself off, and the task "further administrator" under "Protect your access" is open again. If that account loses access, only the emergency access helps.',
-            self::DeleteSoleAdminWarning => 'If you delete this account, only one administrator of this website stays connected with %1$s. Two-person approval switches itself off, and the task "further administrator" under "Protect your access" is open again.',
-            self::RightsSoleAdminWarning => 'Only one administrator of this website is still connected with %1$s. Two-person approval switches itself off, and the task "further administrator" under "Protect your access" is open again.',
-            self::SoleAdminLeftSubject => '%1$s: only one connected administrator is left',
-            self::SoleAdminLeftUnlinkedBody => "%6\$s removed the connection of the account %2\$s on your website %3\$s with %7\$s.\n\nWhat this means: Now only one administrator of the website is connected. If that account loses access, only the emergency access helps. Two-person approval is off.\n\nWhat you should do: If this was not intended, connect a further administrator. The task \"further administrator\" under \"Your access\":\n%4\$s\n\nThe connected accounts:\n%5\$s\n\nThis e-mail comes each time only one connected administrator is left. It goes to the account concerned and to the administrator who is left on %1\$s.",
-            self::SoleAdminLeftDeletedBody => "%6\$s deleted the account %2\$s on your website %3\$s; its connection with %7\$s was removed.\n\nWhat this means: Now only one administrator of the website is connected. If that account loses access, only the emergency access helps. Two-person approval is off.\n\nWhat you should do: If this was not intended, connect a further administrator. The task \"further administrator\" under \"Your access\":\n%4\$s\n\nThe connected accounts:\n%5\$s\n\nThis e-mail comes each time only one connected administrator is left. It goes to the account concerned and to the administrator who is left on %1\$s.",
-            self::SoleAdminLeftRightsBody => "%6\$s took the rights of an administrator from the account %2\$s on your website %3\$s. The account stays connected with %7\$s, but it no longer counts as an administrator.\n\nWhat this means: Now only one administrator of the website is connected. If that account loses access, only the emergency access helps. Two-person approval is off.\n\nWhat you should do: If this was not intended, connect a further administrator. The task \"further administrator\" under \"Your access\":\n%4\$s\n\nThe connected accounts:\n%5\$s\n\nThis e-mail comes each time only one connected administrator is left. It goes to the account concerned and to the administrator who is left on %1\$s.",
-            self::SoleAdminLeftBody => "The account %2\$s on your website %3\$s is no longer a connected administrator: its connection with %6\$s was removed, it was deleted or it lost the rights of an administrator. No signed-in person is known for this change.\n\nWhat this means: Now only one administrator of the website is connected. If that account loses access, only the emergency access helps. Two-person approval is off.\n\nWhat you should do: If this was not intended, connect a further administrator. The task \"further administrator\" under \"Your access\":\n%4\$s\n\nThe connected accounts:\n%5\$s\n\nThis e-mail comes each time only one connected administrator is left. It goes to the account concerned and to the administrator who is left on %1\$s.",
-            self::UnlinkRefusedLastPath => 'This connection cannot be removed: afterwards no account could enter the administration. Connect another administrator first.',
-            self::UnlinkExpired => 'This form is no longer valid. Please open the page again.',
-            self::UnlinkStateChanged => 'The connection changed in the meantime; nothing was removed.',
-            self::Unlinked => 'The connection was removed.',
-            self::UnlinkNoticeSubject => '%1$s: your account is no longer connected',
-            self::UnlinkNoticeBody => "The connection of your account on %2\$s with your account at %3\$s was removed by an administrator. To sign in again, contact the operator of the website.\n\nYou get this e-mail because the connection of your account on %1\$s was removed.",
-            self::AddressConfirmed => 'The stored address is confirmed.',
-            self::LastAccessPathWarning => 'Caution: after this change no account can enter the administration any more. Only the emergency access would help.',
-            self::AccountDeletedTuurioStays => 'Your account on this website was deleted. Your sign-in account at %1$s stays; you can delete it on its account page.',
-            self::ForgotPasswordLinkedSubject => '%1$s: signing in',
-            self::ForgotPasswordLinkedBody => "Your account on %2\$s is connected with your account at %3\$s, so the website has no password for it. If you cannot sign in, use account recovery at %3\$s.\n\nYou get this e-mail because someone asked to reset the password of your account on %1\$s.",
-            self::CriticalLinkBackendSummary => 'Connect the waiting sign-in of %2$s with the website account %1$s, which has access to the administration',
-            self::CriticalLinkBackendMailSummary => 'Connect a waiting sign-in with the website account %1$s, which has access to the administration',
-            self::CriticalUnlinkBackendSummary => 'Remove the connection of the website account %1$s, which has access to the administration',
-            self::CriticalConfirmEmailSummary => 'Use the new e-mail address of your account',
-            self::LabelLastSignIn => 'Last sign-in',
-            self::LabelAddressTakenOver => 'Address last updated',
-            self::LabelAddressUnverified => 'Address unchecked',
-            self::LabelAddressConflict => 'Address conflict not yet checked',
-            self::IncidentSubject => '%1$s: sign-in through %2$s is disrupted',
-            self::IncidentReminderSubject => 'Reminder – %1$s: sign-in through %2$s is still disrupted',
-            self::IncidentResolvedSubject => '%1$s: sign-in through %2$s works again',
-            self::IncidentResolvedBody => "The disruption of the sign-in through %2\$s on your website %3\$s has ended.\n\nWhat this means: Sign-ins through %2\$s work again.\n\nWhat you should do: You need to do nothing. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once when a disruption ends. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentReminderSince => 'This is a reminder: the disruption has lasted since %1$s.',
-            self::IncidentUnreachable => "%7\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because %2\$s cannot be reached.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Check the status page of %2\$s at %5\$s; if %2\$s works there, write to %2\$s support at %6\$s. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentCertificateInvalid => "%7\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because the connection to %2\$s is not trustworthy: its security certificate could not be verified.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Check the status page of %2\$s at %5\$s and write to %2\$s support at %6\$s. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentServerTrustOutdated => "%5\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because the list of trusted certificate authorities on the server of this website is outdated.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Please ask the host of this website to update it. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentDiscoveryUnusable => "%7\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because the tenant domain at %2\$s does not answer as a tenant.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Check the tenant domain in the settings; if it is correct, check the status page of %2\$s at %5\$s or write to %2\$s support at %6\$s. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentKeySetUnusable => "%7\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because %2\$s offers no usable signing key for your tenant.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Check the status page of %2\$s at %5\$s; if the error remains, write to %2\$s support at %6\$s. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentKeyMismatch => "%7\$s\n\nSign-ins to your website %3\$s through %2\$s keep failing, because the signing key of %2\$s does not match.\n\nWhat this means: Sign-ins through %2\$s fail while the key does not match. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: If this lasts longer than a few minutes, check the status page of %2\$s at %5\$s and write to %2\$s support at %6\$s. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentAddressesChanged => "%5\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because the address of this website changed and no longer matches the addresses registered at %2\$s.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Enter the new addresses in the administration of your tenant at %2\$s; the plugin shows them in its settings. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentAddressesChangedLink => "%6\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because the address of this website changed and no longer matches the addresses registered at %2\$s.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Enter the new addresses in the administration of your tenant at %5\$s; the plugin shows them in its settings. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentCredentialsRejected => "%5\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because %2\$s rejects the access details of this website.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Check in the administration of your tenant at %2\$s whether the client of this website still exists, and enter its access details again in the settings of the plugin. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentCredentialsRejectedLink => "%6\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because %2\$s rejects the access details of this website.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Check in the administration of your tenant at %5\$s whether the client of this website still exists, and enter its access details again in the settings of the plugin. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentUserLimit => "%5\$s\n\n%2\$s refused a sign-in to your website %3\$s. Possibly the user limit of your %2\$s plan has been reached.\n\nWhat this means: Further people may not get an account through %2\$s until the plan allows more users.\n\nWhat you should do: Check your plan in the administration of your tenant at %2\$s. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentUserLimitLink => "%6\$s\n\n%2\$s refused a sign-in to your website %3\$s. Possibly the user limit of your %2\$s plan has been reached.\n\nWhat this means: Further people may not get an account through %2\$s until the plan allows more users.\n\nWhat you should do: Check your plan in the administration of your tenant at %5\$s. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentScopeRefused => "%5\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because %2\$s refuses the permissions for the client of this website, even when the \"profile\" permission is left out.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: In the administration of your tenant at %2\$s, check that the client of this website has the permissions openid, email and profile. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentScopeRefusedLink => "%6\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because %2\$s refuses the permissions for the client of this website, even when the \"profile\" permission is left out.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: In the administration of your tenant at %5\$s, check that the client of this website has the permissions openid, email and profile. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentClockSkew => "%5\$s\n\nSign-ins to your website %3\$s through %2\$s may fail, because the clock of the server of this website deviates from the time of %2\$s.\n\nWhat this means: Some sign-ins through %2\$s fail while the clock deviates.\n\nWhat you should do: Please ask the host of this website to set the clock of the server correctly. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentSecretUnreadable => "%5\$s\n\nNobody can sign in to your website %3\$s through %2\$s at the moment, because the stored client secret of this website can no longer be read, for example after the website was moved.\n\nWhat this means: Sign-ins through %2\$s fail until the cause is removed. The plugin checks again by itself and tells you when it works again.\n\nWhat you should do: Please enter the client secret again in the settings of the plugin. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentLogoutUnreachable => "%5\$s\n\nLogout notifications from %2\$s probably cannot reach your website %3\$s.\n\nWhat this means: Signing out, locking or deleting at %2\$s does not end the sessions on the website at once.\n\nWhat you should do: Ask the host of this website to make the logout notification address reachable from the internet, or shorten the time under \"Longest time signed in\" in the settings. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::IncidentEmergencyAccessOpen => "%5\$s\n\nThe emergency access of your website %3\$s is open: a code for it is set in the configuration of this website.\n\nWhat this means: Signing in is possible without %2\$s.\n\nWhat you should do: Remove the code as soon as you no longer need it. The diagnosis of the plugin:\n%4\$s\n\nThis e-mail comes once per disruption, and once more as a reminder if it lasts a day. It goes to every account with access to the administration of %1\$s.",
-            self::DiagnosisCheckFailed => 'This check could not be run. Please try again later.',
-            self::DiagnosisNotConnected => 'This website is not connected with %1$s yet. Please finish the setup first.',
-            self::DiagnosisDiscoveryOk => '%1$s can be reached, and the address belongs to your tenant.',
-            self::DiagnosisDiscoveryFailed => '%1$s cannot be reached or is entered wrongly. Check the tenant domain in the settings; if it is correct, check the status page of %1$s.',
-            self::DiagnosisKeysOk => '%1$s offers a suitable signing key.',
-            self::DiagnosisKeysFailed => 'The signing key of %1$s cannot be loaded. Please try again later; if the error remains, contact %1$s support.',
-            self::DiagnosisKeysNotChecked => 'The signing key was not checked, because %1$s could not be reached first.',
-            self::DiagnosisCertificateOk => 'The connection to %1$s is trustworthy; days left until its certificate expires: %2$s.',
-            self::DiagnosisCertificateExpiring => 'The certificate of %1$s expires soon (days left: %2$s). %1$s renews it automatically; if it is not renewed within a few days, contact %1$s support.',
-            self::DiagnosisCertificateInvalid => 'The connection to %1$s is not trustworthy: its security certificate could not be verified. Check the status page of %1$s and contact its support.',
-            self::DiagnosisServerTrustOutdated => 'The connection to %1$s is not trustworthy, because the list of trusted certificate authorities on the server of this website is outdated. Please ask the host of this website to update it.',
-            self::DiagnosisCertificateNotChecked => 'The certificate of %1$s could not be checked from this server.',
-            self::DiagnosisLogoutOk => 'Logout notifications from %1$s can reach this website. If a firewall protects the website, allow the sender address %2$s of %1$s (as of %3$s; check it again if %1$s changes its servers).',
-            self::DiagnosisLogoutUnreachable => 'Logout notifications from %1$s probably cannot reach this website, so signing out, locking or deleting at %1$s does not end the sessions on this website at once. Allow the sender address %2$s of %1$s in your firewall (as of %3$s; check it again if %1$s changes its servers), or shorten the time under "Longest time signed in" in the settings.',
-            self::DiagnosisEmergencyClosed => 'The emergency access is closed.',
-            self::DiagnosisEmergencyOpen => 'The emergency access is open: a code for it is set in the configuration of this website. Remove it as soon as you no longer need it.',
-            self::DiagnosisRefusalsNormal => 'Sign-ins are not failing more often than usual.',
-            self::DiagnosisRefusalsAccumulated => 'Sign-ins have been failing often in the last 15 minutes. The details name the reason; the log of the plugin and the audit log of your tenant at %1$s say more.',
-            self::DiagnosisNothingPending => 'Nobody is waiting for approval, and every connection belongs to an account on this website.',
-            self::DiagnosisPeopleWaiting => 'People waiting for approval: %1$s.',
-            self::DiagnosisOnePersonWaiting => 'One person is waiting for approval.',
-            self::DiagnosisOrphanedLinks => 'Connections with %1$s that no longer belong to any account on this website: %2$s.',
-            self::DiagnosisUpToDate => 'The plugin is up to date (version %1$s).',
-            self::DiagnosisUpdateAvailable => 'Version %1$s of the plugin is available. Please update.',
-            self::DiagnosisSecurityUpdate => 'A security update of the plugin is available (version %1$s). Please update now.',
-            self::DiagnosisAddressesFit => 'The addresses registered at %1$s match the address of this website.',
-            self::DiagnosisAddressesChanged => 'Signing in through %1$s no longer works, because the address of this website has changed. Enter the new addresses at %1$s; the settings show them.',
-            self::DiagnosisAddressesUnknown => 'It is not recorded which addresses are registered at %1$s, so they cannot be compared. The test sign-in shows whether they match.',
-            self::DiagnosisCredentialsAccepted => '%1$s accepts the access details of this website.',
-            self::DiagnosisCredentialsRejected => '%1$s rejects the access details of this website; signing in through %1$s does not work. Please enter the access details of the client again in the settings.',
-            self::DiagnosisCredentialsNotChecked => 'Whether %1$s accepts the access details could not be checked yet; the plugin checks it again within a day.',
-            self::DiagnosisSecretUnreadable => 'The stored secret can no longer be read, for example after the website was moved. Please enter the client secret again in the settings.',
-            self::DiagnosisTestMailSent => 'The test e-mail was sent to your e-mail address.',
-            self::DiagnosisTestMailFailed => 'The test e-mail could not be sent.',
-            self::TestMailSubject => '%1$s: test e-mail',
-            self::TestMailBody => "This is the test e-mail of the diagnostics of %2\$s. If you can read it, this website can send you e-mails.\n\nThe diagnosis of the plugin:\n%3\$s\n\nThis e-mail comes each time you send the test e-mail in the diagnosis of %1\$s. It goes only to you.",
-            self::DiagnosisReturnReachable => 'This website reaches its own return address.',
-            self::DiagnosisReturnBlocked => 'The return from %1$s to this website is blocked, for example by a firewall; signing in through %1$s fails.',
-            self::DiagnosisReturnNotTestable => 'The website could not call its return address itself; check the sign-in with the test sign-in.',
-            self::DiagnosisClockOk => 'The clock of the server agrees with the time of %1$s.',
-            self::DiagnosisClockSkew => 'The clock of the server deviates from the time of %1$s (difference in seconds: %2$s), so sign-ins may fail. Please ask the host of this website to set the clock correctly.',
-            self::DiagnosisClockNotChecked => 'The clock of the server could not be compared with the time of %1$s.',
-            self::TestSignInStepRedirect => 'Forwarding to %1$s',
-            self::TestSignInStepReturn => 'Return from %1$s',
-            self::TestSignInStepRedeem => 'Redeeming the sign-in code',
-            self::TestSignInStepToken => 'Checking the confirmation of the sign-in (ID token)',
-            self::TestSignInPassed => 'The test sign-in worked: every step was successful.',
-            self::TestSignInFailed => 'The test sign-in failed at the step marked; the details name the reason.',
-            self::AuditReportVersions => 'Versions of the plugin and its environment',
-            self::AuditReportSettings => 'Settings and their changes',
-            self::AuditReportLinkedAccounts => 'Connected accounts',
-            self::AuditReportHardening => 'State of "Protect your access"',
-            self::AuditReportDiagnosis => 'Result of the diagnostics',
-            self::AuditReportEmergencyAccess => 'Emergency access',
-            self::AuditReportLog => 'Excerpt of the log',
-            self::AuditReportReferences => 'Documents of this version',
-            self::AuditReportLimits => 'Limits',
-            self::AuditReportOpenDecisions => 'Fundamental decisions still open',
-            self::AuditLimitProtectionLevel => '%1$s claims only the "normal" protection level defined by the German Federal Office for Information Security (BSI).',
-            self::AuditLimitNoCertification => '%1$s itself is not certified to ISO/IEC 27001.',
-            self::HandoverAdministrators => 'Administrators connected with %1$s',
-            self::HandoverEmergencyAccess => 'Emergency access',
-            self::HandoverEmergencyAccessText => 'If no administrator can sign in through %1$s any more, the emergency access lets an administrator in with a code set in the configuration of this website. The handbook of the plugin describes how; it needs access to the server of this website.',
-            self::HandoverTenantOwner => 'Who owns the tenant at %1$s',
-            self::HandoverTenantOwnerText => 'The owner and the administrators of the tenant at %1$s can change the e-mail addresses of its accounts, lock accounts and appoint administrators. Whoever holds the tenant therefore decides who can sign in to this website. If someone else set this up for you, make sure that you own the tenant or hold an administrator account in it.',
-            self::DiagnosisIncidentsNone => 'No disruption of the sign-in is open.',
-            self::DiagnosisIncidentsOpen => 'A disruption of the sign-in is open; the administrators were informed by e-mail. The other checks name its cause.',
-            self::DiagnosisScopeRefused => 'Sign-ins fail because %1$s refuses the permissions for the client of this website, even when the "profile" permission is left out. In the administration of your tenant at %1$s, check that this client has the permissions openid, email and profile.',
-            self::DiagnosisIncidentsNotSent => 'A disruption of the sign-in is open, and this website could not send the e-mail about it. Check that the website can send e-mails, for example with the test e-mail.',
-            self::DiagnosisProfileMissing => 'Sign-ins work, but %1$s refuses the "profile" permission for the client of this website, so new accounts get the default name. In %1$s, switch on the "profile" permission for the client of this website.',
-            self::DiagnosisProfileOk => 'New accounts get their name from %1$s; no refusal of the "profile" permission is open.',
-            self::ProfileMissingSubject => '%1$s: new accounts get no names from %2$s',
-            self::ProfileMissingReminderSubject => 'Reminder – %1$s: new accounts still get no names from %2$s',
-            self::ProfileMissingBody => "%5\$s\n\nSigning in to your website %3\$s through %2\$s works, but %2\$s refuses the \"profile\" permission for the client of this website.\n\nWhat this means: New accounts get the default name instead of the name from %2\$s.\n\nWhat you should do: In the administration of your tenant at %2\$s, switch on the \"profile\" permission for the client of this website. The diagnosis of the plugin:\n%4\$s\n\nUntil a sign-in with the \"profile\" permission succeeds, this e-mail comes again at most once a day. It goes to every account with access to the administration of %1\$s.",
-            self::ProfileMissingBodyLink => "%6\$s\n\nSigning in to your website %3\$s through %2\$s works, but %2\$s refuses the \"profile\" permission for the client of this website.\n\nWhat this means: New accounts get the default name instead of the name from %2\$s.\n\nWhat you should do: Switch on the \"profile\" permission for the client of this website in the administration of your tenant:\n%4\$s\n\nThe diagnosis of the plugin:\n%5\$s\n\nUntil a sign-in with the \"profile\" permission succeeds, this e-mail comes again at most once a day. It goes to every account with access to the administration of %1\$s.",
-            self::ProfileMissingSince => 'This is a reminder: the permission has been refused since %1$s.',
-            self::GuidedRunOpen => 'A guided setup is already open, for example in another window. Continue it there, or start again and confirm that the open setup is replaced.',
-            self::GuidedReplaceRunConfirm => 'Replace the open guided setup and start again',
-            self::PersonalDataKeptLock => 'The account was locked when the plugin was switched off and is still locked. The record stays until an administrator has checked the address and lifted the lock; it shows which accounts still need this check.',
-            self::LinkLimitSubject => '%1$s: many connection requests for %2$s',
-            self::LinkLimitBody => "Today the account %2\$s on your website %4\$s reached the limit of %3\$s e-mails to confirm a connection.\n\nWhat this means: No further e-mail of this kind goes to this account until tomorrow.\n\nWhat you should do: If the person did not ask for it, check the waiting room and the sign-ins of the account at %7\$s. The account %2\$s in the user administration:\n%5\$s\n\nThe waiting room:\n%6\$s\n\nThis e-mail comes at most once a day per account. It goes to every connected administrator of %1\$s.",
-            self::TenantChangePasskeyWarning => 'Before you activate your own domain at the sign-in service: with the activation, the sign-in service deletes every passkey of every person of your tenant. Where the tenant uses "passkey only", people can then get in only through account recovery. Tell your users before you activate it.',
-            self::TenantChangeExplanation => 'Enter the new domain of your tenant. You will be asked to sign in through it. If that works, every connection moves to the new domain at once, and everyone signs in through it from then on.',
-            self::TenantChangeWarningConfirm => 'I have read the warning about passkeys.',
-            self::TenantChangeStartButton => 'Check the new address and sign in',
-            self::TenantChangeWarningRequired => 'Please confirm the warning about passkeys first.',
-            self::TenantChangeInvalid => 'This is not a valid new tenant domain. Nothing was changed.',
-            self::TenantChangeNotActive => 'The new domain does not answer as a domain of your tenant yet. Activate it at the sign-in service first and try again. Nothing was changed.',
-            self::TenantChangeOtherTenant => 'The sign-in through the new address belongs to a different tenant or to a different account. Nothing was changed.',
-            self::TenantChangeExpired => 'This change is no longer valid. Please start again.',
-            self::TenantChangeSummary => 'Change the tenant domain to %1$s and move every connection',
-            self::TenantChangedAdminsSubject => '%1$s: the tenant domain is now %2$s',
-            self::TenantChangedAdminsBody => "%4\$s changed the tenant domain of your website %3\$s from %5\$s to %2\$s; every connection moved.\n\nWhat this means: Everybody signs in through %2\$s from now on; sign-ins through the previous domain are refused.\n\nWhat you should do: You need to do nothing. If none of you planned this, check the settings of the connection at once:\n%6\$s\n\nThis e-mail comes once per change of the tenant domain. It goes to every connected administrator of %1\$s.",
-            self::TenantChangedNoticeSubject => '%1$s: your sign-in now uses a new address',
-            self::TenantChangedNoticeBody => "Your account on %2\$s stays connected; from now on you sign in through the new address %3\$s. If you did not expect this change, contact the operator of the website.\n\nYou get this e-mail because your account on %1\$s is connected.",
-            self::SettingsTenantChangeOffer => 'To move the sign-in to another domain of your tenant, for example your own domain, change the tenant domain below. Activate your own domain at the sign-in service only after reading the warning above.',
-            self::GuidedBusy => 'Another step of the guided setup is running, for example in another window. Please wait a few seconds and try again.',
-            self::PersonalDataKeptAddressBlock => 'The address of the account has not been checked since its link was removed. The record stays until an administrator has checked the address; until then the website\'s own password sign-in and "forgot password" refuse the account. The record holds only the account and the time.',
-            self::SettingRenewOn => 'If you switch this on, you will be asked to sign in at %1$s again.',
-            self::SettingRenewOff => 'If you switch this off, you will be asked to sign in at %1$s again.',
-            self::SettingRenewLonger => 'If you set a longer time, you will be asked to sign in at %1$s again.',
-            self::SettingRenewNewAddress => 'If you add an address, you will be asked to sign in at %1$s again.',
-            self::SettingRenewHigher => 'If you raise the limit, you will be asked to sign in at %1$s again.',
-            self::CriticalOperationPending => 'A change is waiting for your sign-in at %1$s. If you cancelled the sign-in there, nothing was changed; make the change again if you still want it.',
-        };
+        return EnglishTexts::TEXTS[$this->value] ?? throw new \LogicException('The text file holds no text for ' . $this->value);
+    }
+    /**
+     * Returns where the text stands: its kind.
+     *
+     * The text check holds a text to the limits of its kind (ANF-KERN-744, ANF-KERN-743 rule 4). A text
+     * that stands in places of different kinds has the strictest of them, so that it fits every place.
+     *
+     * @return TextKind The kind of the text.
+     */
+    public function kind(): \TuurioId\Core\Shared\Api\TextKind
+    {
+        return $this->catalog()::kind($this) ?? throw new \LogicException('The message list holds no kind for ' . $this->value);
+    }
+    /**
+     * Returns who reads the text.
+     *
+     * The text check and the name of the sign-in service depend on it (ANF-KERN-744, ANF-KERN-610). A
+     * text that both groups read, such as a part of every e-mail, is one for visitors.
+     *
+     * @return TextAudience The readers of the text.
+     */
+    public function audience(): \TuurioId\Core\Shared\Api\TextAudience
+    {
+        return $this->catalog()::audience($this) ?? throw new \LogicException('The message list holds no readers for ' . $this->value);
     }
     /**
      * Returns the form of a text for e-mails, which names no e-mail address.
@@ -3361,6 +3118,26 @@ enum UserMessage : string
         };
     }
     /**
+     * Returns the form of a text that names no sign-in service.
+     *
+     * Visitors of a tenant whose branding is not known read texts that name no service
+     * (ANF-KERN-610). A replacement word in place of the name does not fit every sentence and every
+     * language, so such a text has a second wording of its own: the same statement and the same
+     * placeholders apart from {@see MessagePlaceholder::ServiceName}. {@see ServiceNames::form()}
+     * chooses between the two. The label of the sign-in button is the first such pair: without a
+     * name the button reads `Sign in`.
+     *
+     * @return self|null The form without the name, or null if the text has none; then the text is
+     *                   shown as it is.
+     */
+    public function withoutServiceName(): ?self
+    {
+        return match ($this) {
+            self::ButtonTenant => self::ButtonNeutral,
+            default => null,
+        };
+    }
+    /**
      * Returns what each placeholder of the text holds, in the order of their numbers.
      *
      * The system binding fills `%1$s` with the value of the first entry, `%2$s` with the second, and
@@ -3371,175 +3148,22 @@ enum UserMessage : string
      */
     public function placeholders(): array
     {
-        return match ($this) {
-            self::DiagnosisProfileMissing, self::DiagnosisProfileOk => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SignInOtherAccountHint => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::LabelSignedInAs => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::SignInDirectHint => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::SignInOtherAccountContinue => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::SignInContact => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::SignInOtherAccountExplain => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::ButtonTenant, self::SignOutQuestion, self::SignOutConsequence, self::SignOutConfirmationNote, self::SignOutYes, self::SignOutConfirmed, self::SignOutStayedSignedIn, self::OwnLinkStartButton, self::OwnLinkConfirmQuestion, self::OwnLinkWarning, self::OwnLinkCompleted, self::OwnLinkTuurioAccountTaken, self::OwnLinkNotAssigned, self::OwnLinkConfirmationExpired, self::OwnLinkNotAvailable, self::OwnLinkAlreadyLinked, self::SignInNotPossible, self::SignOutNo, self::SignOutNotConfirmed, self::SignOutExpired, self::SignInFormExpired, self::RiskCodeRemovedPastThePlugin, self::RiskOtherSignInPaths, self::RiskTenantAdministrator, self::RiskTenantAdministratorRemedy, self::ProfileBoxConnected, self::ProfileBoxEmailNote, self::ProfileBoxAccountPage, self::ProfileBoxDeletion => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::MailFooterDefault => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress],
-            self::SignOutReturnNotConfirmed => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::SetupTitle, self::SetupConsentHeading, self::SetupConsentCheckbox, self::SettingsTitle, self::NoticeSetupUnfinished, self::DiagnosisTitle => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProductName],
-            self::SetupProgress => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Number, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number],
-            self::SetupLaterNote => [\TuurioId\Core\Shared\Api\MessagePlaceholder::SetupLocation],
-            self::SetupConsentMeaning => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProductName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            // Texts for administrators name the provider, as the setup does, whatever the branding says.
-            self::SetupNextRegister, self::SetupWayManual, self::SettingAutoLinkEffect, self::SettingAutoCreateEffect, self::SettingPasswordLoginEffect, self::SwitchOffWhatApplies, self::RemovedStillAtTuurio, self::SetupWayGuided, self::GuidedAddressesHeading, self::GuidedApproveAddresses, self::GuidedWaitingApproval, self::GuidedOpenApproval, self::GuidedWaitingConfirmation, self::GuidedOpenConfirmation, self::SignInNotSetUp, self::DiagnosisScopeRefused, self::GuidedManualCheck, self::CheckTitleDiscovery, self::CheckTitleKeySet, self::CheckTitleCertificate, self::CheckTitleLogoutAddress, self::CheckTitleRegisteredAddresses, self::CheckTitleCredentials, self::LinkConfirmEffect, self::GuidedStillWaiting, self::GuidedTooManyAddresses, self::GuidedSharedHost, self::GuidedTryAgain, self::GuidedNoContract, self::GuidedNoPermission, self::GuidedApprovalHint, self::GuidedConnected, self::GuidedConnectedReplaced, self::SetupHintPlanLimits, self::SetupHintAvailability, self::SetupManualOpenClients, self::AddressesExplanation, self::LogoutAddressNotPublic, self::FieldTenantDomainHelp, self::FieldClientId, self::FieldClientSecretHelp, self::FieldInvalid, self::CheckReachable, self::CheckSigningKey, self::CheckMainDomain, self::CheckIssuerMismatch, self::CheckNoKey, self::CheckNoTenant, self::HardeningSignIn, self::HardeningRecovery, self::HardeningEmergencyAccess, self::HardeningLimits, self::DiagnosisSetupIncomplete, self::DiagnosisNoAdminConnected, self::SettingRenewOn, self::SettingRenewOff, self::SettingRenewLonger, self::SettingRenewNewAddress, self::SettingRenewHigher, self::CriticalOperationPending, self::CheckRegistrationHint => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::AddressesAtService, self::SettingsTenantDomainNote, self::SettingsClientIdNote, self::OpenTenantAdmin, self::OwnAccountIntro, self::AccountAtService, self::LabelEmailAtService, self::OwnLinkOtherAccount, self::SignInLostAccess, self::SignOutFallbackButton => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::SettingsConnectedTenant => [\TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::EmergencyAccessTitle => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProductName],
-            self::EmergencyAccessSignedIn => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::CriticalOperationSignInAgain => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::CriticalOperationNeedsLink => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::CriticalOperationOtherPerson => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::FourEyesNotAllowed => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::SettingsOwnAccountNotLinked => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::SettingsWeakenSummary => [\TuurioId\Core\Shared\Api\MessagePlaceholder::SettingNames],
-            self::EmergencyRelinkButton => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::CriticalLinkBackendSummary => [\TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::EmailAddress],
-            self::CriticalLinkBackendMailSummary => [\TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::CriticalUnlinkBackendSummary => [\TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::AccountDeletedTuurioStays => [\TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::DiagnosisNotConnected, self::DiagnosisDiscoveryOk, self::DiagnosisDiscoveryFailed, self::DiagnosisKeysOk, self::DiagnosisKeysFailed, self::DiagnosisKeysNotChecked, self::DiagnosisCertificateInvalid, self::DiagnosisServerTrustOutdated, self::DiagnosisCertificateNotChecked, self::DiagnosisRefusalsAccumulated, self::DiagnosisAddressesFit, self::DiagnosisAddressesChanged, self::DiagnosisAddressesUnknown, self::DiagnosisCredentialsAccepted, self::DiagnosisCredentialsRejected, self::DiagnosisCredentialsNotChecked, self::DiagnosisReturnBlocked, self::DiagnosisClockOk, self::DiagnosisClockNotChecked, self::TestSignInStepRedirect, self::TestSignInStepReturn => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::DiagnosisCertificateOk, self::DiagnosisCertificateExpiring, self::DiagnosisOrphanedLinks, self::DiagnosisClockSkew => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number],
-            self::DiagnosisLogoutOk, self::DiagnosisLogoutUnreachable => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::NetworkAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Date],
-            self::DiagnosisPeopleWaiting => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Number],
-            self::DiagnosisUpToDate, self::DiagnosisUpdateAvailable, self::DiagnosisSecurityUpdate => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Version],
-            self::AuditLimitProtectionLevel, self::AuditLimitNoCertification, self::HandoverAdministrators, self::HandoverEmergencyAccessText, self::HandoverTenantOwner, self::HandoverTenantOwnerText => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::FurtherAdminFulfilled => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::FurtherAdminOpen => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::FurtherAdminAttention => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::FurtherAdminWay => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::FurtherAdminTenant => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::FurtherAdminNotLinked => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::UnlinkSoleAdminWarning, self::DeleteSoleAdminWarning, self::RightsSoleAdminWarning => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::FourEyesSwitchedOff => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName],
-            self::FourEyesLapsedHint => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary],
-            self::FourEyesFactApprovers => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Number, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountList],
-            self::DiagnosisHardeningOpen, self::DiagnosisAdminConnected, self::DiagnosisAdminLongUnseen => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number],
-            self::TenantChangeSummary => [\TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::WaitingBackendSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::WaitingBackendBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::WaitingLimitSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::WaitingLimitBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::LinkLimitSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::LinkLimitBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::DefaultRoleBackendSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::DefaultRoleBackendBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::DefaultRoleNamed => [\TuurioId\Core\Shared\Api\MessagePlaceholder::RoleName],
-            self::AccountDisabledSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::AccountDisabledBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::RightsRaisedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::RightsRaisedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::EmailPendingAdminsSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::EmailPendingAdminsBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::EmailPendingOldSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::EmailPendingOldBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::EmailRejectedAdminsSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::EmailRejectedAdminsBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::EmailConflictAdminsSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::EmailConflictAdminsBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::LinkRequestSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::LinkRequestBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::ConfirmationAddress],
-            self::OwnLinkNoticeSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::OwnLinkNoticeBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress],
-            self::UnlinkNoticeSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::UnlinkNoticeBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::ForgotPasswordLinkedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::ForgotPasswordLinkedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::EmailTakenOverNewSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::EmailTakenOverNewBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress],
-            self::EmailTakenOverOldSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::EmailTakenOverOldBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress],
-            self::TenantChangedNoticeSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::TenantChangedNoticeBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::FourEyesRequestSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::FourEyesRequestBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::FourEyesDoneSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::FourEyesDoneBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::FourEyesNotDoneSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::FourEyesNotDoneBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::FourEyesRejectedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::FourEyesRejectedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::FourEyesLapsedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::FourEyesLapsedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::FourEyesSwitchedOffSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::FourEyesSwitchedOffBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::FourEyesGoneAccount => [\TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::SoleAdminLeftSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::SoleAdminLeftBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SoleAdminLeftUnlinkedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SoleAdminLeftDeletedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SoleAdminLeftRightsBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::FurtherAdminUnseenSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::FurtherAdminUnseenBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Date, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SettingsWeakenedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::SettingsWeakenedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::SettingNames, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::TenantChangedAdminsSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain],
-            self::TenantChangedAdminsBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::TenantDomain, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::EmergencyAccessUsedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::EmergencyAccessUsedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::EmergencyAccessFailedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::EmergencyAccessFailedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::EmergencyAccessAttempts => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Number, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number],
-            self::EmergencyRelinkedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::EmergencyRelinkedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::IncidentSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::IncidentReminderSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::IncidentResolvedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::IncidentResolvedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::IncidentReminderSince => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Date],
-            self::IncidentUnreachable => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentCertificateInvalid => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentServerTrustOutdated => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentDiscoveryUnusable => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentKeySetUnusable => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentKeyMismatch => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentAddressesChanged => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentAddressesChangedLink => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentCredentialsRejected => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentCredentialsRejectedLink => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentUserLimit => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentUserLimitLink => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentScopeRefused => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentScopeRefusedLink => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentClockSkew => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentSecretUnreadable => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentLogoutUnreachable => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::IncidentEmergencyAccessOpen => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::ProfileMissingSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::ProfileMissingReminderSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::ProfileMissingBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::ProfileMissingBodyLink => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::ProfileMissingSince => [\TuurioId\Core\Shared\Api\MessagePlaceholder::Date],
-            self::RiskMailSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence],
-            self::RiskMailBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::SwitchedOffSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SwitchedOffBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountList],
-            self::SwitchedOffBodyLink => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountList, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::AccountRelockedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName],
-            self::AccountsRelockedSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::AccountsRelockedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountList, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::AccountRelockedBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::AccountName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::TestMailSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost],
-            self::TestMailBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::ExtensionMailSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName],
-            self::ExtensionMailInfoSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName],
-            self::ExtensionMailBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionList, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionList, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::ExtensionMailSeveralSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number],
-            self::ExtensionMailSeveralBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::Number, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionList, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::ExtensionVersionMailSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::ExtensionVersionMailBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Date, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            self::ExtensionVersionInstalled => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Version, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Version],
-            self::ExtensionVersionUnreadable => [\TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Version],
-            self::ExtensionVersionReminderSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName],
-            self::ExtensionVersionReminderBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::Date, \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SignInBlockMailSubject => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName],
-            self::SignInBlockMailBody => [\TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteHost, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::ProviderName, \TuurioId\Core\Shared\Api\MessagePlaceholder::WebsiteAddress, \TuurioId\Core\Shared\Api\MessagePlaceholder::ExtensionName, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link, \TuurioId\Core\Shared\Api\MessagePlaceholder::Link],
-            default => [],
-        };
+        return $this->catalog()::placeholders($this);
+    }
+    /**
+     * Returns the part of the message list that holds this text.
+     *
+     * @return class-string<MessageCatalog> The part.
+     *
+     * @throws \LogicException If no part holds the text; every case has its part.
+     */
+    private function catalog(): string
+    {
+        foreach (self::CATALOGS as $catalog) {
+            if ($catalog::kind($this) !== null) {
+                return $catalog;
+            }
+        }
+        throw new \LogicException('The message list holds no kind for ' . $this->value);
     }
 }

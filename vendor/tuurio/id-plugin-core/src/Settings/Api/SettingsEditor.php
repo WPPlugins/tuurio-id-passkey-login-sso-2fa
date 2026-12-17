@@ -32,6 +32,8 @@ use TuurioId\Core\Binding\Api\SiteAreas;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Protection\Api\CoreResponses;
 use TuurioId\Core\Protection\Api\FormTokens;
+use TuurioId\Core\Settings\Internal\SettingsFile;
+use TuurioId\Core\Settings\Internal\SiteChoices;
 use TuurioId\Core\Shared\Api\DownloadFile;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
@@ -67,6 +69,10 @@ final class SettingsEditor
      * Purpose of the protection value of the form that takes a file over.
      */
     public const PURPOSE_IMPORT = 'settings_import';
+    /**
+     * Separates the session from the part of the form in the data of the protection value.
+     */
+    private const PART_SEPARATOR = "\n";
     /**
      * Name of the hidden field with the area of the form; empty for the installation.
      */
@@ -109,6 +115,10 @@ final class SettingsEditor
      */
     private readonly LoggerInterface $logger;
     /**
+     * The areas, pools, roles and entry points the settings can name.
+     */
+    private readonly SiteChoices $choices;
+    /**
      * Creates the editor.
      *
      * @param CoreSettings                                                    $settings   The settings.
@@ -128,9 +138,10 @@ final class SettingsEditor
      * @param EntryPoints|null $entryPoints The entry points the binding reports, or null for a binding
      *        without them (ANF-KERN-144).
      */
-    public function __construct(private readonly \TuurioId\Core\Settings\Api\CoreSettings $settings, private readonly AccountDirectory $accounts, private readonly HostSessions $sessions, private readonly AccountPools $pools, private readonly SiteAreas $areas, private readonly AccountLinks $links, private readonly ShortLivedStore $store, private readonly FormTokens $formTokens, private readonly SiteContext $site, private readonly CoreResponses $responses, LoggerInterface $logger, private readonly \Closure $submit, private readonly ?EntryPoints $entryPoints = null)
+    public function __construct(private readonly \TuurioId\Core\Settings\Api\CoreSettings $settings, private readonly AccountDirectory $accounts, private readonly HostSessions $sessions, AccountPools $pools, private readonly SiteAreas $areas, private readonly AccountLinks $links, private readonly ShortLivedStore $store, private readonly FormTokens $formTokens, private readonly SiteContext $site, private readonly CoreResponses $responses, LoggerInterface $logger, private readonly \Closure $submit, private readonly ?EntryPoints $entryPoints = null)
     {
         $this->logger = GuardedLogger::around($logger);
+        $this->choices = new SiteChoices($pools, $areas, $entryPoints);
     }
     /**
      * Returns the name of the field of a setting.
@@ -169,24 +180,30 @@ final class SettingsEditor
     /**
      * Tells the settings page what to show.
      *
+     * A form with a part ({@see SettingsPart}) shows only the settings and entry points of the part, and
+     * its protection value carries the part, so that saving it changes nothing outside the part
+     * (ANF-KERN-615 (2)).
+     *
      * @param ServerRequestInterface $request The request of the page.
      * @param string|null            $area    The area whose settings to show, or null for those of the
      *                                        installation; an unknown area shows nothing.
+     * @param SettingsPart|null      $part    The part of the settings the form holds, or null for all of
+     *                                        the scope and every entry point.
      *
      * @return SettingsForm The page state.
      *
      * @throws \RuntimeException If the binding or the store fails.
      */
-    public function page(ServerRequestInterface $request, ?string $area = null): \TuurioId\Core\Settings\Api\SettingsForm
+    public function page(ServerRequestInterface $request, ?string $area = null, ?\TuurioId\Core\Settings\Api\SettingsPart $part = null): \TuurioId\Core\Settings\Api\SettingsForm
     {
         $current = $this->administrator();
-        if ($current === null || $area !== null && !in_array($area, $this->areaIds(), \true)) {
+        if ($current === null || $area !== null && !in_array($area, $this->choices->areaIds(), \true)) {
             return new \TuurioId\Core\Settings\Api\SettingsForm(\false);
         }
         $stored = $this->settings->snapshot();
-        $scope = self::formSettings($area);
-        $pools = $area === null ? [] : $this->newAccountPools();
-        $entries = $area === null ? [] : $this->entries();
+        $scope = self::formSettings($area, $part);
+        $pools = $area === null ? [] : $this->choices->newAccountPools();
+        $entries = $area === null ? [] : $this->choices->entries($part);
         $values = [];
         foreach ($entries === [] ? [] : [\TuurioId\Core\Settings\Api\CoreSettings::ENTRY_AUTO_CREATE, \TuurioId\Core\Settings\Api\CoreSettings::ENTRY_DEFAULT_ROLE] as $name) {
             foreach ($entries as $entry) {
@@ -196,7 +213,7 @@ final class SettingsEditor
         foreach ($scope as $setting) {
             $values[$setting->name] = $setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE ? array_combine(array_map(static fn(AccountPoolInfo $pool): string => $pool->pool, $pools), array_map(static fn(AccountPoolInfo $pool): ?string => \TuurioId\Core\Settings\Api\CoreSettings::defaultRoleIn($stored, (string) $area, $pool->pool), $pools)) : \TuurioId\Core\Settings\Api\CoreSettings::valueIn($stored, $setting->name, $area);
         }
-        $form = $this->formTokens->issue($request, self::PURPOSE, $current->id, self::FORM_SECONDS);
+        $form = $this->formTokens->issue($request, self::PURPOSE, self::issuedFor($current->id, $part), self::FORM_SECONDS);
         [$cookie, $value] = explode('=', explode(';', $form->bindingCookie, 2)[0], 2) + ['', ''];
         $sameBrowser = $request->withCookieParams([$cookie => $value] + $request->getCookieParams());
         return new \TuurioId\Core\Settings\Api\SettingsForm(
@@ -205,7 +222,7 @@ final class SettingsEditor
             $scope,
             $values,
             $pools,
-            $area === null ? [] : $this->roles($pools),
+            $area === null ? [] : $this->choices->roles($pools),
             $this->areas->areas(),
             $this->takeErrors($current->id),
             $area === null && \TuurioId\Core\Settings\Api\CoreSettings::valueIn($stored, \TuurioId\Core\Settings\Api\CoreSettings::FOUR_EYES) !== \true && $this->links->anotherAdministratorCanApprove(),
@@ -214,7 +231,7 @@ final class SettingsEditor
             $form,
             $this->formTokens->issue($sameBrowser, self::PURPOSE_IMPORT, $current->id, self::FORM_SECONDS),
             $entries,
-            $this->entryRoles($entries)
+            $this->choices->entryRoles($entries)
         );
     }
     /**
@@ -229,7 +246,7 @@ final class SettingsEditor
     {
         $target = $this->target($page);
         try {
-            $pools = $this->newAccountPools();
+            $pools = $this->choices->newAccountPools();
             $names = [FormTokens::FIELD, self::AREA_FIELD];
             foreach (\TuurioId\Core\Settings\Api\SettingsCatalog::all() as $setting) {
                 $names[] = self::fieldName($setting->name);
@@ -237,20 +254,21 @@ final class SettingsEditor
             foreach (array_keys($pools) as $index) {
                 $names[] = self::roleField($index);
             }
-            $entries = $this->entries();
-            foreach (array_keys($entries) as $index) {
+            foreach (array_keys($this->choices->entries()) as $index) {
                 $names[] = self::entryField(\TuurioId\Core\Settings\Api\CoreSettings::ENTRY_AUTO_CREATE, $index);
                 $names[] = self::entryField(\TuurioId\Core\Settings\Api\CoreSettings::ENTRY_DEFAULT_ROLE, $index);
             }
-            $current = $this->redeemed($request, self::PURPOSE, $names, $fields);
+            $current = $this->redeemed($request, self::PURPOSE, $names, $fields, $part);
             if ($current === null) {
                 return $this->responses->withMessage($target, UserMessage::SetupExpired);
             }
             $area = ($fields[self::AREA_FIELD] ?? '') === '' ? null : $fields[self::AREA_FIELD];
-            if ($area !== null && !in_array($area, $this->areaIds(), \true)) {
+            if ($area !== null && !in_array($area, $this->choices->areaIds(), \true)) {
                 return $this->responses->withMessage($target, UserMessage::SetupExpired);
             }
-            [$entered, $errors] = $this->entered($fields, $area, $pools);
+            // Only the fields of the form's part count; a tick box outside it is not "off" (ANF-KERN-615 (2)).
+            $entries = $this->choices->entries($part);
+            [$entered, $errors] = $this->entered($fields, $area, $pools, $part);
             if ($area !== null) {
                 [$byEntry, $entryErrors] = $this->enteredForEntries($fields, $entries);
                 $entered += $byEntry;
@@ -261,7 +279,7 @@ final class SettingsEditor
                 $this->logger->notice('tuurio-id.settings.refused', ['reason' => 'entries refused', 'fields' => array_keys($errors), 'account' => $current->account->id, 'pool' => $current->account->pool]);
                 return $this->responses->withMessage($target, UserMessage::SettingsInvalid);
             }
-            return $this->handOn($this->changes($entered, $area, $pools), $request, $target);
+            return $this->handOn($this->changes($entered, $area), $request, $target);
         } catch (\Throwable $unexpected) {
             return $this->unexpected($target, $unexpected);
         }
@@ -283,7 +301,8 @@ final class SettingsEditor
             return null;
         }
         $stored = $this->settings->snapshot();
-        $pools = $this->newAccountPools();
+        $pools = $this->choices->newAccountPools();
+        $areas = $this->choices->areaIds();
         $values = [];
         foreach (\TuurioId\Core\Settings\Api\SettingsCatalog::all() as $setting) {
             if ($setting->scope === \TuurioId\Core\Settings\Api\SettingDefinition::INSTALLATION) {
@@ -293,18 +312,21 @@ final class SettingsEditor
             $map = [];
             if ($setting->byEntry) {
                 // The values of the entry points as stored, for the areas of this installation
-                // (ANF-KERN-144); nothing of the default role of the pools belongs here.
-                $areas = $this->areaIds();
+                // (ANF-KERN-144); nothing of the default role of the pools belongs here. An entry
+                // point of the system itself has no setting of its own (ANF-KERN-607), so a file
+                // never carries a value the import would refuse.
+                $system = $this->entryPoints?->systemEntryPoints() ?? [];
                 $entries = $stored[$setting->name] ?? null;
                 foreach (is_array($entries) ? $entries : [] as $key => $value) {
-                    if (in_array(explode('|', (string) $key, 2)[0], $areas, \true) && $setting->accepts($value)) {
+                    [$area, $entry] = array_pad(explode('|', (string) $key, 2), 2, '');
+                    if (in_array($area, $areas, \true) && !in_array($entry, $system, \true) && $setting->accepts($value)) {
                         $map[(string) $key] = $value;
                     }
                 }
                 $values[$setting->name] = (object) array_filter($map, static fn(mixed $value): bool => $value !== null);
                 continue;
             }
-            foreach ($this->areaIds() as $area) {
+            foreach ($areas as $area) {
                 if ($setting->type !== \TuurioId\Core\Settings\Api\SettingDefinition::ROLE) {
                     $map[$area] = \TuurioId\Core\Settings\Api\CoreSettings::valueIn($stored, $setting->name, $area);
                     continue;
@@ -340,38 +362,28 @@ final class SettingsEditor
             if ($current === null) {
                 return $this->responses->withMessage($target, UserMessage::SetupExpired);
             }
-            $values = $this->fromFile($fields[self::FILE_FIELD] ?? '');
+            $values = SettingsFile::read($this->choices, $fields[self::FILE_FIELD] ?? '');
             if ($values === null) {
                 $this->logger->notice('tuurio-id.settings.refused', ['reason' => 'settings file refused', 'account' => $current->account->id, 'pool' => $current->account->pool]);
                 return $this->responses->withMessage($target, UserMessage::SettingsImportInvalid);
             }
             $stored = $this->settings->snapshot();
-            return $this->handOn(array_filter($values, static fn(mixed $value, string $name): bool => !self::sameAsStored($stored, $name, $value), \ARRAY_FILTER_USE_BOTH), $request, $target);
+            $keys = [$this->choices->areaIds(), array_map(static fn(AccountPoolInfo $pool): string => $pool->pool, $this->choices->newAccountPools())];
+            $changes = [];
+            foreach ($values as $name => $value) {
+                if (SettingsFile::sameAsStored($stored, $name, $value)) {
+                    continue;
+                }
+                $change = SettingsFile::entriesOf($stored, $name, $value, $this->entryPoints?->systemEntryPoints() ?? [], $keys);
+                // A map that names every entry as stored, in another order, changes nothing.
+                if ($change !== [] || $value === []) {
+                    $changes[$name] = $change;
+                }
+            }
+            return $this->handOn($changes, $request, $target);
         } catch (\Throwable $unexpected) {
             return $this->unexpected($target, $unexpected);
         }
-    }
-    /**
-     * Tells whether a value of a settings file is what applies already.
-     *
-     * @param array<string, mixed> $stored The settings as stored.
-     * @param string               $name   The setting.
-     * @param mixed                $value  The value of the file, in its stored form.
-     *
-     * @return bool True if it is stored so, or, while nothing is stored, if it is the default for every
-     *              area or pool it names.
-     */
-    private static function sameAsStored(array $stored, string $name, mixed $value): bool
-    {
-        $setting = \TuurioId\Core\Settings\Api\SettingsCatalog::find($name);
-        $current = $stored[$name] ?? null;
-        if ($setting === null || $current === $value) {
-            return \true;
-        }
-        if ($setting->scope === \TuurioId\Core\Settings\Api\SettingDefinition::INSTALLATION) {
-            return \TuurioId\Core\Settings\Api\CoreSettings::valueIn($stored, $name) === ($value ?? $setting->default);
-        }
-        return $current === null && is_array($value) && array_filter($value, static fn(mixed $entry): bool => $entry !== $setting->default) === [];
     }
     /**
      * Hands changed settings on.
@@ -397,16 +409,18 @@ final class SettingsEditor
     /**
      * Builds the changed settings in their stored form.
      *
-     * @param array<string, mixed>  $entered The entered values of the scope by name; for the default role
-     *                                       a map from pool to role or null.
-     * @param string|null           $area    The area of the form, or null for the installation.
-     * @param list<AccountPoolInfo> $pools   The pools that can get new accounts.
+     * @param array<string, mixed> $entered The entered values of the scope by name; for the default role
+     *                                      a map from pool to role or null.
+     * @param string|null          $area    The area of the form, or null for the installation.
      *
-     * @return array<string, mixed> Only the settings whose value for this scope changed.
+     * @return array<string, mixed> Only the settings whose value for this scope changed; for a setting of
+     *                              the area only the changed entries, `null` removing one, also while it
+     *                              is stored as one value for every area: the write path reads that value
+     *                              as a map at the moment of writing ({@see SettingsCatalog::merged()}).
      *
      * @throws \RuntimeException If the settings cannot be read.
      */
-    private function changes(array $entered, ?string $area, array $pools): array
+    private function changes(array $entered, ?string $area): array
     {
         $stored = $this->settings->snapshot();
         $changes = [];
@@ -419,23 +433,16 @@ final class SettingsEditor
                 if ($area === null || !is_array($value)) {
                     continue;
                 }
-                // Only the entries of this area change; those of other areas stay as stored (ANF-KERN-615).
-                $map = self::asMap($stored[$name] ?? null, $setting, []);
-                $changed = \false;
+                // Only the entries of this area change: they alone are handed on, and the write path puts
+                // them into the map as stored then, so those of other areas stay (ANF-KERN-615).
+                $entries = [];
                 foreach ($value as $entry => $new) {
-                    $key = $area . '|' . $entry;
-                    if ($new === \TuurioId\Core\Settings\Api\CoreSettings::entryValueIn($stored, $name, $area, (string) $entry)) {
-                        continue;
-                    }
-                    $changed = \true;
-                    if ($new === null) {
-                        unset($map[$key]);
-                    } else {
-                        $map[$key] = $new;
+                    if ($new !== \TuurioId\Core\Settings\Api\CoreSettings::entryValueIn($stored, $name, $area, (string) $entry)) {
+                        $entries[$area . '|' . $entry] = $new;
                     }
                 }
-                if ($changed) {
-                    $changes[$name] = $map === [] ? null : $map;
+                if ($entries !== []) {
+                    $changes[$name] = $entries;
                 }
                 continue;
             }
@@ -445,51 +452,21 @@ final class SettingsEditor
                 }
                 continue;
             }
-            $map = self::asMap($stored[$name] ?? null, $setting, $setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE ? array_map(static fn(AccountPoolInfo $pool): string => $pool->pool, $pools) : $this->areaIds());
-            $changed = \false;
+            $entries = [];
             foreach ($setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE && is_array($value) ? $value : [$area => $value] as $key => $new) {
                 $key = $setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE ? $area . '|' . $key : (string) $key;
                 $old = $setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE ? \TuurioId\Core\Settings\Api\CoreSettings::defaultRoleIn($stored, $area, explode('|', $key, 2)[1]) : \TuurioId\Core\Settings\Api\CoreSettings::valueIn($stored, $name, $area);
-                if (($new ?? $setting->default) === $old) {
-                    continue;
-                }
-                $changed = \true;
-                if ($new === null) {
-                    unset($map[$key]);
-                } else {
-                    $map[$key] = $new;
+                if (($new ?? $setting->default) !== $old) {
+                    $entries[$key] = $new;
                 }
             }
-            if ($changed) {
-                $changes[$name] = $map === [] ? null : $map;
+            if ($entries !== []) {
+                // Only the changed entries go on; the write path merges them with the map as stored then,
+                // and reads one value for every area as its map at that moment (ANF-KERN-615 (1)).
+                $changes[$name] = $entries;
             }
         }
         return $changes;
-    }
-    /**
-     * Turns a stored value of a setting of the area into its map form.
-     *
-     * @param mixed             $stored  The value as stored.
-     * @param SettingDefinition $setting The setting.
-     * @param list<string>      $keys    The keys a single value applies to: the areas, or for the default
-     *                                   role the pools.
-     *
-     * @return array<string, mixed> The map; a single value becomes one entry per key (an area
-     *                              added later then starts with the default).
-     */
-    private static function asMap(mixed $stored, \TuurioId\Core\Settings\Api\SettingDefinition $setting, array $keys): array
-    {
-        if (is_array($stored) && $setting->acceptsStored($stored)) {
-            $map = [];
-            foreach ($stored as $key => $value) {
-                $map[(string) $key] = $value;
-            }
-            return $map;
-        }
-        if ($stored === null || is_array($stored) || !$setting->accepts($stored)) {
-            return [];
-        }
-        return array_fill_keys($keys, $stored);
     }
     /**
      * Reads the entered values of one scope from the form.
@@ -497,18 +474,19 @@ final class SettingsEditor
      * @param array<string, string> $fields The form's fields.
      * @param string|null           $area   The area of the form, or null for the installation.
      * @param list<AccountPoolInfo> $pools  The pools that can get new accounts.
+     * @param SettingsPart|null     $part   The part of the settings the form holds, or null for all.
      *
      * @return array{array<string, mixed>, array<string, UserMessage>} The values by name, and the message
      *                                                                 of each refused field.
      *
      * @throws \RuntimeException If the binding fails.
      */
-    private function entered(array $fields, ?string $area, array $pools): array
+    private function entered(array $fields, ?string $area, array $pools, ?\TuurioId\Core\Settings\Api\SettingsPart $part): array
     {
         $values = [];
         $errors = [];
-        $roles = $this->roles($pools);
-        foreach (self::formSettings($area) as $setting) {
+        $roles = $this->choices->roles($pools);
+        foreach (self::formSettings($area, $part) as $setting) {
             if ($setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE) {
                 $chosen = [];
                 foreach ($pools as $index => $pool) {
@@ -522,7 +500,12 @@ final class SettingsEditor
                 $values[$setting->name] = $chosen;
                 continue;
             }
-            $raw = trim($fields[self::fieldName($setting->name)] ?? '');
+            $raw = $fields[self::fieldName($setting->name)] ?? '';
+            // Sender details keep their line breaks, in the one form of a line feed (ANF-KERN-616 (10)).
+            $raw = $setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::SENDER ? trim(str_replace(["\r\n", "\r"], "\n", $raw)) : trim($raw);
+            // An address of an imprint entered without a scheme is read with `https://` in front, as the
+            // setup reads it (ANF-KERN-616 (3)).
+            $raw = $setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ADDRESS ? \TuurioId\Core\Settings\Api\CoreSettings::imprintAddress($raw) : $raw;
             $value = match ($setting->type) {
                 \TuurioId\Core\Settings\Api\SettingDefinition::BOOL => $raw === self::ON,
                 \TuurioId\Core\Settings\Api\SettingDefinition::SECONDS, \TuurioId\Core\Settings\Api\SettingDefinition::LIMIT => $raw === '' ? null : (preg_match('/^\d{1,9}$/D', $raw) === 1 ? (int) $raw : \false),
@@ -531,6 +514,12 @@ final class SettingsEditor
                 \TuurioId\Core\Settings\Api\SettingDefinition::COLOR => $raw === '' ? null : strtolower($raw),
                 default => $raw === '' ? null : $raw,
             };
+            // An address of an imprint must be a page of the website of this area over HTTPS
+            // (ANF-KERN-616 (3), ANF-KERN-742 (e), (12)); the message names the address it starts with.
+            if ($setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ADDRESS && $value !== null && (!$setting->accepts($value) || !is_string($value) || !$this->choices->fitsArea($value, $area))) {
+                $errors[$setting->name] = UserMessage::ImprintNotOwnSite;
+                continue;
+            }
             if ($value === \false && $setting->type !== \TuurioId\Core\Settings\Api\SettingDefinition::BOOL || !$setting->accepts($value)) {
                 $errors[$setting->name] = UserMessage::FieldInvalid;
                 continue;
@@ -540,124 +529,20 @@ final class SettingsEditor
         return [$values, $errors];
     }
     /**
-     * Reads a settings file.
-     *
-     * @param string $text The file's text.
-     *
-     * @return array<string, mixed>|null The settings by name in their stored form, or null if the file
-     *                                   is refused.
-     *
-     * @throws \RuntimeException If the binding fails.
-     */
-    private function fromFile(string $text): ?array
-    {
-        try {
-            $file = StrictJson::decodeObject($text);
-        } catch (InvalidInput) {
-            return null;
-        }
-        $settings = $file['settings'] ?? null;
-        if (($file['format'] ?? null) !== self::FILE_FORMAT || !is_array($settings) || array_diff(array_keys($file), ['format', 'settings']) !== []) {
-            return null;
-        }
-        $areas = $this->areaIds();
-        $pools = $this->newAccountPools();
-        $roles = $this->roles($pools);
-        $values = [];
-        foreach ($settings as $name => $value) {
-            $setting = is_string($name) ? \TuurioId\Core\Settings\Api\SettingsCatalog::find($name) : null;
-            if ($setting !== null && $setting->scope === \TuurioId\Core\Settings\Api\SettingDefinition::AREA && (is_array($value) || $value instanceof \stdClass)) {
-                // The map of the areas `0` and `1` arrives as an object; a list is no map of areas.
-                try {
-                    $value = StrictJson::optionalObject($settings, $name);
-                } catch (InvalidInput) {
-                    return null;
-                }
-            }
-            if ($setting === null || !$setting->acceptsStored($value)) {
-                return null;
-            }
-            if ($setting->byEntry && is_array($value)) {
-                $known = [];
-                foreach ($this->entries() as $point) {
-                    $known[$point->id] = $point;
-                }
-                $entryRoles = $this->entryRoles(array_values($known));
-                foreach ($value as $key => $entry) {
-                    [$area, $id] = explode('|', (string) $key, 2);
-                    // Only areas and entry points of this installation, and for the role only one offered there.
-                    if (!in_array($area, $areas, \true) || !isset($known[$id]) || $setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE && !in_array($entry, array_map(static fn(RoleInfo $role): string => $role->role, $entryRoles[$id] ?? []), \true)) {
-                        return null;
-                    }
-                }
-            } elseif ($setting->scope === \TuurioId\Core\Settings\Api\SettingDefinition::AREA && is_array($value)) {
-                foreach ($value as $key => $entry) {
-                    [$area, $pool] = str_contains((string) $key, '|') ? explode('|', (string) $key, 2) : [(string) $key, null];
-                    if ($setting->type === \TuurioId\Core\Settings\Api\SettingDefinition::ROLE) {
-                        $pool ??= $area;
-                        $offered = array_map(static fn(RoleInfo $role): string => $role->role, $roles[$pool] ?? []);
-                        if (str_contains((string) $key, '|') && !in_array($area, $areas, \true) || !in_array($entry, $offered, \true)) {
-                            return null;
-                        }
-                    } elseif (!in_array($area, $areas, \true)) {
-                        return null;
-                    }
-                }
-            }
-            $values[(string) $name] = $value;
-        }
-        return $values;
-    }
-    /**
      * Lists the settings one form shows as fields of their own.
      *
      * The settings of an entry point are not among them; they are shown per entry point
      * ({@see SettingsForm::$entries}, ANF-KERN-144).
      *
-     * @param string|null $area The area of the form, or null for the installation.
+     * @param string|null       $area The area of the form, or null for the installation.
+     * @param SettingsPart|null $part The part of the settings the form holds, or null for all.
      *
-     * @return list<SettingDefinition> The settings of the scope without those of the entry points.
+     * @return list<SettingDefinition> The settings of the scope without those of the entry points, only
+     *                                 those of the part.
      */
-    private static function formSettings(?string $area): array
+    private static function formSettings(?string $area, ?\TuurioId\Core\Settings\Api\SettingsPart $part = null): array
     {
-        return array_values(array_filter(\TuurioId\Core\Settings\Api\SettingsCatalog::ofScope($area === null ? \TuurioId\Core\Settings\Api\SettingDefinition::INSTALLATION : \TuurioId\Core\Settings\Api\SettingDefinition::AREA), static fn(\TuurioId\Core\Settings\Api\SettingDefinition $setting): bool => !$setting->byEntry));
-    }
-    /**
-     * Lists the entry points the binding reports, each identifier once.
-     *
-     * @return list<EntryPointInfo> The entry points; empty for a binding without them.
-     *
-     * @throws \RuntimeException If the binding fails.
-     */
-    private function entries(): array
-    {
-        if ($this->entryPoints === null) {
-            return [];
-        }
-        $seen = [];
-        foreach ($this->entryPoints->entryPoints() as $entry) {
-            $seen[$entry->id] ??= $entry;
-        }
-        return array_values($seen);
-    }
-    /**
-     * Lists the roles that can be chosen for each entry point.
-     *
-     * @param list<EntryPointInfo> $entries The entry points.
-     *
-     * @return array<string, list<RoleInfo>> The roles without backend access of the pool of each entry
-     *                                       point whose accounts the core creates, by identifier; none for
-     *                                       an entry point whose accounts another extension creates.
-     *
-     * @throws \RuntimeException If the binding fails.
-     */
-    private function entryRoles(array $entries): array
-    {
-        $roles = [];
-        foreach ($entries as $entry) {
-            $roles[$entry->id] = $entry->roleByExtension ? [] : array_values(array_filter($this->pools->roles($entry->pool), static fn(RoleInfo $role): bool => !$role->backendAccess));
-        }
-        return $roles;
+        return array_values(array_filter(\TuurioId\Core\Settings\Api\SettingsCatalog::ofScope($area === null ? \TuurioId\Core\Settings\Api\SettingDefinition::INSTALLATION : \TuurioId\Core\Settings\Api\SettingDefinition::AREA), static fn(\TuurioId\Core\Settings\Api\SettingDefinition $setting): bool => !$setting->byEntry && ($part === null || $part->holds($setting))));
     }
     /**
      * Reads the entered settings of the entry points of an area.
@@ -676,7 +561,7 @@ final class SettingsEditor
         if ($entries === []) {
             return [[], []];
         }
-        $roles = $this->entryRoles($entries);
+        $roles = $this->choices->entryRoles($entries);
         $values = [\TuurioId\Core\Settings\Api\CoreSettings::ENTRY_AUTO_CREATE => [], \TuurioId\Core\Settings\Api\CoreSettings::ENTRY_DEFAULT_ROLE => []];
         $errors = [];
         foreach ($entries as $index => $entry) {
@@ -695,58 +580,17 @@ final class SettingsEditor
         return [$errors === [] ? $values : [], $errors];
     }
     /**
-     * Lists the pools that can get new accounts.
-     *
-     * @return list<AccountPoolInfo> The pools without permanent backend access.
-     *
-     * @throws \RuntimeException If the binding fails.
-     */
-    private function newAccountPools(): array
-    {
-        return array_values(array_filter($this->pools->pools(), static fn(AccountPoolInfo $pool): bool => !$pool->alwaysBackendAccess));
-    }
-    /**
-     * Lists the roles that can be the default role, by pool.
-     *
-     * @param list<AccountPoolInfo> $pools The pools that can get new accounts.
-     *
-     * @return array<string, list<RoleInfo>> The roles without backend access of each pool
-     *                                       (ANF-KERN-607 (2)).
-     *
-     * @throws \RuntimeException If the binding fails.
-     */
-    private function roles(array $pools): array
-    {
-        $roles = [];
-        foreach ($pools as $pool) {
-            $roles[$pool->pool] = array_values(array_filter($this->pools->roles($pool->pool), static fn(RoleInfo $role): bool => !$role->backendAccess));
-        }
-        return $roles;
-    }
-    /**
-     * Lists the identifiers of the areas.
-     *
-     * @return list<string> The areas.
-     *
-     * @throws \RuntimeException If the binding fails.
-     */
-    private function areaIds(): array
-    {
-        $ids = [];
-        foreach ($this->areas->areas() as $area) {
-            if (preg_match(\TuurioId\Core\Settings\Api\SettingsCatalog::AREA_PATTERN, $area->area) === 1) {
-                $ids[] = $area->area;
-            }
-        }
-        return $ids;
-    }
-    /**
      * Reads a form submission of an administrator of the installation.
+     *
+     * The protection value names the session it was issued for and, for a form of a part, the part
+     * ({@see self::issuedFor()}); the part comes from there, never from the submission (ANF-KERN-615 (2)).
      *
      * @param ServerRequestInterface     $request The submission.
      * @param string                     $purpose The purpose the form must have.
      * @param list<string>               $names   The form's fields.
      * @param array<string, string>|null $fields  Receives the fields read.
+     * @param SettingsPart|null          $part    Receives the part of the form, or null for a form of
+     *                                            every setting.
      *
      * @param-out array<string, string> $fields
      *
@@ -754,9 +598,10 @@ final class SettingsEditor
      *
      * @throws \RuntimeException If the store or the binding fail.
      */
-    private function redeemed(ServerRequestInterface $request, string $purpose, array $names, ?array &$fields): ?HostSession
+    private function redeemed(ServerRequestInterface $request, string $purpose, array $names, ?array &$fields, ?\TuurioId\Core\Settings\Api\SettingsPart &$part = null): ?HostSession
     {
         $fields = [];
+        $part = null;
         try {
             $fields = FormFields::fromPost($request, $names, self::MAX_BODY_BYTES);
         } catch (InvalidInput) {
@@ -766,11 +611,26 @@ final class SettingsEditor
         }
         $issuedFor = $this->formTokens->redeem($request, $purpose, $fields[FormTokens::FIELD] ?? '');
         $current = $this->administrator();
-        if ($issuedFor === null || $current === null || !hash_equals($issuedFor, $current->id)) {
+        [$session, $key] = explode(self::PART_SEPARATOR, $issuedFor ?? '', 2) + ['', null];
+        $part = $key === null ? null : \TuurioId\Core\Settings\Api\SettingsPart::fromKey($key);
+        if ($issuedFor === null || $current === null || !hash_equals($session, $current->id) || $key !== null && $part === null) {
             $this->logger->notice('tuurio-id.settings.refused', ['reason' => 'form refused or no administrator']);
             return null;
         }
         return $current;
+    }
+    /**
+     * Returns what the protection value of the settings form is issued for: the session, and the part of
+     * a form of a part.
+     *
+     * @param string            $session The identifier of the session.
+     * @param SettingsPart|null $part    The part of the form, or null for every setting.
+     *
+     * @return string The data of the protection value.
+     */
+    private static function issuedFor(string $session, ?\TuurioId\Core\Settings\Api\SettingsPart $part): string
+    {
+        return $part === null ? $session : $session . self::PART_SEPARATOR . $part->key();
     }
     /**
      * Returns the session of an administrator of the installation, read fresh.

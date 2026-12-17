@@ -225,7 +225,7 @@ final class AccountLock implements AccountLocks
      */
     public static function lock_error(): \WP_Error
     {
-        return new \WP_Error('tuurio_id_locked', esc_html__('This account is locked. Please contact the administrator of this website.', 'tuurio-id-passkey-login-sso-2fa'));
+        return new \WP_Error('tuurio_id_locked', esc_html__('This account is locked. Please contact the website administrator.', 'tuurio-id-passkey-login-sso-2fa'));
     }
     /**
      * Refuses "forgot password" for an account with the plugin's own lock; hooked into

@@ -31,7 +31,7 @@ use TuurioId\Core\Shared\Api\UserMessage;
  *
  * ```php
  * $mailer = new LoggedMailer($bindingMailer, $log);
- * $mailer->sendToAccount($account, UserMessage::TestMailSubject, UserMessage::TestMailBody, [$home]);
+ * NamedMail::toAccount($mailer, $account, UserMessage::TestMailSubject, UserMessage::TestMailBody, MailValues::website($home)->with(MessagePlaceholder::Link, $diagnosis));
  * ```
  */
 final class LoggedMailer implements Mailer

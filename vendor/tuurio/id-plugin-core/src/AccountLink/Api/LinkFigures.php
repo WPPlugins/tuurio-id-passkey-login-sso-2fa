@@ -92,6 +92,36 @@ final class LinkFigures implements AccountFigures
         return $counts;
     }
     /**
+     * Counts the linked accounts the website still has, and those of them that administer the
+     * installation.
+     *
+     * An administrator is counted by the definition of the list of the linked accounts
+     * ({@see LinkOverviewRow::$administers}): the account is usable and administers the whole
+     * installation, read now.
+     *
+     * @return array{linked: int, administrators: int} The two numbers.
+     *
+     * @throws \RuntimeException If the store fails.
+     *
+     * @phpstan-impure
+     */
+    public function linkedAccounts(): array
+    {
+        $linked = 0;
+        $administrators = 0;
+        $this->eachLink(function (LinkRecord $link) use (&$linked, &$administrators): void {
+            $status = $this->accounts->status($link->account);
+            if (!$status->exists) {
+                return;
+            }
+            $linked++;
+            if ($status->isUsable() && $status->administersInstallation()) {
+                $administrators++;
+            }
+        });
+        return ['linked' => $linked, 'administrators' => $administrators];
+    }
+    /**
      * Hands every stored link to the visitor, read to the end of the store ({@see Pages}).
      *
      * @param \Closure(LinkRecord): void $visit Called once per link.

@@ -59,6 +59,27 @@ final class Wording
         return array() === $filled ? \TuurioId\WordPress\Texts::text($message) : \TuurioId\WordPress\Texts::format($message, $filled);
     }
     /**
+     * Quotes the visitor's service name when available (UC-24, UC-26).
+     *
+     * @param string|null $name The display name, if available.
+     *
+     * @return string|null The quoted name before escaping, or null for neutral wording.
+     */
+    public static function quoted_service(?string $name): ?string
+    {
+        if (null === $name || '' === trim($name)) {
+            return null;
+        }
+        try {
+            /* translators: %s: The login service name in quotation marks. */
+            $quoted = sprintf(__('“%s”', 'tuurio-id-passkey-login-sso-2fa'), $name);
+            return str_contains($quoted, $name) ? $quoted : null;
+        } catch (\Throwable $failure) {
+            unset($failure);
+            return null;
+        }
+    }
+    /**
      * Returns the name of the product.
      *
      * @return string `Tuurio ID`.

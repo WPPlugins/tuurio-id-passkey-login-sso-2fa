@@ -121,6 +121,31 @@ final class SignInPaths
         return \TuurioId\Core\Session\Api\SignInRoute::tuurio($email);
     }
     /**
+     * Decides whether a plain call of the sign-in page goes straight to Tuurio, while the own password
+     * sign-in is off.
+     *
+     * Every such call starts a flow, which keeps an entry for a while; so the call counts against the
+     * same limit per device as step 1, and above it the page shows step 1 with the pause instead
+     * (ANF-KERN-401, ANF-KERN-403; E-06, addition). The limit per e-mail address does not apply: the
+     * call carries none.
+     *
+     * @param ServerRequestInterface $request The request of the sign-in page.
+     *
+     * @return SignInRoute The Tuurio sign-in without a hint, or a pause; a pause as well if the
+     *                     visitor's address cannot be resolved, logged as an unexpected error
+     *                     (ANF-KERN-502).
+     */
+    public function direct(ServerRequestInterface $request): \TuurioId\Core\Session\Api\SignInRoute
+    {
+        try {
+            $ip = ClientIp::resolve($request, $this->settings->trustedProxies(), $this->addresses) ?? 'unknown';
+        } catch (\Throwable $unexpected) {
+            $this->logger->error('tuurio-id.sign-in.unexpected-error', ['error' => $unexpected::class]);
+            return \TuurioId\Core\Session\Api\SignInRoute::paused();
+        }
+        return $this->limiter->allow('sign-in-ip', $ip, self::LIMIT_PER_IP, self::WINDOW_SECONDS) ? \TuurioId\Core\Session\Api\SignInRoute::tuurio(null) : \TuurioId\Core\Session\Api\SignInRoute::paused();
+    }
+    /**
      * Tells whether an account may sign in with the website's own password.
      *
      * @param AccountRef $account The account.

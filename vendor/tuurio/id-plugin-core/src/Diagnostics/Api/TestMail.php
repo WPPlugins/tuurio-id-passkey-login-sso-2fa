@@ -20,10 +20,12 @@ use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\Mailer;
+use TuurioId\Core\Binding\Api\NamedMail;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Sends the e-mail to the account of the current session through {@see Mailer::sendToAccount()}, so
@@ -73,7 +75,7 @@ final class TestMail
         }
         $address = $this->site->currentSite()->baseUrl;
         try {
-            $sent = $this->mailer->sendToAccount($account, UserMessage::TestMailSubject, UserMessage::TestMailBody, [MessageValues::host($address), $address, $this->pages?->pageAddress(AdminPage::Diagnosis) ?? '' ?: $address]);
+            $sent = NamedMail::toAccount($this->mailer, $account, UserMessage::TestMailSubject, UserMessage::TestMailBody, MailValues::website($address)->with(MessagePlaceholder::Link, $this->pages?->pageAddress(AdminPage::Diagnosis) ?? '' ?: $address));
         } catch (\Throwable) {
             $sent = \false;
         }

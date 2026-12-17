@@ -21,6 +21,7 @@ namespace TuurioId\WordPress\OtherPlugins;
 defined('ABSPATH') || exit;
 use TuurioId\WordPress\Accounts;
 use TuurioId\WordPress\Database;
+use TuurioId\WordPress\NetworkSites;
 use TuurioId\WordPress\PasswordGuard;
 use TuurioId\WordPress\Plugin;
 /**
@@ -88,7 +89,7 @@ final class WooCommerceGuard
      */
     public static function linking_warning_text(): string
     {
-        return __('This account has application passwords or keys for the WooCommerce REST API. When it is connected, they are revoked, and integrations that use them stop working. Run such integrations through a separate account used only for integrations without a connection.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Linking revokes this account’s application passwords and WooCommerce API keys. Integrations using them fail, so use a dedicated unlinked account with WordPress password login.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Refuses a registration form of WooCommerce sent without the sign-in through Tuurio while the own
@@ -387,7 +388,7 @@ final class WooCommerceGuard
      *
      * @return list<string> The tables.
      *
-     * @throws \RuntimeException If the database reports an error.
+     * @throws \RuntimeException If site selection fails or the database reports an error.
      */
     private static function api_key_tables(): array
     {
@@ -395,8 +396,8 @@ final class WooCommerceGuard
         $prefixes = array($wpdb->prefix);
         if (is_multisite()) {
             $prefixes = array();
-            foreach (get_sites(array('fields' => 'ids', 'number' => 0)) as $site_id) {
-                $prefixes[] = $wpdb->get_blog_prefix((int) $site_id);
+            foreach (NetworkSites::query()->ids() as $site_id) {
+                $prefixes[] = $wpdb->get_blog_prefix($site_id);
             }
         }
         $tables = array();
@@ -421,8 +422,8 @@ final class WooCommerceGuard
     {
         $user = get_userdata($user_id);
         if ($user instanceof \WP_User && Accounts::is_locked($user)) {
-            return __('This account is locked and cannot have keys for the REST API.', 'tuurio-id-passkey-login-sso-2fa');
+            return __('This account is locked and cannot have WooCommerce API keys.', 'tuurio-id-passkey-login-sso-2fa');
         }
-        return __('This account is connected with a sign-in service and cannot have keys for the REST API. Use a separate account used only for integrations without a connection.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Without WordPress password login this account can’t have WooCommerce API keys. Reserve an unlinked account with this login for integrations.', 'tuurio-id-passkey-login-sso-2fa');
     }
 }

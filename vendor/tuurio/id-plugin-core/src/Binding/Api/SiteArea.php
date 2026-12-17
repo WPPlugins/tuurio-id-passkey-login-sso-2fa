@@ -23,6 +23,44 @@ use TuurioId\Core\Shared\Api\SiteAddress;
 final class SiteArea
 {
     /**
+     * Checks a divided binding's active identifiers without resolving its addresses.
+     *
+     * Membership, administrative mail and settings must name the same areas even when the main
+     * sign-in address is unavailable (ANF-KERN-138, ANF-KERN-140, ANF-KERN-742). A numeric key
+     * can be an integer in PHP. Reject other types before casting and never replace an earlier
+     * area with the same key. Resolve only the addresses the caller needs.
+     *
+     * @param \IteratorAggregate<mixed, mixed> $areas The binding described by {@see DividedInstallation}.
+     *
+     * @return \Generator<string, \Closure(): list<string>> Configured addresses by active identifier.
+     *
+     * @throws \RuntimeException If an identifier, a lookup or its result violates the binding contract.
+     */
+    public static function active(\IteratorAggregate $areas): \Generator
+    {
+        $seen = [];
+        foreach ($areas as $key => $bases) {
+            if (!is_string($key) && !is_int($key) || $key === '' || isset($seen[$key]) || !$bases instanceof \Closure) {
+                throw new \RuntimeException('Expected a unique active area identifier and its address lookup');
+            }
+            $seen[$key] = \true;
+            yield (string) $key => static function () use ($bases): array {
+                $addresses = $bases();
+                if (!is_array($addresses) || !array_is_list($addresses)) {
+                    throw new \RuntimeException('Expected a list of configured area addresses');
+                }
+                $list = [];
+                foreach ($addresses as $address) {
+                    if (!is_string($address)) {
+                        throw new \RuntimeException('Expected a configured area address');
+                    }
+                    $list[] = $address;
+                }
+                return $list;
+            };
+        }
+    }
+    /**
      * Creates the area after checking it.
      *
      * @param string            $area      The area's identifier; the binding keeps it stable.

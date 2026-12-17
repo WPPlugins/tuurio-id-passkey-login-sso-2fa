@@ -43,8 +43,9 @@ final class SetupNotice
      */
     public static function show(): void
     {
-        global $plugin_page, $pagenow;
-        if (\TuurioId\WordPress\AdminPages::SETUP === $plugin_page || !current_user_can(\TuurioId\WordPress\Plugin::ADMIN_CAPABILITY)) {
+        $plugin_page = \TuurioId\WordPress\Site::admin_page_global('plugin_page');
+        $pagenow = \TuurioId\WordPress\Site::admin_page_global('pagenow');
+        if (\TuurioId\WordPress\AdminPages::SETUP === $plugin_page || !current_user_can(\TuurioId\WordPress\AdminPages::capability(\TuurioId\WordPress\AdminPages::SETUP))) {
             return;
         }
         if (!\TuurioId\WordPress\AdminPages::on_own_page() && !in_array($pagenow, self::PAGES, \true)) {

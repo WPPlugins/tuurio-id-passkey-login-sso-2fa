@@ -1,11 +1,12 @@
 <?php
 
 /**
- * The state of the sign-in the start page shows in one sentence.
+ * The state of the sign-in the start page shows.
  *
- * Use case UC-03. Requirement ANF-KERN-638 (a): "runs", "runs with limits" or "does not run", derived
- * from the diagnosis (ANF-KERN-621). "Does not run" only where the sign-in through Tuurio itself cannot
- * work; every other finding is "runs with limits".
+ * Use cases UC-03 and UC-20. Requirement ANF-KERN-638 (a): three values. "Does not run" if the
+ * diagnosis (ANF-KERN-621) or the system binding reports a reason why nobody can sign in through
+ * Tuurio; "runs, needs you" if the sign-in runs and at least one urgent point is open; otherwise
+ * "runs". Everything else that is open does not change the state.
  *
  * @license GPL-2.0-or-later
  */
@@ -14,23 +15,27 @@ namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
- * The three states of the start page, read from the results of the diagnosis.
+ * The three states of the start page, read from the results of the diagnosis and from what is open.
  *
- * The diagnosis decides, so the two pages never contradict each other: everything in order is "runs";
- * an error that stops every sign-in through Tuurio ({@see self::STOPPING}, or a sentence the system
- * binding names) is "does not run"; any other finding, also another error such as an unreachable
- * address for logout notices, is "runs with limits".
+ * One function decides ({@see self::of()}), so the start page, its two blocks and the notice at the
+ * top of the other pages never contradict each other. An error that stops every sign-in through
+ * Tuurio ({@see self::STOPPING}, or a sentence the system binding names) is "does not run". An urgent
+ * point is "runs, needs you": a result of the diagnosis that says so itself
+ * ({@see DiagnosisResult::urgent()}) or an open thing its source marks as urgent
+ * ({@see OpenItem::$urgent}). Any other finding, such as an open point of the checklist or a check
+ * outside the connection that could not run, leaves the state at "runs" and stands in the second
+ * block of the page.
  */
 enum StartState : string
 {
     /**
-     * Every check of the diagnosis is in order.
+     * The sign-in runs and no urgent point is open.
      */
     case Runs = 'runs';
     /**
-     * The diagnosis has a finding that does not stop the sign-in, or a check could not run.
+     * The sign-in runs and at least one urgent point is open.
      */
-    case Limited = 'limited';
+    case NeedsYou = 'needs_you';
     /**
      * The diagnosis has an error that stops every sign-in through Tuurio.
      */
@@ -44,27 +49,30 @@ enum StartState : string
      */
     public const STOPPING = [UserMessage::DiagnosisNotConnected, UserMessage::DiagnosisDiscoveryFailed, UserMessage::DiagnosisKeysFailed, UserMessage::DiagnosisCertificateInvalid, UserMessage::DiagnosisServerTrustOutdated, UserMessage::DiagnosisCredentialsRejected, UserMessage::DiagnosisSecretUnreadable, UserMessage::DiagnosisReturnBlocked, UserMessage::DiagnosisAddressesChanged, UserMessage::DiagnosisClockSkew, UserMessage::DiagnosisScopeRefused];
     /**
-     * Returns the state for the results of a diagnosis.
+     * Returns the state for the results of a diagnosis and for what else is open.
      *
      * @param list<DiagnosisResult> $results      The results.
      * @param list<string>          $hostStopping The keys of the binding's sentences whose error stops
      *                                            every sign-in through Tuurio, for example a second
      *                                            step of another extension that locks the sign-in.
+     * @param list<OpenItem>        $items        What else is open; only an urgent item changes the
+     *                                            state.
      *
      * @return self The state of the start page.
      */
-    public static function of(array $results, array $hostStopping = []): self
+    public static function of(array $results, array $hostStopping = [], array $items = []): self
     {
-        $state = self::Runs;
+        $urgent = \false;
         foreach ($results as $result) {
             if (self::stops($result, $hostStopping)) {
                 return self::Stopped;
             }
-            if ($result->status !== \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Ok) {
-                $state = self::Limited;
-            }
+            $urgent = $urgent || $result->urgent();
         }
-        return $state;
+        foreach ($items as $item) {
+            $urgent = $urgent || $item->urgent;
+        }
+        return $urgent ? self::NeedsYou : self::Runs;
     }
     /**
      * Tells whether a result stops every sign-in through Tuurio.

@@ -39,6 +39,11 @@ namespace TuurioId\Core\AccountLink\Api;
 use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioIdVendor\Psr\Log\LoggerInterface;
+use TuurioId\Core\AccountLink\Internal\OwnAdminLinkAttempts;
+use TuurioId\Core\AccountLink\Internal\OwnAdminLinkChecks;
+use TuurioId\Core\AccountLink\Internal\OwnAdminLinkEffects;
+use TuurioId\Core\AccountLink\Internal\LinkDetails;
+use TuurioId\Core\AccountLink\Internal\LinkMail;
 use TuurioId\Core\AccountLink\Internal\OwnAdminLinkFlow;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\HostSession;
@@ -61,7 +66,6 @@ use TuurioId\Core\Protection\Api\FormTokens;
 use TuurioId\Core\Protection\Api\Reauthentication;
 use TuurioId\Core\Protection\Api\ReauthenticationResult;
 use TuurioId\Core\Session\Api\LogoutMarks;
-use TuurioId\Core\Settings\Api\Connection;
 use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Settings\Api\SettingsWriter;
 use TuurioId\Core\Shared\Api\AccountRef;
@@ -69,7 +73,6 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
-use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\StrictJson;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
@@ -165,10 +168,6 @@ final class OwnAdminLink
      */
     public const CONFIRM_UNTIL_PREFIX = 'tuurio-id:own-admin-link:confirm-until:';
     /**
-     * Name of this way of linking in the log (ANF-KERN-103, ANF-KERN-119).
-     */
-    public const WAY = 'own_admin_account';
-    /**
      * Key of the lock that lets one confirmation link at a time.
      */
     private const LOCK_KEY = 'tuurio-id:own-admin-link:lock';
@@ -180,6 +179,18 @@ final class OwnAdminLink
      * The log; a failing log changes nothing ({@see GuardedLogger}).
      */
     private readonly LoggerInterface $logger;
+    /**
+     * The checks of the acting account, the preconditions and the result after writing.
+     */
+    private readonly OwnAdminLinkChecks $checks;
+    /**
+     * The effects after a link: the preset of the own password sign-in and the notification.
+     */
+    private readonly OwnAdminLinkEffects $effects;
+    /**
+     * The stored attempts and pending confirmations of the sessions.
+     */
+    private readonly OwnAdminLinkAttempts $attempts;
     /**
      * Creates the own administrator link.
      *
@@ -208,10 +219,13 @@ final class OwnAdminLink
      *                                       {@see \TuurioId\Core\Protection\Api\EmergencyRelink::relinkConfirmed()};
      *                                       null offers no new link.
      */
-    public function __construct(private readonly CoreSettings $settings, private readonly AuthorizationFlows $flows, private readonly ProviderDirectory $provider, private readonly \TuurioId\Core\AccountLink\Api\AccountLinks $links, private readonly AccountDirectory $accounts, private readonly LinkStore $store, private readonly HostSessions $sessions, private readonly ShortLivedStore $shortLived, private readonly FormTokens $formTokens, private readonly Mailer $mailer, private readonly SiteContext $site, private readonly CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger, private readonly ?SettingsWriter $writer = null, private readonly ?\Closure $relink = null)
+    public function __construct(private readonly CoreSettings $settings, private readonly AuthorizationFlows $flows, private readonly ProviderDirectory $provider, \TuurioId\Core\AccountLink\Api\AccountLinks $links, AccountDirectory $accounts, private readonly LinkStore $store, private readonly HostSessions $sessions, private readonly ShortLivedStore $shortLived, private readonly FormTokens $formTokens, Mailer $mailer, private readonly SiteContext $site, private readonly CoreResponses $responses, private readonly Clock $clock, LoggerInterface $logger, ?SettingsWriter $writer = null, private readonly ?\Closure $relink = null)
     {
         $this->logger = GuardedLogger::around($logger);
         $this->logoutMarks = new LogoutMarks($shortLived);
+        $this->checks = new OwnAdminLinkChecks($settings, $links, $accounts, $store, $sessions, $this->logoutMarks, $clock, $relink !== null);
+        $this->effects = new OwnAdminLinkEffects($writer, new LinkMail($mailer, $site, $settings, $provider), $this->logger);
+        $this->attempts = new OwnAdminLinkAttempts($shortLived);
     }
     /**
      * Tells the settings page what to show.
@@ -226,15 +240,15 @@ final class OwnAdminLink
     public function page(ServerRequestInterface $request): \TuurioId\Core\AccountLink\Api\OwnAdminLinkPage
     {
         $current = $this->sessions->current();
-        if ($current === null || !$this->isAdministrator($current->account)) {
+        if ($current === null || !$this->checks->isAdministrator($current->account)) {
             return \TuurioId\Core\AccountLink\Api\OwnAdminLinkPage::none();
         }
         $actor = $current->account;
         $connection = $this->settings->connection();
         $serviceName = $this->provider->signInButton($connection?->issuer)->serviceName();
-        $pending = $this->pending($current->id, \false);
+        $pending = $this->attempts->pending($current->id, \false);
         if ($pending !== null && $pending->account->equals($actor) && Reauthentication::isFresh($pending->authTime, $this->clock->now())) {
-            $formToken = $this->formTokens->issue($request, self::PURPOSE_CONFIRM, $current->id, $this->remaining($pending->authTime));
+            $formToken = $this->formTokens->issue($request, self::PURPOSE_CONFIRM, $current->id, $this->checks->remaining($pending->authTime));
             return \TuurioId\Core\AccountLink\Api\OwnAdminLinkPage::confirm($formToken, $actor, $pending->tuurioAccount, $pending->email, $serviceName);
         }
         // A confirmation that waited longer than the renewed sign-in holds is gone; the page says so
@@ -242,8 +256,8 @@ final class OwnAdminLink
         $notice = null;
         $confirmUntil = $this->shortLived->get(self::CONFIRM_UNTIL_PREFIX . hash('sha256', $current->id));
         if ($pending !== null || $confirmUntil !== null && $this->clock->now() >= (int) $confirmUntil) {
-            $this->pending($current->id, \true);
-            $this->forgetConfirmMark($current->id);
+            $this->attempts->pending($current->id, \true);
+            $this->attempts->forgetConfirmMark($current->id);
             $notice = UserMessage::OwnLinkConfirmationExpired;
         }
         if ($this->store->findByAccount($actor) !== null) {
@@ -252,11 +266,11 @@ final class OwnAdminLink
         if ($connection === null) {
             return \TuurioId\Core\AccountLink\Api\OwnAdminLinkPage::unavailable(UserMessage::SignInUnavailable, $serviceName, null);
         }
-        if ($this->otherAdministratorLinked($actor)) {
+        if ($this->checks->otherAdministratorLinked($actor)) {
             return \TuurioId\Core\AccountLink\Api\OwnAdminLinkPage::unavailable(UserMessage::OwnLinkNotAvailable, $serviceName, $connection->issuer->value);
         }
         $formToken = $this->formTokens->issue($request, self::PURPOSE_START, $current->id, self::FORM_SECONDS);
-        $attempt = $this->attempt($current->id);
+        $attempt = $this->attempts->attempt($current->id);
         return \TuurioId\Core\AccountLink\Api\OwnAdminLinkPage::offer($formToken, $actor, $serviceName, $connection->issuer->value, $attempt['started'] ?? null, $attempt['until'] ?? null, $notice);
     }
     /**
@@ -277,10 +291,10 @@ final class OwnAdminLink
             }
             $actor = $current->account;
             $logContext = ['account' => $actor->id, 'pool' => $actor->pool];
-            if (!$this->isAdministrator($actor)) {
+            if (!$this->checks->isAdministrator($actor)) {
                 return $this->refused($target, UserMessage::OwnLinkNotAllowed, 'acting account is no administrator of the installation', $logContext);
             }
-            $refusal = $this->preconditionFailure($actor);
+            $refusal = $this->checks->preconditionFailure($actor);
             if ($refusal !== null) {
                 return $this->refused($target, $refusal[0], $refusal[1], $logContext);
             }
@@ -315,7 +329,7 @@ final class OwnAdminLink
             }
             $actor = $current->account;
             $logContext = ['account' => $actor->id, 'pool' => $actor->pool, 'after' => 'emergency_access'];
-            if (!$this->isAdministrator($actor)) {
+            if (!$this->checks->isAdministrator($actor)) {
                 return $this->refused($target, UserMessage::OwnLinkNotAllowed, 'acting account is no administrator of the installation', $logContext);
             }
             return $this->begin($request, $current, $target, bin2hex(random_bytes(16)), \true, $logContext);
@@ -350,16 +364,16 @@ final class OwnAdminLink
         }
         // The earlier attempt ends now, before the new flow starts: if the start fails, no attempt is
         // left whose return could still link (ANF-KERN-136).
-        $this->shortLived->delete(self::attemptKey($current->id));
-        $this->pending($current->id, \true);
-        $this->forgetConfirmMark($current->id);
+        $this->shortLived->delete(OwnAdminLinkAttempts::key($current->id));
+        $this->attempts->pending($current->id, \true);
+        $this->attempts->forgetConfirmMark($current->id);
         try {
             $start = $this->flows->start($connection, new FlowRequest(FlowPurpose::OwnAdminLink, $this->site->currentSite(), $target, $actor->pool, null, $this->site->pageLanguage(), \false, ['account' => $actor->id, 'session' => $current->id, 'attempt' => $attemptId] + ($relink ? ['relink' => '1'] : []), Reauthentication::MAX_AGE_SECONDS), $request);
         } catch (OidcFailure $failure) {
             return $this->refused($target, $failure->kind === FailureKind::Unreachable ? UserMessage::TuurioUnreachable : UserMessage::OwnLinkFailed, 'flow to Tuurio could not start: ' . $failure->getMessage(), $logContext);
         }
         $now = $this->clock->now();
-        $this->shortLived->put(self::attemptKey($current->id), StrictJson::encode(['id' => $attemptId, 'started' => $now, 'until' => $now + AuthorizationFlows::FLOW_SECONDS, 'target' => $target]), self::ATTEMPT_KEEP_SECONDS);
+        $this->shortLived->put(OwnAdminLinkAttempts::key($current->id), StrictJson::encode(['id' => $attemptId, 'started' => $now, 'until' => $now + AuthorizationFlows::FLOW_SECONDS, 'target' => $target]), self::ATTEMPT_KEEP_SECONDS);
         $this->logger->info('tuurio-id.own-admin-link.started', $logContext);
         return $this->responses->redirect($start->authorizationUrl, [$start->bindingCookie]);
     }
@@ -386,20 +400,20 @@ final class OwnAdminLink
             }
             // The return takes its attempt in one indivisible step: a restart between the check and the
             // take wins, and this return links nothing (ANF-KERN-136).
-            $attemptKey = self::attemptKey($current->id);
+            $attemptKey = OwnAdminLinkAttempts::key($current->id);
             $storedAttempt = $this->shortLived->get($attemptKey);
-            $attempt = $storedAttempt === null ? null : self::decodeAttempt($storedAttempt);
+            $attempt = $storedAttempt === null ? null : OwnAdminLinkAttempts::decode($storedAttempt);
             if ($storedAttempt === null || $attempt === null || !hash_equals($attempt['id'], (string) ($context->values['attempt'] ?? '')) || !$this->shortLived->replace($attemptKey, $storedAttempt, 'spent', 1)) {
                 return $this->refused($target, UserMessage::OwnLinkReplaced, 'attempt replaced by a newer one or no longer open', $logContext);
             }
             $this->shortLived->delete($attemptKey);
             $actor = $current->account;
             $relink = ($context->values['relink'] ?? '') === '1';
-            $refusal = $relink ? $this->relinkStateFailure($actor) : $this->stateFailure($actor);
+            $refusal = $relink ? $this->checks->relinkStateFailure($actor) : $this->checks->stateFailure($actor);
             if ($refusal !== null) {
                 return $this->refused($target, $refusal[0], $refusal[1], $logContext);
             }
-            $result = Reauthentication::check($actor, null, $identity->tuurioAccount, $this->holder($identity->tuurioAccount, $actor, $relink), $identity->authTime, $this->clock->now());
+            $result = Reauthentication::check($actor, null, $identity->tuurioAccount, $this->checks->holder($identity->tuurioAccount, $actor, $relink), $identity->authTime, $this->clock->now());
             if ($result === ReauthenticationResult::TuurioAccountTaken) {
                 return $this->refused($target, UserMessage::OwnLinkTuurioAccountTaken, 'Tuurio account is linked to another account of the pool', $logContext);
             }
@@ -414,8 +428,8 @@ final class OwnAdminLink
                 return $this->refused($target, UserMessage::OwnLinkExpired, 'connection changed while the code was redeemed', $logContext);
             }
             $sessionId = $this->sessions->rotate($current->id);
-            $pending = new OwnAdminLinkFlow($actor, $sessionId, $identity->tuurioAccount, $identity->email, $identity->authTime, $verified->connection->clientId, $target, $identity->sessionId, $identity->issuedAt, $relink);
-            $this->shortLived->put(OwnAdminLinkFlow::key($sessionId), $pending->encode(), $this->remaining($identity->authTime));
+            $pending = new OwnAdminLinkFlow($actor, $sessionId, $identity->tuurioAccount, $identity->email, $identity->authTime, $verified->connection->clientId, $target, $identity->sessionId, $identity->issuedAt, $relink, $identity->emailVerified, $identity->tenantId);
+            $this->shortLived->put(OwnAdminLinkFlow::key($sessionId), $pending->encode(), $this->checks->remaining($identity->authTime));
             $this->shortLived->put(self::CONFIRM_UNTIL_PREFIX . hash('sha256', $sessionId), (string) ($identity->authTime + Reauthentication::MAX_AGE_SECONDS), self::ATTEMPT_KEEP_SECONDS);
             $this->logger->info('tuurio-id.own-admin-link.signed-in', $logContext);
             return $this->responses->redirect($target);
@@ -438,9 +452,9 @@ final class OwnAdminLink
     {
         try {
             $current = $this->sessions->current();
-            $attempt = $current === null ? null : $this->attempt($current->id);
+            $attempt = $current === null ? null : $this->attempts->attempt($current->id);
             if ($current !== null && $attempt !== null && hash_equals((string) $attempt['id'], (string) ($failure->context->values['attempt'] ?? ''))) {
-                $this->shortLived->delete(self::attemptKey($current->id));
+                $this->shortLived->delete(OwnAdminLinkAttempts::key($current->id));
             }
         } catch (\RuntimeException) {
             // The attempt then ends with its entry; the answer stays the same.
@@ -471,7 +485,7 @@ final class OwnAdminLink
             if ($current === null) {
                 return null;
             }
-            $attempt = $this->attempt($current->id);
+            $attempt = $this->attempts->attempt($current->id);
             if ($attempt === null) {
                 return null;
             }
@@ -479,66 +493,6 @@ final class OwnAdminLink
         } catch (\RuntimeException) {
             return null;
         }
-    }
-    /**
-     * Reads the attempt of a session.
-     *
-     * @param string $sessionId The session's identifier.
-     *
-     * @return array{id: string, started: int, until: int, target: string}|null The attempt, or null if
-     *                                                                         there is none or it is
-     *                                                                         unreadable.
-     *
-     * @throws \RuntimeException If the store fails.
-     */
-    private function attempt(string $sessionId): ?array
-    {
-        $stored = $this->shortLived->get(self::attemptKey($sessionId));
-        return $stored === null ? null : self::decodeAttempt($stored);
-    }
-    /**
-     * Reads a stored attempt.
-     *
-     * @param string $stored The attempt as stored.
-     *
-     * @return array{id: string, started: int, until: int, target: string}|null The attempt, or null if
-     *                                                                         it is unreadable.
-     */
-    private static function decodeAttempt(string $stored): ?array
-    {
-        try {
-            $entry = StrictJson::decodeObject($stored);
-            return ['id' => StrictJson::requiredString($entry, 'id'), 'started' => StrictJson::requiredInt($entry, 'started'), 'until' => StrictJson::requiredInt($entry, 'until'), 'target' => StrictJson::requiredString($entry, 'target')];
-        } catch (InvalidInput) {
-            return null;
-        }
-    }
-    /**
-     * Forgets the mark until when a session's confirmation holds.
-     *
-     * The mark only lets the page say that a confirmation took too long; a store that fails to delete
-     * it changes no outcome, and the mark ends with its entry.
-     *
-     * @param string $sessionId The session's identifier.
-     */
-    private function forgetConfirmMark(string $sessionId): void
-    {
-        try {
-            $this->shortLived->delete(self::CONFIRM_UNTIL_PREFIX . hash('sha256', $sessionId));
-        } catch (\RuntimeException) {
-            // The mark expires on its own.
-        }
-    }
-    /**
-     * Returns the key of a session's attempt.
-     *
-     * @param string $sessionId The session's identifier.
-     *
-     * @return string The key; it holds only a digest of the identifier.
-     */
-    private static function attemptKey(string $sessionId): string
-    {
-        return self::ATTEMPT_PREFIX . hash('sha256', $sessionId);
     }
     /**
      * Acts on the answer to the confirmation.
@@ -556,8 +510,8 @@ final class OwnAdminLink
             if ($current === null) {
                 return $this->refused($target, UserMessage::OwnLinkExpired, 'protection value missing, used, expired, from another browser or another session', []);
             }
-            $pending = $this->pending($current->id, \true);
-            $this->forgetConfirmMark($current->id);
+            $pending = $this->attempts->pending($current->id, \true);
+            $this->attempts->forgetConfirmMark($current->id);
             if ($pending === null || !$pending->account->equals($current->account)) {
                 return $this->refused($target, UserMessage::OwnLinkExpired, 'no pending confirmation for this session', ['account' => $current->account->id, 'pool' => $current->account->pool]);
             }
@@ -602,33 +556,35 @@ final class OwnAdminLink
         if ($pending->sessionId !== $sessionId || $connection === null || !$connection->issuer->equals($tuurioAccount->issuer->value) || $connection->clientId !== $pending->clientId) {
             return $this->refused($target, UserMessage::OwnLinkExpired, 'session or connection changed since the sign-in', $logContext);
         }
+        $notice = $this->effects->mail->prepareNotice($actor, $connection->issuer, $connection);
         if (!Reauthentication::isFresh($pending->authTime, $this->clock->now())) {
             return $this->refused($target, UserMessage::OwnLinkExpired, 'Tuurio sign-in is no longer fresh', $logContext);
         }
         if ($this->logoutMarks->covers($tuurioAccount, $pending->sid, $pending->tokenIssuedAt)) {
             return $this->refused($target, UserMessage::OwnLinkExpired, 'logout from Tuurio since the sign-in', $logContext);
         }
-        $refusal = $pending->relink ? $this->relinkStateFailure($actor) : $this->stateFailure($actor);
+        $refusal = $pending->relink ? $this->checks->relinkStateFailure($actor) : $this->checks->stateFailure($actor);
         if ($refusal !== null) {
             return $this->refused($target, $refusal[0], $refusal[1], $logContext);
         }
-        if ($this->holder($tuurioAccount, $actor, $pending->relink) !== null) {
+        if ($this->checks->holder($tuurioAccount, $actor, $pending->relink) !== null) {
             return $this->refused($target, UserMessage::OwnLinkTuurioAccountTaken, 'Tuurio account is linked to another account of the pool', $logContext);
         }
         if ($pending->relink) {
             // The earlier link goes and the new one is written and checked by the write path of the new
             // link after the emergency access, which also tells every account with backend access and
             // opens the checklist again (ANF-KERN-408, ANF-KERN-142).
-            if ($this->relink === null || !($this->relink)($actor, $tuurioAccount, fn(): ?string => $this->deviationAfterRelinking($pending))) {
+            if ($this->relink === null || !($this->relink)($actor, $tuurioAccount, fn(): ?string => $this->checks->deviationAfterRelinking($pending))) {
                 return $this->refused($target, UserMessage::OwnLinkStateChanged, 'the new link after the emergency access was not written as asked', $logContext);
             }
+            $this->recordSignIn($pending, $logContext);
             return $this->responses->withMessage($target, UserMessage::OwnLinkCompleted);
         }
         if (!$this->store->createLink($actor, $tuurioAccount)) {
             return $this->refused($target, UserMessage::OwnLinkStateChanged, 'link store refused: account or Tuurio account taken meanwhile', $logContext);
         }
         try {
-            $deviation = $this->deviationAfterLinking($pending);
+            $deviation = $this->checks->deviationAfterLinking($pending);
         } catch (\Throwable $failure) {
             $this->store->removeLink($actor, $tuurioAccount);
             throw $failure;
@@ -638,126 +594,36 @@ final class OwnAdminLink
             $this->logger->warning('tuurio-id.own-admin-link.safety-stop', ['reason' => $deviation, 'at' => $this->utcNow()] + $logContext);
             return $this->responses->withMessage($target, UserMessage::OwnLinkStateChanged);
         }
-        $this->logger->info('tuurio-id.link.created', ['way' => self::WAY, 'at' => $this->utcNow(), 'actor' => $actor->id] + $logContext);
-        $this->applyPasswordPreset($logContext);
-        $this->notify($actor, $connection, $logContext);
+        $this->recordSignIn($pending, $logContext);
+        $this->logger->info('tuurio-id.link.created', ['way' => \TuurioId\Core\AccountLink\Api\AccountLinks::WAY_OWN_ADMIN_ACCOUNT, 'at' => $this->utcNow(), 'actor' => $actor->id] + $logContext);
+        $this->effects->applyPasswordPreset($logContext);
+        $this->effects->notify($notice, $logContext);
         return $this->responses->withMessage($target, UserMessage::OwnLinkCompleted);
     }
     /**
-     * Reads the result after the link was stored (ANF-KERN-142).
+     * Stores with the new link what the confirmed sign-in told about the account.
      *
-     * @param OwnAdminLinkFlow $pending The confirmation that was linked.
+     * Use case UC-08, step 4. The link starts with the details a later sign-in through Tuurio would
+     * store ({@see EmailReconciliation::reconcile()}): the e-mail address if Tuurio confirmed it, the
+     * time of the sign-in and the tenant's identifier. Without the identifier the change to a new client
+     * of the same tenant would not be offered to the account that has just set up the website until its
+     * next sign-in (ANF-KERN-749 (a)), and the list of linked accounts would show neither address nor
+     * sign-in. Whether the account has backend access is left for the next sign-in to record,
+     * which also reports raised rights (ANF-KERN-124). A failure is logged and leaves the link as it is;
+     * the next sign-in through Tuurio stores the details.
      *
-     * @return string|null Why the result differs from the purpose, or null if it fits.
-     *
-     * @phpstan-impure
+     * @param OwnAdminLinkFlow     $pending    The confirmed sign-in.
+     * @param array<string, mixed> $logContext Account, pool and Tuurio account, for the log.
      */
-    private function deviationAfterLinking(OwnAdminLinkFlow $pending): ?string
-    {
-        $actor = $pending->account;
-        $tuurioAccount = $pending->tuurioAccount;
-        if (!$this->links->isLinked($actor, $tuurioAccount)) {
-            return 'link is not as written';
-        }
-        if (!$this->isAdministrator($actor)) {
-            return 'account missing, locked, or no administrator of the installation after linking';
-        }
-        if ($this->otherAdministratorLinked($actor)) {
-            return 'another usable linked account with backend access exists after linking';
-        }
-        $connection = $this->settings->connection();
-        if ($connection === null || !$connection->issuer->equals($tuurioAccount->issuer->value) || $connection->clientId !== $pending->clientId) {
-            return 'connection changed while linking';
-        }
-        if ($this->logoutMarks->covers($tuurioAccount, $pending->sid, $pending->tokenIssuedAt)) {
-            return 'logout from Tuurio while linking';
-        }
-        if ($this->logoutMarks->tooOldToBegin($pending->tokenIssuedAt, $this->clock->now())) {
-            return 'linking took longer than a logout mark is sure to last';
-        }
-        return null;
-    }
-    /**
-     * Reads the state after the new link after the emergency access was written (ANF-KERN-142,
-     * ANF-KERN-136): the checks of {@see self::deviationAfterLinking()} that hold for it — rights,
-     * connection, logout from Tuurio, age of the sign-in — and the session of the emergency access.
-     * Other linked administrators are no obstacle here (ANF-KERN-408).
-     *
-     * @param OwnAdminLinkFlow $pending The confirmation that was linked.
-     *
-     * @return string|null Why the result differs from the purpose, or null if it fits.
-     *
-     * @phpstan-impure
-     */
-    private function deviationAfterRelinking(OwnAdminLinkFlow $pending): ?string
-    {
-        $tuurioAccount = $pending->tuurioAccount;
-        $refusal = $this->relinkStateFailure($pending->account);
-        if ($refusal !== null) {
-            return $refusal[1] . ' after linking';
-        }
-        $connection = $this->settings->connection();
-        if ($connection === null || !$connection->issuer->equals($tuurioAccount->issuer->value) || $connection->clientId !== $pending->clientId) {
-            return 'connection changed while linking';
-        }
-        if ($this->logoutMarks->covers($tuurioAccount, $pending->sid, $pending->tokenIssuedAt)) {
-            return 'logout from Tuurio while linking';
-        }
-        if ($this->logoutMarks->tooOldToBegin($pending->tokenIssuedAt, $this->clock->now())) {
-            return 'linking took longer than a logout mark is sure to last';
-        }
-        return null;
-    }
-    /**
-     * Switches the own password sign-in off once, if the setup marked a new website without further
-     * accounts (ANF-KERN-607 (1)).
-     *
-     * The mark is removed in the same write, so the preset takes effect exactly once and a later change
-     * on the settings page stays. It is read fresh in the write path, so a mark removed meanwhile changes
-     * nothing. A failing write is logged; the link stays and the mark waits for the next link.
-     *
-     * @param array<string, mixed> $logContext Account, pool and Tuurio account for the log.
-     */
-    private function applyPasswordPreset(array $logContext): void
-    {
-        if ($this->writer === null) {
-            return;
-        }
-        $previous = null;
-        try {
-            $this->writer->change(static function (array $stored) use (&$previous): array {
-                if (!CoreSettings::passwordLoginPresetOffIn($stored)) {
-                    return [];
-                }
-                $previous = CoreSettings::passwordLoginForUnlinkedIn($stored);
-                return [CoreSettings::PASSWORD_LOGIN_FOR_UNLINKED => \false, CoreSettings::PASSWORD_LOGIN_PRESET_OFF => null];
-            });
-        } catch (\Throwable $failure) {
-            $this->logger->warning('tuurio-id.own-admin-link.preset-failed', ['error' => $failure::class] + $logContext);
-            return;
-        }
-        if ($previous !== null) {
-            // The log names the value before and after the change (ANF-KERN-608).
-            $this->logger->info('tuurio-id.settings.changed', ['setting' => CoreSettings::PASSWORD_LOGIN_FOR_UNLINKED, 'previous' => $previous, 'value' => \false, 'reason' => 'preset of a new website'] + $logContext);
-        }
-    }
-    /**
-     * Sends the notification after the link; a failure is logged, the link stays.
-     *
-     * @param AccountRef           $account    The linked account.
-     * @param Connection           $connection The connection.
-     * @param array<string, mixed> $logContext Account, pool and Tuurio account for the log.
-     */
-    private function notify(AccountRef $account, Connection $connection, array $logContext): void
+    private function recordSignIn(OwnAdminLinkFlow $pending, array $logContext): void
     {
         try {
-            $home = $this->site->currentSite()->homeUrl;
-            $sent = $this->mailer->sendToAccount($account, UserMessage::OwnLinkNoticeSubject, UserMessage::OwnLinkNoticeBody, [MessageValues::host($home), $connection->issuer->value, $home]);
-        } catch (\Throwable) {
-            $sent = \false;
-        }
-        if (!$sent) {
-            $this->logger->warning('tuurio-id.own-admin-link.notice-failed', $logContext);
+            $details = new LinkDetails($pending->emailVerified ? $pending->email : null, $pending->authTime, null, null, $pending->tenantId);
+            if (!$this->store->updateDetails($pending->account, $pending->tuurioAccount, $details->encode())) {
+                $this->logger->warning('tuurio-id.own-admin-link.details-not-stored', $logContext);
+            }
+        } catch (\RuntimeException) {
+            $this->logger->warning('tuurio-id.own-admin-link.details-not-stored', $logContext);
         }
     }
     /**
@@ -788,138 +654,6 @@ final class OwnAdminLink
             return null;
         }
         return $current;
-    }
-    /**
-     * Reads the pending confirmation of a session.
-     *
-     * @param string $sessionId The session's identifier.
-     * @param bool   $take      True to take it in one indivisible step, false to read it only.
-     *
-     * @return OwnAdminLinkFlow|null The pending confirmation, or null if there is none or it is
-     *                               unreadable.
-     */
-    private function pending(string $sessionId, bool $take): ?OwnAdminLinkFlow
-    {
-        $key = OwnAdminLinkFlow::key($sessionId);
-        $stored = $take ? $this->shortLived->take($key) : $this->shortLived->get($key);
-        if ($stored === null) {
-            return null;
-        }
-        try {
-            return OwnAdminLinkFlow::decode($stored);
-        } catch (InvalidInput) {
-            return null;
-        }
-    }
-    /**
-     * Checks the acting account and the preconditions as they are now.
-     *
-     * @param AccountRef $actor The acting account.
-     *
-     * @return array{UserMessage, string}|null The message and the reason for the log, or null if
-     *                                         linking may continue.
-     */
-    private function stateFailure(AccountRef $actor): ?array
-    {
-        if (!$this->isAdministrator($actor)) {
-            return [UserMessage::OwnLinkStateChanged, 'account missing, locked, or no administrator of the installation any more'];
-        }
-        return $this->preconditionFailure($actor);
-    }
-    /**
-     * Checks the state a new link after the emergency access relies on: an administrator of the
-     * installation, still in the session the emergency access opened and before its end
-     * (ANF-KERN-407, ANF-KERN-408). Other linked
-     * administrators and the account's own link are no obstacle.
-     *
-     * @param AccountRef $actor The acting account.
-     *
-     * @return array{UserMessage, string}|null The message and the reason for the log, or null.
-     *
-     * @phpstan-impure
-     */
-    private function relinkStateFailure(AccountRef $actor): ?array
-    {
-        if (!$this->isAdministrator($actor)) {
-            return [UserMessage::OwnLinkStateChanged, 'account missing, locked, or no administrator of the installation any more'];
-        }
-        if ($this->relink === null || EmergencySession::tryDecode($this->sessions->current()?->record)?->isRunning($this->clock->now()) !== \true) {
-            return [UserMessage::OwnLinkStateChanged, 'no running session of the emergency access any more'];
-        }
-        return null;
-    }
-    /**
-     * Returns the account of the pool that holds a Tuurio account, leaving out the actor's own link for
-     * a new link after the emergency access: signing in again with the same Tuurio account keeps it.
-     *
-     * @param TuurioAccountId $tuurioAccount The Tuurio account that signed in.
-     * @param AccountRef      $actor         The acting account.
-     * @param bool            $relink        True for the new link after the emergency access.
-     *
-     * @return AccountRef|null The other account that holds it, or null.
-     *
-     * @phpstan-impure
-     */
-    private function holder(TuurioAccountId $tuurioAccount, AccountRef $actor, bool $relink): ?AccountRef
-    {
-        $holder = $this->links->accountFor($tuurioAccount, $actor->pool);
-        return $relink && $holder !== null && $holder->equals($actor) ? null : $holder;
-    }
-    /**
-     * Checks that the account is unlinked and no other administrator account is linked.
-     *
-     * @param AccountRef $actor The acting account.
-     *
-     * @return array{UserMessage, string}|null The message and the reason for the log, or null.
-     */
-    private function preconditionFailure(AccountRef $actor): ?array
-    {
-        if ($this->store->findByAccount($actor) !== null) {
-            return [UserMessage::OwnLinkAlreadyLinked, 'account is linked already'];
-        }
-        if ($this->otherAdministratorLinked($actor)) {
-            return [UserMessage::OwnLinkNotAvailable, 'another usable linked account with backend access exists'];
-        }
-        return null;
-    }
-    /**
-     * Tells whether an account may link itself as administrator, read now
-     * ({@see \TuurioId\Core\Binding\Api\AccountStatus::administersInstallation()}).
-     *
-     * @param AccountRef $account The account.
-     *
-     * @return bool True if it is an administrator of the installation who may act now.
-     */
-    private function isAdministrator(AccountRef $account): bool
-    {
-        return $this->accounts->status($account)->administersInstallation();
-    }
-    /**
-     * Tells whether a usable linked account with backend access other than the actor exists.
-     *
-     * @param AccountRef $actor The acting account.
-     *
-     * @return bool True if one exists (ANF-KERN-118 (1)).
-     */
-    private function otherAdministratorLinked(AccountRef $actor): bool
-    {
-        foreach ($this->links->usableLinkedBackendAccounts() as $account) {
-            if (!$account->equals($actor)) {
-                return \true;
-            }
-        }
-        return \false;
-    }
-    /**
-     * Returns the lifetime of an entry that must last while the Tuurio sign-in is fresh.
-     *
-     * @param int $authTime `auth_time` of the sign-in.
-     *
-     * @return positive-int The seconds up to and including the last fresh second, at least one.
-     */
-    private function remaining(int $authTime): int
-    {
-        return max(1, $authTime + Reauthentication::MAX_AGE_SECONDS + 1 - $this->clock->now());
     }
     /**
      * Returns a page of the current website to return to.

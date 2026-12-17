@@ -19,6 +19,8 @@ use TuurioId\Core\AccountLink\Api\AdministratorMail;
 use TuurioId\Core\Binding\Api\DurableStore;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -180,9 +182,9 @@ final class ExtensionVersions
                 continue;
             }
             if ($kind === 'first') {
-                $first[$key] = ['parameters' => $this->values($id, $extension, \true, $date($now + self::DEADLINE), $websiteAddress, $listAddress), 'after' => $after, 'before' => $before];
+                $first[$key] = ['values' => $this->values($id, $extension, $date($now + self::DEADLINE), $websiteAddress, $listAddress), 'after' => $after, 'before' => $before];
             } elseif ($kind === 'reminder') {
-                $reminders[$key] = ['parameters' => $this->values($id, $extension, \false, $date((int) $next['noticed'] + self::DEADLINE), $websiteAddress, $listAddress), 'after' => $after, 'before' => $before];
+                $reminders[$key] = ['values' => $this->values($id, $extension, $date((int) $next['noticed'] + self::DEADLINE), $websiteAddress, $listAddress), 'after' => $after, 'before' => $before];
             }
         }
         $this->forgetAllBut($keys);
@@ -219,7 +221,7 @@ final class ExtensionVersions
      * Sends one e-mail per extension of one kind and takes the step of an extension back if its
      * e-mail reached nobody; one e-mail per extension and version, as before.
      *
-     * @param array<string, array{parameters: list<string>, after: string, before: string}> $due By key of
+     * @param array<string, array{values: MailValues, after: string, before: string}> $due By key of
      *                                                      the store: the values of the e-mail, the
      *                                                      entry as written and the entry to go back to.
      * @param string                                                                $kind       `first`
@@ -236,7 +238,7 @@ final class ExtensionVersions
     {
         $mailed = 0;
         foreach ($due as $key => $step) {
-            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $step['parameters']);
+            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $subject, $body, $step['values']);
             $this->logger->warning('tuurio-id.extension-version.reported', ['kind' => $kind, 'extensions' => 1, 'sent' => $result['sent'], 'failed' => $result['failed']]);
             if ($result['sent'] > 0) {
                 $mailed++;
@@ -249,24 +251,23 @@ final class ExtensionVersions
     }
     /**
      * Returns the values of the e-mail about one extension: its name and version, what was tested,
-     * the day to decide by and its page (ANF-WP-216).
+     * the day to decide by and its page (ANF-WP-216); the first e-mail and the reminder place them
+     * differently.
      *
      * @param string                                                                     $id             The binding's identifier.
      * @param array{version: string, pending: bool, name: string, approved: string} $extension      The extension.
-     * @param bool                                                                       $first          True for the first e-mail, false for the reminder.
      * @param string                                                                     $day            The day to decide by, as the website writes it.
      * @param string                                                                     $websiteAddress The website's address.
      * @param string                                                                     $listAddress    The address of the binding's page with the extensions.
      *
-     * @return list<string> The values in the order of the text's placeholders.
+     * @return MailValues The values, named by what they hold.
      */
-    private function values(string $id, array $extension, bool $first, string $day, string $websiteAddress, string $listAddress): array
+    private function values(string $id, array $extension, string $day, string $websiteAddress, string $listAddress): MailValues
     {
         $tested = $extension['version'] === '' ? MessageValues::sentence(UserMessage::ExtensionVersionUnreadable, [$extension['name'], $extension['approved']]) : MessageValues::sentence(UserMessage::ExtensionVersionInstalled, [$extension['name'], $extension['version'], $extension['approved']]);
         $named = \TuurioId\Core\Diagnostics\Api\ExtensionNotices::named($extension);
         $page = $this->mail->extensionAddress($id) ?: $listAddress;
-        $host = MessageValues::host($websiteAddress);
-        return $first ? [$host, $named, MessageValues::provider(), $websiteAddress, $tested, $day, $page, $listAddress] : [$host, $named, $websiteAddress, $day, $tested, $page, $listAddress, MessageValues::provider()];
+        return MailValues::website($websiteAddress)->with(MessagePlaceholder::ExtensionName, $named)->with(MessagePlaceholder::Sentence, $tested)->with(MessagePlaceholder::Date, $day)->with(MessagePlaceholder::Link, $page)->with(MessagePlaceholder::Link, $listAddress);
     }
     /**
      * Forgets every extension that is no longer detected.

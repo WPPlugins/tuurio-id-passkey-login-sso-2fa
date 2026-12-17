@@ -72,6 +72,7 @@ final class SetupWrites
      * @param array<string, mixed>|null                            $before Receives the settings the
      *                                                                     decision saw; empty if the
      *                                                                     lock was taken.
+     * @param (\Closure(): bool)|null $valid Checks the acting session before and after a client change.
      *
      * @param-out array<string, mixed> $before
      *
@@ -82,7 +83,7 @@ final class SetupWrites
      * @throws \RuntimeException                      If the store or the settings fail; a write that
      *                                                failed changed nothing.
      */
-    public function apply(\Closure $decide, ?array &$before = null): \TuurioId\Core\Settings\Internal\SetupWriteResult
+    public function apply(\Closure $decide, ?array &$before = null, ?\Closure $valid = null): \TuurioId\Core\Settings\Internal\SetupWriteResult
     {
         $before = [];
         $owner = bin2hex($this->random->bytes(16));
@@ -91,15 +92,16 @@ final class SetupWrites
         }
         try {
             $seen = [];
-            $written = $this->writer->change(static function (array $stored) use ($decide, &$seen): array {
+            $written = $this->writer->change(static function (array $stored) use ($decide, &$seen, $valid): array {
                 $seen = $stored;
-                return $decide($stored);
+                $fields = $decide($stored);
+                return $valid === null || $valid() ? $fields : [];
             });
             $before = $seen;
             if ($written === []) {
                 return \TuurioId\Core\Settings\Internal\SetupWriteResult::Unchanged;
             }
-            if ($this->settings->holds($written)) {
+            if ($this->settings->holds($written) && ($valid === null || $valid())) {
                 return \TuurioId\Core\Settings\Internal\SetupWriteResult::Written;
             }
             $this->writer->change(static function (array $stored) use ($written, $seen): array {

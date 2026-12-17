@@ -399,7 +399,8 @@ final class AccountHooks
     {
         $user_id = get_current_user_id();
         if ($user_id > 0) {
-            set_site_transient(self::WARNING_TRANSIENT . $user_id, array_map(static fn(UserMessage $message): string => $message->value, $warnings), 10 * MINUTE_IN_SECONDS);
+            // The same warning can come from the loss of backend access and of the administration.
+            set_site_transient(self::WARNING_TRANSIENT . $user_id, array_values(array_unique(array_map(static fn(UserMessage $message): string => $message->value, $warnings))), 10 * MINUTE_IN_SECONDS);
         }
     }
     /**
@@ -412,7 +413,7 @@ final class AccountHooks
     private static function print_warnings(array $messages): void
     {
         foreach ($messages as $message) {
-            echo '<div class="notice notice-warning"><p>' . esc_html(\TuurioId\WordPress\Wording::text($message)) . ' <a href="' . esc_url(\TuurioId\WordPress\Site::address(\TuurioId\WordPress\Site::PAGE_HANDBOOK)) . '">' . esc_html__('How the emergency access works', 'tuurio-id-passkey-login-sso-2fa') . '</a></p></div>';
+            echo '<div class="notice notice-warning"><p>' . esc_html(\TuurioId\WordPress\Wording::text($message)) . ' <a href="' . esc_url(\TuurioId\WordPress\Site::address(\TuurioId\WordPress\Site::PAGE_HANDBOOK)) . '">' . esc_html__('How emergency access works', 'tuurio-id-passkey-login-sso-2fa') . '</a></p></div>';
         }
     }
     /**

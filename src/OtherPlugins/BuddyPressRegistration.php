@@ -102,17 +102,29 @@ final class BuddyPressRegistration
     public static function facts(): array
     {
         return array(
-            'R1: ' . __('On/off: option users_can_register, or membership requests (bp_get_signup_allowed(), bp_get_membership_requests_required()).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R2: ' . __('Role: the WordPress default role, given when the account is activated.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R3: ' . __('Shown beside the role: member types (not chosen during registration).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R4: ' . __('Required fields: user name, e-mail address and the required profile fields.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R5: ' . __('Consents: privacy policy where BuddyPress requires it.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R6: ' . __('Check and approval: activation e-mail; membership request approved by an administrator (bp-members/bp-members-membership-requests.php:28-77).', 'tuurio-id-passkey-login-sso-2fa'),
-            'R7: ' . __('Messages: activation e-mail, not sent when the person registers through Tuurio without membership request; e-mail to the administrators on activation.', 'tuurio-id-passkey-login-sso-2fa'),
-            'R8: ' . __('Afterwards: the "registration complete" page; the plugin replaces it with the page that fits the outcome.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('The WordPress setting “Anyone can register” or BuddyPress membership requests turn registration on or off.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('New accounts get the WordPress default role when they are activated.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('Besides the role, an account can have member types. They are not chosen during registration.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('BuddyPress requires a username, an email address and all mandatory profile information.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('The person who registers agrees to the privacy policy where BuddyPress requires it.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('BuddyPress sends an activation email. An administrator approves membership requests.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('If you register with this service, you get an activation email only if a membership request is required. Admins get an email on activation.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('BuddyPress then shows its "registration complete" page. The plugin replaces it with the page that fits the outcome.', 'tuurio-id-passkey-login-sso-2fa'),
             /* translators: %s: The address of the other plugin's settings. */
             sprintf(__('Settings of the plugin: %s', 'tuurio-id-passkey-login-sso-2fa'), admin_url('options-general.php?page=bp-settings')),
         );
+    }
+    /**
+     * Returns where the properties of the family's registration stand in the code: file and line, or the name of the
+     * option, hook or function, as checked against the version named in the list of plugins
+     * (ANF-WP-511 (5)). The settings show them folded under their own heading, apart from the sentences
+     * of {@see self::facts()}, so that a sentence names no file (rule 8 of the language rules).
+     *
+     * @return list<string> The references, not translated, not escaped.
+     */
+    public static function sources(): array
+    {
+        return array('BuddyPress bp_get_signup_allowed(), bp_get_membership_requests_required()', 'BuddyPress bp-members/bp-members-membership-requests.php:28-77');
     }
     /**
      * Registers the hooks.

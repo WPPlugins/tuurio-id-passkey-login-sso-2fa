@@ -43,6 +43,13 @@ final class ClockCheck implements \TuurioId\Core\Diagnostics\Api\DiagnosisCheck
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         $now = $this->clock->now();

@@ -1,8 +1,9 @@
 <?php
 
 /**
- * One point of the plugin's settings: its name, where it applies, its form, its safe default and the
- * sentence on its effect.
+ * One point of the plugin's settings: its name, where it applies, its form, its safe default and its
+ * label. The sentence on its effect and its place on the page are arranged by the module Admin
+ * (`Admin\Api\SettingsLayout`).
  *
  * Use case UC-02. Requirements ANF-KERN-607 (exactly these points, each with a sentence on its effect
  * and a safe default; installation and area kept apart), ANF-KERN-138 and ANF-KERN-609; one definition per setting.
@@ -72,6 +73,18 @@ final class SettingDefinition
      */
     public const NOTE = 'note';
     /**
+     * Form: the sender details of the e-mails, plain text of at most 1,000 characters on at most ten
+     * lines, without control characters other than the line break (ANF-KERN-616): none of the C0 and C1
+     * control characters, and no line or paragraph separator of Unicode, which some programs show as a
+     * line break of their own.
+     */
+    public const SENDER = 'sender';
+    /**
+     * Form: an `https://` address of at most 2,000 characters without white space (ANF-KERN-616); to
+     * which website it must belong, the form of the settings checks (ANF-KERN-742 (e)).
+     */
+    public const ADDRESS = 'address';
+    /**
      * Form of a key of a map of an area's values: an area, or for the default role also `area|pool` or
      * `pool`.
      */
@@ -83,14 +96,13 @@ final class SettingDefinition
      * @param string      $scope   {@see self::INSTALLATION} or {@see self::AREA}.
      * @param string      $type    One of the form constants.
      * @param mixed       $default The safe default; null for none.
-     * @param UserMessage $label   The setting's name on the page.
-     * @param UserMessage $effect  One sentence on its effect.
+     * @param UserMessage $label   The setting's name on the page and in texts about changed settings.
      * @param bool        $byEntry True for a setting of an entry point (ANF-KERN-144, ANF-KERN-607): it
      *                             applies to the area and is stored only as a map from `area|entry`
      *                             to its value; a missing entry follows the preset of the entry point
      *                             and then the setting of the area.
      */
-    public function __construct(public readonly string $name, public readonly string $scope, public readonly string $type, public readonly mixed $default, public readonly UserMessage $label, public readonly UserMessage $effect, public readonly bool $byEntry = \false)
+    public function __construct(public readonly string $name, public readonly string $scope, public readonly string $type, public readonly mixed $default, public readonly UserMessage $label, public readonly bool $byEntry = \false)
     {
     }
     /**
@@ -111,6 +123,8 @@ final class SettingDefinition
             self::COLOR => is_string($value) && preg_match('/^#[0-9a-f]{6}$/D', $value) === 1,
             self::IMAGE => is_int($value) && $value >= 1,
             self::NOTE => is_string($value) && preg_match('/^[^\x00-\x1F\x7F]{1,300}$/Du', $value) === 1,
+            self::SENDER => is_string($value) && preg_match('/^(?:\n|[^\p{Cc}\p{Zl}\p{Zp}]){1,1000}$/Du', $value) === 1 && substr_count($value, "\n") < 10 && trim($value) !== '',
+            self::ADDRESS => is_string($value) && preg_match('#^https://[^\x00-\x20\x7F<>"\'\\\\]{1,1992}$#D', $value) === 1,
             default => \false,
         };
     }

@@ -13,7 +13,6 @@
 declare (strict_types=1);
 namespace TuurioId\Core\Settings\Api;
 
-use TuurioId\Core\Protection\Api\SettingsChangeRules;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * The list a binding registers once and hands to {@see SettingsWriter} and to
@@ -38,6 +37,10 @@ use TuurioId\Core\Shared\Api\UserMessage;
  */
 final class HostSettings
 {
+    /**
+     * Stands for every area a per-area value does not name ({@see self::weakerAreas()}).
+     */
+    public const OTHER_AREAS = '*';
     /**
      * The settings by name.
      *
@@ -126,15 +129,15 @@ final class HostSettings
     /**
      * Lists the areas in which a change weakens the protection.
      *
-     * The same form of answer as {@see SettingsChangeRules::weakerAreas()}: a setting of the
-     * installation, and a single value for every area, concern {@see SettingsChangeRules::OTHER_AREAS}.
+     * The same form of answer as
+     * {@see \TuurioId\Core\Protection\Api\SettingsChangeRules::weakerAreas()}: a setting of the
+     * installation, and a single value for every area, concern {@see self::OTHER_AREAS}.
      *
      * @param string               $name   The setting.
      * @param array<string, mixed> $stored The settings as stored now.
      * @param mixed                $new    The new value in its stored form.
      *
-     * @return list<string> The areas, or {@see SettingsChangeRules::OTHER_AREAS}; empty if nothing
-     *                      weakens.
+     * @return list<string> The areas, or {@see self::OTHER_AREAS}; empty if nothing weakens.
      */
     public function weakerAreas(string $name, array $stored, mixed $new): array
     {
@@ -146,7 +149,7 @@ final class HostSettings
         $oldMap = $setting->isAreaMap($old);
         $newMap = $setting->isAreaMap($new);
         if (!$oldMap && !$newMap) {
-            return $setting->weakensSingle($old, $new) ? [SettingsChangeRules::OTHER_AREAS] : [];
+            return $setting->weakensSingle($old, $new) ? [self::OTHER_AREAS] : [];
         }
         // A value for every area stands for each area a map does not name.
         $areas = array_unique(array_map(strval(...), [...array_keys($oldMap ? $old : []), ...array_keys($newMap ? $new : [])]));
@@ -160,7 +163,7 @@ final class HostSettings
         }
         // The areas no map names: they change only if one side is a single value.
         if (($oldMap xor $newMap) && $setting->weakensSingle($oldMap ? null : $old, $newMap ? null : $new)) {
-            $weaker[] = SettingsChangeRules::OTHER_AREAS;
+            $weaker[] = self::OTHER_AREAS;
         }
         return $weaker;
     }

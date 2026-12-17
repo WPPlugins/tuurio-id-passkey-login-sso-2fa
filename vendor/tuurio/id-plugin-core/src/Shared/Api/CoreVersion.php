@@ -23,7 +23,7 @@ final class CoreVersion
     /**
      * The version according to Semantic Versioning 2.0.0.
      */
-    public const VERSION = '0.8.0';
+    public const VERSION = '0.9.0';
     /**
      * Prevents instances; the class holds a constant only.
      */

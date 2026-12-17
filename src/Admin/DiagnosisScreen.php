@@ -3,9 +3,12 @@
 /**
  * The diagnosis with the test sign-in, the test e-mail, the checks of WordPress and the reports.
  *
- * Use cases UC-03 and UC-07, UC-40. Requirements ANF-KERN-621 (an overall state and per check a state
- * and one sentence, with measured values, time and source; only administrators of the installation;
- * the test e-mail to the signed-in administrator), ANF-KERN-622 (the test sign-in from a form `POST`
+ * Use cases UC-03 and UC-07, UC-40. Requirements ANF-KERN-621 (the page begins with the sentence of its
+ * purpose; an overall state in one sentence with the number of checks per result; per check a state
+ * and one sentence, with measured values, time and source; errors, hints and checks that could not
+ * run stand first and open, checks in order may be folded; only administrators of the installation;
+ * the test e-mail to the signed-in administrator), ANF-WP-211 (no tab for other plugins: one line
+ * with their number and the way to the page "Other plugins"), ANF-KERN-622 (the test sign-in from a form `POST`
  * with a protection value), ANF-KERN-624 (the report for the support without secrets and persons,
  * with the checks of WordPress), ANF-KERN-625 (the audit report), ANF-KERN-626 (the overview for a
  * handover), ANF-KERN-703 (the sentences about WordPress are the binding's), ANF-WP-106, ANF-WP-413
@@ -31,14 +34,19 @@ use TuurioId\WordPress\CoreServices;
 use TuurioId\WordPress\HostDiagnosisTexts;
 use TuurioId\WordPress\OtherPlugins\Decisions;
 use TuurioId\WordPress\OtherPlugins\Detection;
+use TuurioId\WordPress\OtherPlugins\EntryVersionsCheck;
 use TuurioId\WordPress\OtherPlugins\KnownPlugins;
+use TuurioId\WordPress\Request;
 use TuurioId\WordPress\Texts;
 use TuurioId\WordPress\Wording;
 /**
  * Runs the core's diagnosis when the page opens and shows its report.
  *
- * The diagnosis changes no data; opening the page again runs it again ("Check again"). Its results
- * hold the checks of WordPress after the core's own ({@see \TuurioId\WordPress\HostDiagnosis}); a
+ * The page has no tabs. The checks about other plugins stand on the page "Other plugins"
+ * ({@see OtherPluginsScreen}); here one line says how many plugins were recognised, how many wait for
+ * a decision and how the worst of their checks stands, and leads there; those results count in the
+ * overall state all the same. The diagnosis changes no data; opening the page again runs it again
+ * ("Check again"). Its results hold the checks of WordPress after the core's own ({@see \TuurioId\WordPress\HostDiagnosis}); a
  * result of the core carries the core's sentence, a result of WordPress the key of the binding's
  * sentence, which {@see HostDiagnosisTexts} translates, one line per finding. The test sign-in, the
  * test e-mail and the downloads are forms with a protection value the binding issued
@@ -54,14 +62,29 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
      */
     public const PAGE = AdminPages::DIAGNOSIS;
     /**
-     * The key of the tab of the other plugins; every other key shows the tab of the checks.
+     * The key of the tab of the other plugins that this page had before it had no tabs; an address with
+     * it leads to the page "Other plugins" ({@see self::moved_address()}).
      */
-    public const TAB_PLUGINS = 'plugins';
+    public const MOVED_TAB = 'plugins';
     /**
-     * The checks of the tab of the other plugins: what other plugins do to signing in (ANF-WP-204,
-     * ANF-WP-207, ANF-WP-210, ANF-WP-211, ANF-WP-213, ANF-WP-214). Every other check stands on the tab of the checks.
+     * The checks about other plugins, which stand on the page "Other plugins": what other plugins do to
+     * signing in (ANF-WP-204, ANF-WP-207, ANF-WP-210, ANF-WP-211, ANF-WP-213, ANF-WP-214). Every other
+     * check stands on this page.
      */
-    public const PLUGIN_CHECKS = array('WP-204', 'WP-207', 'WP-210', 'WP-210-SECOND', 'WP-210-NOT-ASKED', 'WP-211', 'WP-211-UNKNOWN', 'WP-211-REGISTRATIONS', 'WP-211-MARKS', 'WP-213-OVERRIDDEN', 'WP-214-SESSIONS-PAST');
+    public const PLUGIN_CHECKS = array('WP-202', 'WP-501', 'WP-204', 'WP-207', 'WP-210', 'WP-210-SECOND', 'WP-210-NOT-ASKED', 'WP-402', 'WP-211', 'WP-502-SHOP', 'WP-211-UNKNOWN', 'WP-211-REGISTRATIONS', 'WP-211-MARKS', 'WP-213-OVERRIDDEN', 'WP-214-SESSIONS-PAST');
+    /**
+     * Tells whether a check belongs to the module "Other plugins" and stands on its page, never among the
+     * checks of the diagnosis (ANF-WP-211): one of {@see self::PLUGIN_CHECKS} or a check of the version of
+     * another plugin ({@see EntryVersionsCheck::ID_PREFIX}).
+     *
+     * @param string $check The identifier of the check.
+     *
+     * @return bool True for a check about other plugins.
+     */
+    public static function is_plugin_check(string $check): bool
+    {
+        return in_array($check, self::PLUGIN_CHECKS, \true) || str_starts_with($check, EntryVersionsCheck::ID_PREFIX);
+    }
     /**
      * The state of a line whose check found an error; its sign is red ({@see self::card()}).
      */
@@ -83,10 +106,34 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
      * @param array<string, FormToken> $tokens   The protection values of the forms, by form.
      * @param string                   $service  The name of the sign-in service.
      * @param UserMessage|null         $message  The message of the previous form.
-     * @param bool                     $plugins  True for the tab of the other plugins.
      */
-    private function __construct(private readonly ?DiagnosisReport $report, private readonly ?TestSignInResult $test, private readonly array $tokens, private readonly string $service, private readonly ?UserMessage $message, private readonly bool $plugins = \false)
+    private function __construct(private readonly ?DiagnosisReport $report, private readonly ?TestSignInResult $test, private readonly array $tokens, private readonly string $service, private readonly ?UserMessage $message)
     {
+    }
+    /**
+     * Returns the address that took the place of a tab this page had before.
+     *
+     * @param string $tab The tab of the address, or an empty string.
+     *
+     * @return string|null The address of the page "Other plugins" for the earlier tab of the other
+     *                     plugins, null for any other tab (ANF-WP-211 (s)).
+     */
+    public static function moved_address(string $tab): ?string
+    {
+        return self::MOVED_TAB === $tab ? AdminPages::url(AdminPages::OTHER_PLUGINS) : null;
+    }
+    /**
+     * Prepares the page and sends its headers, or leads an earlier address to its new place; hooked
+     * last into the page's load hook ({@see AdminPages::LOAD_PRIORITY}).
+     */
+    public static function load(): void
+    {
+        $moved = self::moved_address(\TuurioId\WordPress\Admin\Html::requested(AdminPages::TAB_PARAMETER));
+        if (null !== $moved && wp_safe_redirect($moved)) {
+            exit;
+        }
+        self::$current = self::prepare(CoreServices::instance(), Request::from_globals(AdminPages::url(self::PAGE)));
+        AdminPages::send_headers(self::$current->set_cookies());
     }
     /**
      * {@inheritDoc}
@@ -98,7 +145,7 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
      */
     public static function prepare(CoreServices $core, ServerRequestInterface $request): \TuurioId\WordPress\Admin\Screen
     {
-        return self::run($core, $request, \TuurioId\WordPress\Admin\Html::requested_message(self::MESSAGES), self::TAB_PLUGINS === \TuurioId\WordPress\Admin\Html::requested(AdminPages::TAB_PARAMETER));
+        return self::run($core, $request, \TuurioId\WordPress\Admin\Html::requested_message(self::MESSAGES));
     }
     /**
      * Runs the diagnosis and issues the forms' protection values.
@@ -106,17 +153,16 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
      * @param CoreServices           $core    The core's services.
      * @param ServerRequestInterface $request The request of the page.
      * @param UserMessage|null       $message The message of the previous form.
-     * @param bool                   $plugins True for the tab of the other plugins.
      *
      * @return self The page.
      *
      * @throws \RuntimeException If the plugin's stores fail.
      */
-    public static function run(CoreServices $core, ServerRequestInterface $request, ?UserMessage $message, bool $plugins = \false): self
+    public static function run(CoreServices $core, ServerRequestInterface $request, ?UserMessage $message): self
     {
         $report = $core->diagnosis->run();
         if (null === $report) {
-            return new self(null, null, array(), \TuurioId\WordPress\Admin\Html::service($core), null);
+            return new self(null, null, array(), \TuurioId\WordPress\Admin\Html::service(), null);
         }
         $tokens = array();
         foreach (self::FORMS as $form) {
@@ -126,91 +172,39 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
                 $request = \TuurioId\WordPress\Admin\Html::same_browser($request, array($token->bindingCookie));
             }
         }
-        return new self($report, $core->test_sign_in->result(), $tokens, \TuurioId\WordPress\Admin\Html::service($core), $message, $plugins);
-    }
-    /**
-     * Writes the list of the other plugins without the frame of the page: the sentence that says what
-     * the list is, the results and when they were checked.
-     *
-     * This is the overview of every check about other plugins, also of those without a finding. The
-     * page of the other plugins shows the plugins found and their decisions ({@see OtherPluginsScreen}).
-     *
-     * The results stand as the hints show how the website stands ({@see LimitsScreen}): a line per
-     * check with the state as a sign, the name of the check and its sentence, so that the settings
-     * read the same on every tab. The state is also said in words to a screen reader, and the
-     * measured values stay behind their fold (ANF-KERN-621).
-     */
-    public function render_plugins(): void
-    {
-        $report = $this->report;
-        if (null === $report) {
-            \TuurioId\WordPress\Admin\Html::notice('error', Texts::text(UserMessage::OwnLinkNotAllowed));
-            return;
-        }
-        $names = self::plugin_names($report);
-        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_tab('plugins_lead', $this->service)) . '</p>';
-        $this->found_plugins();
-        echo '<ul class="tuurio-id-limits-list tuurio-id-plugin-list">';
-        foreach ($report->results as $result) {
-            if (in_array($result->check, self::PLUGIN_CHECKS, \true)) {
-                $this->card($result, $names);
-            }
-        }
-        echo '</ul><p class="description">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checked_at(\TuurioId\WordPress\Admin\Html::utc($report->ranAt))) . '</p>';
-    }
-    /**
-     * Writes the plugins found, the same list as the page "Other plugins" shows (ANF-WP-211): per
-     * plugin its name as a link to its page, its version, its group and whether it needs a decision.
-     *
-     * The list comes from the one place that decides the groups ({@see Detection::found()}), so that
-     * the diagnosis never says less than the page of the other plugins and the notice of open
-     * decisions; a plugin whose registration is taken over stands here under its own
-     * name. The checks below remain the overview of every check about other plugins.
-     */
-    private function found_plugins(): void
-    {
-        $found = Detection::found();
-        echo '<h2 class="tuurio-id-plugins-found">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::other_plugins('found')) . ' (' . esc_html((string) count($found)) . ')</h2>';
-        if (array() === $found) {
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::other_plugins('none', $this->service)) . '</p>';
-            return;
-        }
-        $open = array_diff_key(Decisions::needing($found), Decisions::held($found));
-        echo '<ul class="tuurio-id-plugins-found-list">';
-        foreach ($found as $id => $plugin) {
-            $version = '' === $plugin['version'] ? \TuurioId\WordPress\Admin\AdminTexts::other_plugins('version_unreadable') : $plugin['version'];
-            $state = isset($open[$id]) ? \TuurioId\WordPress\Admin\AdminTexts::other_plugins('open') : \TuurioId\WordPress\Admin\AdminTexts::other_plugins('done');
-            echo '<li><a href="' . esc_url(\TuurioId\WordPress\Admin\OtherPluginsScreen::address((string) $id)) . '">' . esc_html($plugin['name']) . '</a> ' . esc_html($version) . ' · ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::other_plugins('group_' . $plugin['group'])) . ' · <strong>' . esc_html($state) . '</strong></li>';
-        }
-        echo '</ul>';
+        return new self($report, $core->test_sign_in->result(), $tokens, \TuurioId\WordPress\Admin\Html::service(), $message);
     }
     /**
      * Writes one result as a line of the list: the state as a round sign, the name of the check, its
      * sentence and the fold with the measured values.
      *
-     * Both tabs of the diagnosis write their results through this method, so that they look the same
-     * (ANF-KERN-621). The state is also said in words to a screen reader; the sign alone is hidden from
+     * The diagnosis and the page "Other plugins" write their results through this method, so that they
+     * look the same (ANF-KERN-621). The state is also said in words to a screen reader; the sign alone is hidden from
      * it.
      *
-     * @param DiagnosisResult $result The result.
-     * @param string[]        $names  The names of the plugins ({@see self::plugin_names()}).
+     * @param DiagnosisResult $result  The result.
+     * @param string[]        $names   The names of the plugins ({@see self::plugin_names()}).
+     * @param string          $service The name of the sign-in service.
      */
-    private function card(DiagnosisResult $result, array $names): void
+    public static function card(DiagnosisResult $result, array $names, string $service): void
     {
         [$state, $icon] = match ($result->status) {
             DiagnosisStatus::Ok => array(\TuurioId\WordPress\Admin\LimitsScreen::IN_ORDER, 'dashicons-yes-alt'),
-            DiagnosisStatus::NotChecked => array(\TuurioId\WordPress\Admin\LimitsScreen::TO_CHECK, 'dashicons-info-outline'),
-            DiagnosisStatus::Hint => array(\TuurioId\WordPress\Admin\LimitsScreen::ATTENTION, 'dashicons-warning'),
+            DiagnosisStatus::NotChecked => $result->urgent() ? array('urgent', 'dashicons-clock') : array(\TuurioId\WordPress\Admin\LimitsScreen::TO_CHECK, 'dashicons-info-outline'),
+            DiagnosisStatus::Hint => $result->urgent() ? array('urgent', 'dashicons-warning') : array(\TuurioId\WordPress\Admin\LimitsScreen::ATTENTION, 'dashicons-info-outline'),
             DiagnosisStatus::Error => array(self::ERROR, 'dashicons-dismiss'),
         };
         echo '<li class="' . esc_attr('is-' . $state) . '"><span class="dashicons ' . esc_attr($icon) . '" aria-hidden="true"></span><div class="tuurio-id-limit">';
-        echo '<h3><span class="screen-reader-text">' . esc_html(self::status($result->status)) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::check_title($result->check, $this->service)) . '</h3>';
-        foreach (self::lines($result, $this->service) as $line) {
+        if ('urgent' === $state) {
+            echo '<strong>' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_state(\TuurioId\WordPress\Admin\LimitsScreen::ATTENTION)) . '</strong>';
+        }
+        echo '<h3><span class="screen-reader-text">' . esc_html(self::status($result->status)) . ': </span>' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::check_title($result->check, $service)) . '</h3>';
+        foreach (self::lines($result, $service) as $line) {
             echo '<p>';
             self::print_line($line, $names);
             echo '</p>';
         }
-        $this->details($result);
+        self::details($result);
         echo '</div></li>';
     }
     /**
@@ -224,7 +218,7 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
      *
      * @return list<string> The names, not escaped.
      */
-    private static function plugin_names(DiagnosisReport $report): array
+    public static function plugin_names(DiagnosisReport $report): array
     {
         $owners = new CallbackOwners(WP_PLUGIN_DIR, WPMU_PLUGIN_DIR);
         $names = array();
@@ -268,13 +262,13 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
      *
      * @param DiagnosisResult $result The result.
      */
-    private function details(DiagnosisResult $result): void
+    private static function details(DiagnosisResult $result): void
     {
-        echo '<details><summary>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::details()) . '</summary><ul>';
+        echo '<details><summary>' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::details()) . '</summary><ul>';
         foreach ($result->details as $name => $value) {
             echo '<li><code>' . esc_html((string) $name) . '</code>: ' . esc_html(is_array($value) ? implode(', ', $value) : (string) $value) . '</li>';
         }
-        echo '<li>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checked_at(\TuurioId\WordPress\Admin\Html::utc($result->checkedAt))) . '</li><li>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::source($result->source)) . '</li></ul></details>';
+        echo '<li>' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::checked_at(\TuurioId\WordPress\Admin\Html::utc($result->checkedAt))) . '</li><li>' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::source($result->source)) . '</li></ul></details>';
     }
     /**
      * Returns the sentence of a result, one line per finding.
@@ -316,60 +310,116 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
             $ok = UserMessage::DiagnosisTestMailSent === $this->message;
             \TuurioId\WordPress\Admin\Html::notice($ok ? 'success' : 'error', \TuurioId\WordPress\Admin\Html::say($this->message, $this->service), !$ok);
         }
+        echo '<p class="tuurio-id-purpose">' . esc_html(\TuurioId\WordPress\Admin\DiagnosisTexts::diagnosis_page('purpose')) . '</p>';
         $overall = $report->overall();
-        $plugins = array_values(array_filter($report->results, static fn(DiagnosisResult $result): bool => in_array($result->check, self::PLUGIN_CHECKS, \true)));
-        $checks = array_values(array_filter($report->results, static fn(DiagnosisResult $result): bool => !in_array($result->check, self::PLUGIN_CHECKS, \true)));
-        $address = AdminPages::tab(self::PAGE, self::TAB_PLUGINS);
-        \TuurioId\WordPress\Admin\Html::tabs(array('checks' => array(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_tab('checks'), AdminPages::url(self::PAGE)), self::TAB_PLUGINS => array(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_tab('plugins'), $address)), $this->plugins ? self::TAB_PLUGINS : 'checks');
-        echo '<div class="notice inline notice-' . esc_attr(self::notice_type($overall)) . '"><p><strong>' . esc_html(self::status($overall)) . '</strong> · ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_overall($overall->value)) . '</p></div>';
-        if ($this->plugins) {
-            echo '<div class="card">';
-            $this->render_plugins();
-            echo '</div></div>';
-            return;
+        $urgent = array_filter($report->results, static fn(DiagnosisResult $result): bool => $result->urgent());
+        // The numbers count the checks this page lists; those about other plugins stand on their page
+        // and count only in the overall state (ANF-WP-211, ANF-KERN-621).
+        $shown = array_values(array_filter($report->results, static fn(DiagnosisResult $result): bool => !self::is_plugin_check($result->check)));
+        $count = array_count_values(array_map(static fn(DiagnosisResult $result): string => $result->status->value, array_filter($shown, static fn(DiagnosisResult $result): bool => !$result->notSwitchedOn)));
+        echo '<div class="notice inline notice-' . esc_attr(self::notice_type($overall, array() !== $urgent)) . '"><p>';
+        if (DiagnosisStatus::Error !== $overall && array() !== $urgent) {
+            echo '<strong>' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_state(\TuurioId\WordPress\Admin\LimitsScreen::ATTENTION)) . '</strong> · ';
         }
-        echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checked_at(\TuurioId\WordPress\Admin\Html::utc($report->ranAt))) . '</p>';
-        $found = count(array_filter($plugins, static fn(DiagnosisResult $result): bool => DiagnosisStatus::Ok !== $result->status));
-        if ($found > 0) {
-            // The overall state counts the other plugins too; the tab of the checks says where they stand.
-            echo '<div class="notice inline notice-warning tuurio-id-diagnosis-plugins"><p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_plugins_found($found)) . ' <a href="' . esc_url($address) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::diagnosis_tab('plugins')) . '</a></p></div>';
-        }
-        $this->results($checks);
+        echo esc_html(\TuurioId\WordPress\Admin\CheckTexts::diagnosis_overall(self::status($overall), $count[DiagnosisStatus::Error->value] ?? 0, $count[DiagnosisStatus::Hint->value] ?? 0, $count[DiagnosisStatus::NotChecked->value] ?? 0, $count[DiagnosisStatus::Ok->value] ?? 0)) . '</p></div>';
+        echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::checked_at(\TuurioId\WordPress\Admin\Html::utc($report->ranAt))) . '</p>';
+        $this->plugins_line($report);
+        $this->results($shown);
         $this->test_sign_in();
         $this->actions();
         echo '</div>';
     }
     /**
-     * Writes the results of the tab of the checks, the core's and those of WordPress, in the card and
-     * the list the tab of the other plugins uses ({@see self::card()}).
+     * Writes the line about the other plugins: how many were recognised, how many wait for a decision,
+     * how the worst of their checks stands, and the way to the page "Other plugins" (ANF-WP-211).
      *
-     * A sentence of several lines, a check of WordPress that names several plugins, has a line per
-     * plugin.
+     * The worst result counts in the overall state of the page and in the state of the start page
+     * (ANF-KERN-621, ANF-KERN-638); the checks themselves stand on the page "Other plugins".
+     *
+     * @param DiagnosisReport $report The report.
+     */
+    private function plugins_line(DiagnosisReport $report): void
+    {
+        $worst = DiagnosisStatus::Ok;
+        $urgent = \false;
+        foreach ($report->results as $result) {
+            if (!self::is_plugin_check($result->check)) {
+                continue;
+            }
+            $urgent = $urgent || $result->urgent();
+            if ($result->status->weight() > $worst->weight()) {
+                $worst = $result->status;
+            }
+        }
+        echo '<div class="notice inline notice-' . esc_attr(self::notice_type($worst, $urgent)) . ' tuurio-id-diagnosis-plugins"><p>';
+        if (DiagnosisStatus::Error !== $worst && $urgent) {
+            echo '<strong>' . esc_html(\TuurioId\WordPress\Admin\LimitsTexts::limits_state(\TuurioId\WordPress\Admin\LimitsScreen::ATTENTION)) . '</strong> · ';
+        }
+        echo esc_html(\TuurioId\WordPress\Admin\DiagnosisTexts::diagnosis_page('plugins_line', (string) count(Detection::found()), (string) count(Decisions::open()), self::status($worst))) . ' <a href="' . esc_url(AdminPages::url(AdminPages::OTHER_PLUGINS)) . '">' . esc_html(\TuurioId\WordPress\Admin\DiagnosisTexts::other_plugins_title()) . '</a></p></div>';
+    }
+    /**
+     * Writes the results of the checks, the core's and those of WordPress, in the card and the list the
+     * page "Other plugins" uses ({@see self::card()}).
+     *
+     * Errors, then hints, then checks that could not run stand first and open, in this order; checks in
+     * order are summarised with their number and fold open (ANF-KERN-621). A check that could not run is
+     * never listed among those in order. A sentence of several lines, a check of WordPress that names
+     * several plugins, has a line per plugin.
      *
      * @param DiagnosisResult[] $results The results.
      */
     private function results(array $results): void
     {
         $names = null === $this->report ? array() : self::plugin_names($this->report);
-        echo '<div class="card"><ul class="tuurio-id-limits-list tuurio-id-plugin-list tuurio-id-results">';
-        foreach ($results as $result) {
-            $this->card($result, $names);
+        $open = array();
+        foreach (array(DiagnosisStatus::Error, DiagnosisStatus::Hint, DiagnosisStatus::NotChecked) as $status) {
+            foreach ($results as $result) {
+                if ($status === $result->status && $result->open()) {
+                    $open[] = $result;
+                }
+            }
         }
-        echo '</ul></div>';
+        $fine = array_values(array_filter($results, static fn(DiagnosisResult $result): bool => DiagnosisStatus::Ok === $result->status));
+        echo '<div class="card">';
+        if (array() !== $open) {
+            echo '<ul class="tuurio-id-limits-list tuurio-id-plugin-list tuurio-id-results">';
+            foreach ($open as $result) {
+                self::card($result, $names, $this->service);
+            }
+            echo '</ul>';
+        }
+        if (array() !== $fine) {
+            echo '<details class="tuurio-id-checks-ok"><summary>' . esc_html(\TuurioId\WordPress\Admin\DiagnosisTexts::diagnosis_ok(count($fine))) . '</summary><ul class="tuurio-id-limits-list tuurio-id-plugin-list tuurio-id-results">';
+            foreach ($fine as $result) {
+                self::card($result, $names, $this->service);
+            }
+            echo '</ul></details>';
+        }
+        // A check that runs only when the operator switches it on, and is not, stands apart with its
+        // reason: neither among what is open nor among what is in order (ANF-KERN-746 (f)).
+        $off = array_values(array_filter($results, static fn(DiagnosisResult $result): bool => $result->notSwitchedOn));
+        if (array() !== $off) {
+            echo '<details class="tuurio-id-checks-off"><summary>' . esc_html(\TuurioId\WordPress\Admin\DiagnosisTexts::diagnosis_off(count($off))) . '</summary><ul class="tuurio-id-limits-list tuurio-id-plugin-list tuurio-id-results">';
+            foreach ($off as $result) {
+                self::card($result, $names, $this->service);
+            }
+            echo '</ul></details>';
+        }
+        echo '</div>';
     }
     /**
      * Writes the result of the last test sign-in, step by step (D10).
      */
     private function test_sign_in(): void
     {
-        echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::test_sign_in()) . '</h2>';
+        echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::test_sign_in()) . '</h2>';
         $test = $this->test;
         if (null === $test) {
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::test_sign_in_none($this->service)) . '</p>';
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::test_sign_in_none($this->service)) . '</p>';
             return;
         }
         $result = $test->asDiagnosis();
-        echo '<p><strong>' . esc_html(implode(' ', self::lines($result, $this->service))) . '</strong> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::checked_at(\TuurioId\WordPress\Admin\Html::utc($test->at))) . '</p><ol class="tuurio-id-check-lines">';
+        echo '<p><strong>' . esc_html(implode(' ', self::lines($result, $this->service))) . '</strong> ' . esc_html(\TuurioId\WordPress\Admin\CheckTexts::checked_at(\TuurioId\WordPress\Admin\Html::utc($test->at))) . '</p><ol class="tuurio-id-check-lines">';
         foreach ($test->steps() as $step) {
             echo '<li>';
             self::print_status_cell($step[1]);
@@ -387,7 +437,7 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
     {
         echo '<div class="tuurio-id-actions tuurio-id-buttons" id="' . esc_attr(\TuurioId\WordPress\Admin\StartScreen::DOWNLOADS_ANCHOR) . '">';
         echo '<a class="button" href="' . esc_url(AdminPages::url(self::PAGE)) . '">' . esc_html(Texts::text(UserMessage::CheckAgain)) . '</a> ';
-        $labels = array('test_sign_in' => \TuurioId\WordPress\Admin\AdminTexts::test_sign_in(), 'test_mail' => \TuurioId\WordPress\Admin\AdminTexts::test_mail(), 'download_support' => \TuurioId\WordPress\Admin\AdminTexts::download_support(), 'download_audit' => \TuurioId\WordPress\Admin\AdminTexts::download_audit(), 'download_handover' => \TuurioId\WordPress\Admin\AdminTexts::download_handover());
+        $labels = array('test_sign_in' => \TuurioId\WordPress\Admin\CheckTexts::test_sign_in(), 'test_mail' => \TuurioId\WordPress\Admin\CheckTexts::test_mail(), 'download_support' => \TuurioId\WordPress\Admin\CheckTexts::download_support(), 'download_audit' => \TuurioId\WordPress\Admin\CheckTexts::download_audit(), 'download_handover' => \TuurioId\WordPress\Admin\CheckTexts::download_handover());
         foreach ($labels as $form => $label) {
             if (isset($this->tokens[$form])) {
                 \TuurioId\WordPress\Admin\Html::form($form, $this->tokens[$form]);
@@ -425,7 +475,7 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
     {
         $icon = match ($status) {
             DiagnosisStatus::Ok => 'dashicons-yes-alt',
-            DiagnosisStatus::Hint => 'dashicons-warning',
+            DiagnosisStatus::Hint => 'dashicons-info-outline',
             DiagnosisStatus::Error => 'dashicons-dismiss',
             DiagnosisStatus::NotChecked => 'dashicons-minus',
         };
@@ -435,16 +485,16 @@ final class DiagnosisScreen implements \TuurioId\WordPress\Admin\Screen
      * Returns the class of the notice of the overall state.
      *
      * @param DiagnosisStatus $status The state.
+     * @param bool            $urgent Whether a finding needs attention now.
      *
      * @return string `success`, `warning`, `error` or `info`.
      */
-    private static function notice_type(DiagnosisStatus $status): string
+    private static function notice_type(DiagnosisStatus $status, bool $urgent): string
     {
         return match ($status) {
             DiagnosisStatus::Ok => 'success',
-            DiagnosisStatus::Hint => 'warning',
             DiagnosisStatus::Error => 'error',
-            DiagnosisStatus::NotChecked => 'info',
+            DiagnosisStatus::Hint, DiagnosisStatus::NotChecked => $urgent ? 'warning' : 'info',
         };
     }
     // phpcs:enable

@@ -4,8 +4,8 @@ namespace TuurioIdVendor;
 
 /**
  * Plugin Name:          Tuurio ID – Passkey Login, SSO & 2FA
- * Description:          Sign-in through Tuurio ID for WordPress, with support for other plugins.
- * Version:              1.1.0
+ * Description:          WordPress login with Tuurio ID and support for other plugins.
+ * Version:              1.3.0
  * Requires at least:    7.0
  * Requires PHP:         8.2
  * Author:               Tuurio
@@ -13,7 +13,7 @@ namespace TuurioIdVendor;
  * License URI:          https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain:          tuurio-id-passkey-login-sso-2fa
  * Network:              true
- * WC requires at least: 10.0
+ * WC requires at least: 11.1
  * WC tested up to:      11.2
  *
  * Main file of the plugin. Use cases UC-40 and UC-04; requirements ANF-WP-409 (header: minimum
@@ -34,7 +34,7 @@ namespace TuurioIdVendor;
 if (\version_compare((string) \phpversion(), '8.2', '<')) {
     add_action('admin_notices', function () {
         if (current_user_can('activate_plugins')) {
-            echo '<div class="notice notice-error"><p>' . esc_html__('Tuurio ID needs PHP 8.2 or newer and is not running. Please ask your host to update PHP.', 'tuurio-id-passkey-login-sso-2fa') . '</p></div>';
+            echo '<div class="notice notice-error"><p>' . esc_html__('Tuurio ID isn\'t running because this site uses a PHP version older than 8.2. Ask your hosting provider to update PHP to 8.2 or later.', 'tuurio-id-passkey-login-sso-2fa') . '</p></div>';
         }
     });
     return;

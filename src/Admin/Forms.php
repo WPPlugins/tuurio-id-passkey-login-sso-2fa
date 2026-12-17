@@ -5,7 +5,8 @@
  *
  * Use cases UC-01 (guided way, limits at the end), UC-02 and UC-07 (settings, file), UC-03
  * (diagnosis, test sign-in, test e-mail, reports), UC-05 (switching off), UC-06 (tenant change),
- * UC-08 and UC-24 (own account, checklist, new link after the emergency access), UC-20 to UC-22
+ * UC-01 F8 (the change to a new client of the same tenant,
+ * ANF-KERN-749), UC-08 and UC-24 (own account, checklist, new link after the emergency access), UC-20 to UC-22
  * (waiting room, links) and UC-25 (four-eyes requests). Requirements ANF-WP-106 (only administrators;
  * in a network the installation only super administrators; every change checked with a nonce),
  * ANF-WP-402 (every form carries a nonce of WordPress), ANF-KERN-429 (and the core's protection
@@ -30,6 +31,7 @@ use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\AdminPages;
+use TuurioId\WordPress\Checks\PasswordLockOverriddenCheck;
 use TuurioId\WordPress\CoreServices;
 use TuurioId\WordPress\Notices;
 use TuurioId\WordPress\RemovePluginOperation;
@@ -40,6 +42,7 @@ use TuurioId\WordPress\Response;
 use TuurioId\WordPress\SecondStepLock;
 use TuurioId\WordPress\SettingsScreen;
 use TuurioId\WordPress\OtherPlugins\Decisions;
+use TuurioId\WordPress\OtherPlugins\TabsSeen;
 use TuurioId\WordPress\SetupScreen;
 /**
  * Checks the nonce and the capability of a form and hands it to the core.
@@ -76,7 +79,7 @@ final class Forms
     /**
      * Each form mapped to the page whose capability it needs.
      */
-    public const FORMS = array('guided_start' => AdminPages::SETUP, 'guided_proceed' => AdminPages::SETUP, 'guided_cancel' => AdminPages::SETUP, 'risks_confirm' => AdminPages::LIMITS, 'settings_save' => AdminPages::SETTINGS, 'settings_import' => AdminPages::SETTINGS, 'settings_export' => AdminPages::SETTINGS, 'own_link_start' => AdminPages::SETTINGS, 'own_link_confirm' => AdminPages::SETTINGS, 'hardening_tick' => AdminPages::SETTINGS, 'administer_alone' => AdminPages::SETTINGS, 'emergency_relink' => AdminPages::SETTINGS, 'tenant_change' => AdminPages::SETTINGS, 'other_plugin_choose' => AdminPages::OTHER_PLUGINS, 'waiting_decide' => AdminPages::WAITING, 'waiting_reject_many' => AdminPages::WAITING, 'waiting_revoke' => AdminPages::WAITING, 'unlink' => AdminPages::LINKS, 'address_confirm' => AdminPages::LINKS, 'orphan_remove' => AdminPages::LINKS, 'test_sign_in' => AdminPages::DIAGNOSIS, 'test_mail' => AdminPages::DIAGNOSIS, 'download_support' => AdminPages::DIAGNOSIS, 'download_audit' => AdminPages::DIAGNOSIS, 'download_handover' => AdminPages::DIAGNOSIS, 'four_eyes_decide' => AdminPages::APPROVALS, 'switch_off' => AdminPages::SWITCH_OFF, 'unlock_account' => AdminPages::SWITCH_OFF, 'dismiss_notice' => '');
+    public const FORMS = array('guided_start' => AdminPages::SETUP, 'guided_proceed' => AdminPages::SETUP, 'guided_cancel' => AdminPages::SETUP, 'renewal_start' => AdminPages::SETTINGS, 'renewal_proceed' => AdminPages::SETTINGS, 'renewal_cancel' => AdminPages::SETTINGS, 'update_note_done' => AdminPages::SETTINGS, 'risks_confirm' => AdminPages::LIMITS, 'settings_save' => AdminPages::SETTINGS, 'entries_save' => AdminPages::SETTINGS, 'settings_import' => AdminPages::SETTINGS, 'settings_export' => AdminPages::SETTINGS, 'own_link_start' => AdminPages::SETTINGS, 'own_link_confirm' => AdminPages::SETTINGS, 'hardening_tick' => AdminPages::SETTINGS, 'administer_alone' => AdminPages::SETTINGS, 'emergency_relink' => AdminPages::SETTINGS, 'tenant_change' => AdminPages::SETTINGS, 'other_plugin_choose' => AdminPages::OTHER_PLUGINS, 'waiting_decide' => AdminPages::WAITING, 'waiting_reject_many' => AdminPages::WAITING, 'waiting_revoke' => AdminPages::WAITING, 'unlink' => AdminPages::LINKS, 'address_confirm' => AdminPages::LINKS, 'orphan_remove' => AdminPages::LINKS, 'test_sign_in' => AdminPages::DIAGNOSIS, 'test_mail' => AdminPages::DIAGNOSIS, 'download_support' => AdminPages::DIAGNOSIS, 'download_audit' => AdminPages::DIAGNOSIS, 'download_handover' => AdminPages::DIAGNOSIS, 'incident_seen' => AdminPages::OTHER_PLUGINS, 'four_eyes_decide' => AdminPages::APPROVALS, 'switch_off' => AdminPages::SWITCH_OFF, 'unlock_account' => AdminPages::SWITCH_OFF, 'dismiss_notice' => '');
     /**
      * Prevents instances; the class offers static entry points only.
      */
@@ -100,13 +103,14 @@ final class Forms
         $action = current_action();
         $form = is_string($action) ? substr($action, strlen('admin_post_' . self::ACTION_PREFIX)) : '';
         $core = CoreServices::instance();
+        $request = null;
         try {
-            $response = self::handle($core, $form, self::request($form));
+            $request = self::request($form);
+            $response = self::handle($core, $form, $request);
         } catch (\Throwable $failure) {
-            // An unexpected failure ends on the form's page with a message and a log entry, never on
-            // WordPress's page of a critical error (ANF-KERN-502).
-            $page = self::FORMS[$form] ?? '';
-            $response = \TuurioId\WordPress\Admin\FormFailure::answer($core, $form, '' === $page ? admin_url() : AdminPages::url($page), $failure);
+            // An unexpected failure ends on the page and tab the form returns to after success, with a
+            // message and a log entry, never on WordPress's page of a critical error (ANF-KERN-502).
+            $response = \TuurioId\WordPress\Admin\FormFailure::answer($core, $form, self::back($form, $request), $failure);
         }
         self::send($response);
     }
@@ -133,30 +137,42 @@ final class Forms
             return Notices::dismiss($core, $request);
         }
         if (!current_user_can(AdminPages::capability($page))) {
-            wp_die(esc_html(\TuurioId\WordPress\Admin\AdminTexts::not_allowed()), 403);
+            wp_die(esc_html(\TuurioId\WordPress\Admin\CheckTexts::not_allowed()), 403);
         }
-        $tab = self::tab();
         if (in_array($form, array('guided_start', 'guided_proceed'), \true) && (new SecondStepLock())->blocked()) {
             // No website is connected while another plugin has a second step of its own on; the notice on
             // the setup names the plugin and its switch (ANF-WP-210).
             return $core->responses->redirect(AdminPages::url(AdminPages::SETUP));
         }
+        if (in_array($form, array('renewal_start', 'renewal_proceed'), \true) && (new SecondStepLock())->blocked()) {
+            // Nor does a connected website change to a new client then: its probe sign-in is a sign-in
+            // (ANF-WP-210, ANF-KERN-749 (e)).
+            return $core->responses->redirect(\TuurioId\WordPress\Admin\ConnectionTab::renewal_page());
+        }
         $response = match ($form) {
-            'guided_start' => $core->guided_setup->start($request, AdminPages::url(AdminPages::SETUP, SetupScreen::STEP_GUIDED)),
-            'guided_proceed' => $core->guided_setup->proceed($request, AdminPages::url(AdminPages::SETUP, SetupScreen::STEP_GUIDED)),
-            'guided_cancel' => $core->guided_setup->cancel($request, AdminPages::url(AdminPages::SETUP, SetupScreen::STEP_GUIDED)),
-            'risks_confirm' => self::confirm_risks($core, $request, $tab),
-            'settings_save' => $core->settings_editor->save($request, AdminPages::tab(AdminPages::SETTINGS, $tab, self::area_args())),
-            'settings_import' => $core->settings_editor->import($request, AdminPages::tab(AdminPages::SETTINGS, 'connection')),
-            'settings_export' => self::download($core, $request, $form, AdminPages::tab(AdminPages::SETTINGS, 'connection'), static fn(): ?DownloadFile => $core->settings_editor->export()),
-            'own_link_start' => $core->own_admin_link->start($request, self::own_account_page($tab)),
-            'own_link_confirm' => $core->own_admin_link->confirm($request, self::own_account_page($tab)),
-            'hardening_tick' => self::with_message($core, self::own_account_page($tab), $core->hardening->tick($request) ? null : UserMessage::SetupExpired),
+            'guided_start' => $core->guided_setup->start($request, self::back($form)),
+            'guided_proceed' => $core->guided_setup->proceed($request, self::back($form)),
+            'guided_cancel' => $core->guided_setup->cancel($request, self::back($form)),
+            // The change to a new client goes through the guided way of the core and leads back to the tab
+            // of the connection (ANF-KERN-749).
+            'renewal_start' => $core->guided_setup->start($request, self::back($form)),
+            'renewal_proceed' => $core->guided_setup->proceed($request, self::back($form)),
+            'renewal_cancel' => $core->guided_setup->cancel($request, self::back($form)),
+            'update_note_done' => self::update_note_done($core, $request),
+            'risks_confirm' => self::confirm_risks($core, $request),
+            'settings_save' => $core->settings_editor->save($request, self::back($form)),
+            // The entry points of another plugin, saved in its tab on the page "Other plugins" (ANF-WP-516 (a)).
+            'entries_save' => self::entries_saved($core->settings_editor->save($request, self::back($form))),
+            'settings_import' => $core->settings_editor->import($request, self::back($form)),
+            'settings_export' => self::download($core, $request, $form, self::back($form), static fn(): ?DownloadFile => $core->settings_editor->export()),
+            'own_link_start' => $core->own_admin_link->start($request, self::back($form)),
+            'own_link_confirm' => $core->own_admin_link->confirm($request, self::back($form)),
+            'hardening_tick' => self::with_message($core, self::back($form), $core->hardening->tick($request) ? null : UserMessage::SetupExpired),
             // "I administer alone": the core checks the form's protection value, the right and that no further
             // administrator is connected; a refusal gets the message of an expired form (ANF-KERN-426 (d)).
-            'administer_alone' => self::with_message($core, self::own_account_page($tab), $core->further->confirmAlone($request) ? null : UserMessage::SetupExpired),
-            'emergency_relink' => null === self::redeem($core, $request, $form) ? self::with_message($core, self::own_account_page($tab), UserMessage::SetupExpired) : $core->own_admin_link->startRelink($request, self::own_account_page($tab)),
-            'tenant_change' => $core->accounts->tenantChange->start($request, AdminPages::tab(AdminPages::SETTINGS, 'tenant-change')),
+            'administer_alone' => self::with_message($core, self::back($form), $core->further->confirmAlone($request) ? null : UserMessage::SetupExpired),
+            'emergency_relink' => null === self::redeem($core, $request, $form) ? self::with_message($core, self::back($form), UserMessage::SetupExpired) : $core->own_admin_link->startRelink($request, self::back($form)),
+            'tenant_change' => $core->accounts->tenantChange->start($request, self::back($form)),
             'other_plugin_choose' => self::other_plugin($core, $request),
             'waiting_decide' => $core->accounts->waitingRoom->decide($request, AdminPages::url(AdminPages::WAITING)),
             'waiting_reject_many' => self::with_message($core, AdminPages::url(AdminPages::WAITING), $core->accounts->waitingRoom->rejectMany($request)),
@@ -169,12 +185,36 @@ final class Forms
             'download_support' => self::download($core, $request, $form, AdminPages::url(AdminPages::DIAGNOSIS), static fn(): ?DownloadFile => $core->support_report->build()),
             'download_audit' => self::download($core, $request, $form, AdminPages::url(AdminPages::DIAGNOSIS), static fn(): ?DownloadFile => $core->audit_report->file()),
             'download_handover' => self::download($core, $request, $form, AdminPages::url(AdminPages::DIAGNOSIS), static fn(): ?DownloadFile => $core->handover->build()),
+            'incident_seen' => self::incident_seen($core, $request),
             'four_eyes_decide' => $core->four_eyes->decide($request, AdminPages::url(AdminPages::APPROVALS)),
             'switch_off' => self::switch_off($core, $request),
-            default => $core->switch_off->unlock($request, AdminPages::url(AdminPages::SWITCH_OFF)),
+            'unlock_account' => $core->switch_off->unlock($request, AdminPages::url(AdminPages::SWITCH_OFF)),
+            // A form of the list without its own branch does nothing, above all it unlocks no account.
+            default => throw new \InvalidArgumentException('Not a form of the plugin'),
         };
         // A removal approved on this request, by the four-eyes approval, leads to its final notice (ANF-KERN-629 (3)).
         return RemovePluginOperation::lead_to_outcome($core, $response);
+    }
+    /**
+     * Confirms the note after the update about the entry points of WordPress (ANF-KERN-607 "Update",
+     * ANF-KERN-638 (b)).
+     *
+     * @param CoreServices           $core    The core's services.
+     * @param ServerRequestInterface $request The form as sent.
+     *
+     * @return ResponseInterface The redirect to the tab "New accounts"; with the message of an expired
+     *                           form if the protection value does not hold.
+     *
+     * @throws \RuntimeException If the settings cannot be written.
+     */
+    private static function update_note_done(CoreServices $core, ServerRequestInterface $request): ResponseInterface
+    {
+        $back = self::back('update_note_done');
+        if (null === self::redeem($core, $request, 'update_note_done')) {
+            return self::with_message($core, $back, UserMessage::SetupExpired);
+        }
+        $core->system_entries->done();
+        return $core->responses->redirect($back);
     }
     /**
      * Issues a protection value the binding checks itself, bound to the current session.
@@ -284,6 +324,66 @@ final class Forms
         return Request::build('POST', $uri, 'application/x-www-form-urlencoded', Request::from_globals($uri)->getCookieParams(), http_build_query(array(FormTokens::FIELD => $token, \TuurioId\WordPress\Admin\WaitingRoomScreen::ENTRIES_FIELD => implode(',', $keys)), '', '&'));
     }
     /**
+     * Records that the tab of another plugin was saved once, so that it no longer says "Please have a
+     * look once" (ANF-WP-211), and passes the answer of the save on unchanged.
+     *
+     * @param ResponseInterface $response The answer of the save.
+     *
+     * @return ResponseInterface The same answer.
+     */
+    private static function entries_saved(ResponseInterface $response): ResponseInterface
+    {
+        TabsSeen::mark(\TuurioId\WordPress\Admin\Html::requested_text(\TuurioId\WordPress\Admin\OtherPluginsScreen::PLUGIN_PARAMETER));
+        return $response;
+    }
+    /**
+     * Returns the page and tab a form returns to, after success and after an unexpected failure alike.
+     *
+     * The one definition of the way back per form (ANF-WP-516 (a), ANF-KERN-502): a form of a tab leads
+     * back to that tab, the entry points of another plugin and a decision about one to its tab on the
+     * page "Other plugins", and every other form to its page.
+     *
+     * @param string                      $form    One of the keys of {@see self::FORMS}.
+     * @param ServerRequestInterface|null $request The form as sent, where it names the plugin of a
+     *                                             decision; null if it could not be read.
+     *
+     * @return string The address on this website.
+     */
+    private static function back(string $form, ?ServerRequestInterface $request = null): string
+    {
+        $tab = self::tab();
+        return match ($form) {
+            'guided_start', 'guided_proceed', 'guided_cancel' => AdminPages::url(AdminPages::SETUP, SetupScreen::STEP_GUIDED),
+            'renewal_start', 'renewal_proceed', 'renewal_cancel' => \TuurioId\WordPress\Admin\ConnectionTab::renewal_page(),
+            'update_note_done' => AdminPages::tab(AdminPages::SETTINGS, SettingsScreen::NEW_ACCOUNTS),
+            'settings_save' => AdminPages::tab(AdminPages::SETTINGS, $tab, self::area_args()),
+            'entries_save' => AdminPages::url(AdminPages::OTHER_PLUGINS, '', array_merge(self::area_args(), array(\TuurioId\WordPress\Admin\OtherPluginsScreen::PLUGIN_PARAMETER => \TuurioId\WordPress\Admin\Html::requested_text(\TuurioId\WordPress\Admin\OtherPluginsScreen::PLUGIN_PARAMETER)))),
+            'settings_import', 'settings_export' => AdminPages::tab(AdminPages::SETTINGS, 'connection'),
+            'own_link_start', 'own_link_confirm', 'hardening_tick', 'administer_alone', 'emergency_relink' => self::own_account_page($tab),
+            'tenant_change' => AdminPages::tab(AdminPages::SETTINGS, 'tenant-change'),
+            'other_plugin_choose' => AdminPages::url(AdminPages::OTHER_PLUGINS, '', array_filter(array(\TuurioId\WordPress\Admin\OtherPluginsScreen::PLUGIN_PARAMETER => self::chosen_plugin($request)))),
+            default => '' === (self::FORMS[$form] ?? '') ? admin_url() : AdminPages::url(self::FORMS[$form]),
+        };
+    }
+    /**
+     * Returns the plugin a decision about another plugin names.
+     *
+     * @param ServerRequestInterface|null $request The form as sent, or null if it could not be read.
+     *
+     * @return string The identifier of the plugin, or an empty string.
+     */
+    private static function chosen_plugin(?ServerRequestInterface $request): string
+    {
+        if (null === $request) {
+            return '';
+        }
+        try {
+            return sanitize_text_field(FormFields::fromPost($request, array(ExtensionNotices::ID_FIELD), self::MAX_BODY_BYTES)[ExtensionNotices::ID_FIELD] ?? '');
+        } catch (InvalidInput) {
+            return '';
+        }
+    }
+    /**
      * Returns the tab the form's address names, if it is one of the plugin's.
      *
      * @return string The tab's key, or an empty string.
@@ -291,7 +391,7 @@ final class Forms
     private static function tab(): string
     {
         $tab = \TuurioId\WordPress\Admin\Html::requested(AdminPages::TAB_PARAMETER);
-        return in_array($tab, array('connection', 'my-account', 'sign-in', 'security', 'tenant-change', SetupScreen::STEP_OWN_ACCOUNT, SetupScreen::STEP_SECURE_TUURIO, SetupScreen::STEP_SECURE_HERE, 'limits', 'done'), \true) ? $tab : '';
+        return in_array($tab, array('connection', 'my-account', SettingsScreen::NEW_ACCOUNTS, SettingsScreen::HELP_MAILS, 'security', 'tenant-change', SetupScreen::STEP_OWN_ACCOUNT), \true) ? $tab : '';
     }
     /**
      * Returns the area the form's address names, for the answer of the settings of an area.
@@ -304,8 +404,8 @@ final class Forms
         return '' === $area ? array() : array(SettingsScreen::AREA_PARAMETER => $area);
     }
     /**
-     * Returns the page of the own account a form leads back to: the step of the setup it stood on (the
-     * own account, or one of the two pages that secure the access), or the settings.
+     * Returns the page of the own account a form leads back to: the step of the setup on the own
+     * account if it stood there, otherwise the tab "Your access" of the settings.
      *
      * @param string $tab The tab the form's address names.
      *
@@ -313,7 +413,7 @@ final class Forms
      */
     private static function own_account_page(string $tab): string
     {
-        return in_array($tab, array(SetupScreen::STEP_OWN_ACCOUNT, SetupScreen::STEP_SECURE_TUURIO, SetupScreen::STEP_SECURE_HERE), \true) ? AdminPages::url(AdminPages::SETUP, $tab) : AdminPages::tab(AdminPages::SETTINGS, 'my-account');
+        return SetupScreen::STEP_OWN_ACCOUNT === $tab ? AdminPages::url(AdminPages::SETUP, $tab) : AdminPages::tab(AdminPages::SETTINGS, 'my-account');
     }
     /**
      * Keeps the decision of an administrator about another plugin and leads back to its page
@@ -329,12 +429,7 @@ final class Forms
     private static function other_plugin(CoreServices $core, ServerRequestInterface $request): ResponseInterface
     {
         $kept = Decisions::choose($request);
-        try {
-            $id = sanitize_text_field(FormFields::fromPost($request, array(ExtensionNotices::ID_FIELD), self::MAX_BODY_BYTES)[ExtensionNotices::ID_FIELD] ?? '');
-        } catch (InvalidInput) {
-            $id = '';
-        }
-        $args = array_filter(array(\TuurioId\WordPress\Admin\OtherPluginsScreen::PLUGIN_PARAMETER => $id, \TuurioId\WordPress\Admin\OtherPluginsScreen::REFUSED_PARAMETER => $kept ? '' : '1'), static fn(string $value): bool => '' !== $value);
+        $args = array_filter(array(\TuurioId\WordPress\Admin\OtherPluginsScreen::PLUGIN_PARAMETER => self::chosen_plugin($request), \TuurioId\WordPress\Admin\OtherPluginsScreen::REFUSED_PARAMETER => $kept ? '' : '1'), static fn(string $value): bool => '' !== $value);
         return $core->responses->redirect(AdminPages::url(AdminPages::OTHER_PLUGINS, '', $args));
     }
     /**
@@ -374,22 +469,18 @@ final class Forms
         return $response;
     }
     /**
-     * Confirms the limits shown at the end of the setup or on their own page.
+     * Confirms the limits on their own page; the confirmation is voluntary and no step of the setup
+     * waits for it (ANF-KERN-634 (1)).
      *
      * @param CoreServices           $core    The core's services.
      * @param ServerRequestInterface $request The form as sent.
-     * @param string                 $tab     The step of the setup the form stood on (`secure-here`, or
-     *                                        `limits` from a page shown before that name), or another tab.
      *
-     * @return ResponseInterface The redirect to the end of the setup or back to its step, or to the
-     *                           page of the limits.
+     * @return ResponseInterface The redirect back to the page of the limits.
      */
-    private static function confirm_risks(CoreServices $core, ServerRequestInterface $request, string $tab): ResponseInterface
+    private static function confirm_risks(CoreServices $core, ServerRequestInterface $request): ResponseInterface
     {
         $confirmed = $core->residual_risks->confirm($request);
-        $in_setup = SetupScreen::STEP_SECURE_HERE === SetupScreen::known_step($tab);
-        $page = $in_setup ? AdminPages::url(AdminPages::SETUP, $confirmed ? SetupScreen::STEP_DONE : SetupScreen::STEP_SECURE_HERE) : AdminPages::url(AdminPages::LIMITS);
-        return self::with_message($core, $page, $confirmed ? null : UserMessage::SetupExpired);
+        return self::with_message($core, AdminPages::url(AdminPages::LIMITS), $confirmed ? null : UserMessage::SetupExpired);
     }
     /**
      * Starts the test sign-in after checking the protection value (ANF-KERN-622).
@@ -418,6 +509,30 @@ final class Forms
         $page = AdminPages::url(AdminPages::DIAGNOSIS);
         $result = null === self::redeem($core, $request, 'test_mail') ? null : $core->test_mail->send();
         return $core->responses->withMessage($page, null === $result ? UserMessage::SetupExpired : $result->message ?? UserMessage::DiagnosisTestMailFailed);
+    }
+    /**
+     * Marks the last case of a sign-in let through against the lock as seen, after checking the
+     * protection value (ANF-WP-213, ANF-KERN-638 (a)).
+     *
+     * @param CoreServices           $core    The core's services.
+     * @param ServerRequestInterface $request The form as sent.
+     *
+     * @return ResponseInterface The redirect to the page "Other plugins", where the check stands.
+     */
+    private static function incident_seen(CoreServices $core, ServerRequestInterface $request): ResponseInterface
+    {
+        $page = AdminPages::url(AdminPages::OTHER_PLUGINS);
+        if (null === self::redeem($core, $request, 'incident_seen')) {
+            return $core->responses->withMessage($page, UserMessage::SetupExpired);
+        }
+        try {
+            $fields = FormFields::fromPost($request, array(PasswordLockOverriddenCheck::SEEN_FIELD), self::MAX_BODY_BYTES);
+        } catch (InvalidInput) {
+            $fields = array();
+        }
+        $shown = $fields[PasswordLockOverriddenCheck::SEEN_FIELD] ?? '';
+        PasswordLockOverriddenCheck::mark_seen($shown);
+        return $core->responses->redirect($page);
     }
     /**
      * Hands out a file after checking the protection value.

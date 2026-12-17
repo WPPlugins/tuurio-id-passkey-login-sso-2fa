@@ -85,7 +85,7 @@ final class ApprovePage
             /* translators: %s: Date and time. */
             $asked_on = sprintf(__('Requested on: %s', 'tuurio-id-passkey-login-sso-2fa'), self::date($item->createdAt));
             /* translators: %s: Date and time. */
-            $open_until = sprintf(__('Open until: %s', 'tuurio-id-passkey-login-sso-2fa'), self::date($item->expiresAt));
+            $open_until = sprintf(__('Expires: %s', 'tuurio-id-passkey-login-sso-2fa'), self::date($item->expiresAt));
             $body .= '<section class="wp-block-group">' . \TuurioId\WordPress\Pages\Markup::paragraph(\TuurioId\WordPress\Pages\Markup::text($item->summary, $service, ...$item->summaryParameters)) . '<ul>' . '<li>' . esc_html($asked_by) . '</li>' . '<li>' . esc_html($asked_on) . '</li>' . '<li>' . esc_html($open_until) . '</li>' . '</ul>' . \TuurioId\WordPress\Pages\Markup::form(Site::address(self::PAGE)) . \TuurioId\WordPress\Pages\Markup::form_token($item->formToken->value) . \TuurioId\WordPress\Pages\Markup::nonce(self::NONCE_ACTION) . '<p>' . implode(' ', $buttons) . '</p>' . '</form></section>';
         }
         return new \TuurioId\WordPress\Pages\PageView(__('Two-person approval', 'tuurio-id-passkey-login-sso-2fa'), $body, $page->headers(), $page->setCookies());

@@ -32,14 +32,14 @@ final class HostTexts
      * Returns the hint that the website's address must begin with `https://` (ANF-KERN-430: the core
      * forms the addresses for Tuurio only from an `https` address).
      *
-     * @return string The text, with the name of the provider filled in.
+     * @return string The text, with the name of the product filled in (ANF-KERN-610).
      */
     public static function address_not_https(): string
     {
         return sprintf(
-            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-            __('The address of this website under Settings → General begins with http://. %1$s connects only websites whose address begins with https://. Change the address to https://; ask your host if you are unsure.', 'tuurio-id-passkey-login-sso-2fa'),
-            \TuurioId\WordPress\Wording::provider()
+            /* translators: 1: The name of the product, Tuurio ID. */
+            __('“%1$s” requires HTTPS. In Settings → General, start the address with https:// instead of http://, or ask your hosting provider if unsure.', 'tuurio-id-passkey-login-sso-2fa'),
+            \TuurioId\WordPress\Wording::product()
         );
     }
     /**
@@ -49,7 +49,7 @@ final class HostTexts
      */
     public static function secret_key_hint(): string
     {
-        return __('To store the client secret encrypted, add this line to the configuration file of your website, wp-config.php (ask your host if you are unsure):', 'tuurio-id-passkey-login-sso-2fa');
+        return __('To encrypt the client secret before saving it, add this line to the configuration file wp-config.php. If unsure, ask your hosting provider.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the recommendation of a scheduled task of the server (ANF-WP-405 (3)).
@@ -58,6 +58,6 @@ final class HostTexts
      */
     public static function cron_recommendation(): string
     {
-        return __('Set up a scheduled task on the server (cron job), so that the regular checks also run when nobody visits the website.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('Set up a scheduled task on the server so that the regular checks also run when nobody visits the website.', 'tuurio-id-passkey-login-sso-2fa');
     }
 }

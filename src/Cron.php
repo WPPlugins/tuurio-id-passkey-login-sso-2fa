@@ -9,7 +9,8 @@
  * and without a scheduled task of the server no check runs, residual risk OP-WP-06), ANF-KERN-623 (the
  * checks run without the diagnosis being called), ANF-WP-414 (the clean-up of expired entries,
  * ended sessions and old log entries) and ANF-KERN-634 (3) (a case of the limits the plugin notices
- * while it runs is reported to the core, which mails the administrators once per case).
+ * while it runs is reported to the core, which mails the administrators once per case; a case is over
+ * only after seven days without a notice).
  *
  * @package TuurioId\WordPress
  * @license GPL-2.0-or-later
@@ -115,11 +116,37 @@ final class Cron
         }
     }
     /**
-     * Removes the event from the schedule.
+     * Removes the event from the schedule, in a network from the schedule of every site.
      */
     public static function unschedule(): void
     {
-        wp_clear_scheduled_hook(self::HOOK);
+        if (!is_multisite()) {
+            wp_clear_scheduled_hook(self::HOOK);
+            return;
+        }
+        // WordPress keeps the schedule per site, and every site a request reached scheduled the event;
+        // the deactivation for the network removes it from each site of this network (network review M-6).
+        try {
+            $sites = \TuurioId\WordPress\NetworkSites::query(array('network_id' => get_current_network_id()));
+            $clear = static fn(): bool => \false !== wp_clear_scheduled_hook(self::HOOK);
+            if (!$sites->clean(static fn(): bool => \TuurioId\WordPress\NetworkSites::without_switch($clear))) {
+                self::failed('unschedule', new \RuntimeException('Incomplete network unscheduling'));
+            }
+        } catch (\Throwable $failure) {
+            self::failed('unschedule', $failure);
+        }
+    }
+    /**
+     * Tells whether this site runs the clean-up of the plugin's tables.
+     *
+     * The tables are shared by every site of a network; the main site cleans them, so that the hourly
+     * event of every site does not scan them once more (network review M-6, ANF-WP-414).
+     *
+     * @return bool True on a single site and on the main site of a network.
+     */
+    public static function cleans_shared_tables(): bool
+    {
+        return !is_multisite() || is_main_site();
     }
     /**
      * Runs the checks in this request if they are overdue, and hands every request to the core's
@@ -137,6 +164,10 @@ final class Cron
         $now = time();
         if (!is_numeric($last)) {
             update_option(self::LAST_RUN_OPTION, $now, \true);
+            if (is_multisite()) {
+                // A new site can be the first visitor to an already overdue network.
+                self::core_tasks(\false);
+            }
             return;
         }
         if ($now - (int) $last > self::OVERDUE_INTERVALS * self::INTERVAL) {
@@ -146,23 +177,158 @@ final class Cron
             } finally {
                 self::$late = \false;
             }
+            self::postpone($now);
             return;
         }
-        self::request_tasks();
+        self::core_tasks(\false);
     }
     /**
-     * Hands the request to the core, which runs its due tasks with a short interval (ANF-KERN-730).
+     * Moves an overdue scheduled run to one interval after the run this request caught up with
+     * (ANF-WP-405 criterion (2)).
      *
-     * The core never throws here; a failure of the plugin's own services is logged with its class
-     * only and the request goes on (ANF-KERN-631).
+     * The scheduler of WordPress starts its due events later in the same request (`_wp_cron` on
+     * `wp_loaded` with priority 20, after this hook with 10) and would otherwise run the checks a second
+     * time. That second run would count as on time and end the case of the overdue scheduler at once.
+     * An event that is not due yet stays as it is; a missing one is scheduled again. The new event is
+     * scheduled before the old one is removed: if another plugin refuses the new one through the filters
+     * of the scheduler, the old one stays, the checks run once more and the e-mail still comes once,
+     * because the case ends only after days without a notice.
+     *
+     * @param int $now The start of the run this request caught up with, as a Unix timestamp.
      */
-    private static function request_tasks(): void
+    private static function postpone(int $now): void
+    {
+        $next = wp_next_scheduled(self::HOOK);
+        if (\false !== $next && $next > $now) {
+            return;
+        }
+        if (\true !== wp_schedule_event($now + self::INTERVAL, 'hourly', self::HOOK)) {
+            return;
+        }
+        if (\false !== $next) {
+            wp_unschedule_event($next, self::HOOK);
+        }
+    }
+    /**
+     * Runs shared tasks on the main site, including when a visit catches up with the scheduler.
+     *
+     * WordPress switches site options but keeps the request's language. Mail uses the main site's
+     * language unless the recipient chose one (ANF-KERN-737). The binding's own checks, timers and
+     * the rest of the request stay on the calling site.
+     *
+     * @param bool $scheduled Only an actual call of the scheduler updates its last call (ANF-KERN-730).
+     */
+    private static function core_tasks(bool $scheduled): void
     {
         try {
-            \TuurioId\WordPress\CoreServices::instance()->periodic_tasks->onRequest();
+            $core = \TuurioId\WordPress\CoreServices::instance();
+            $run = static function () use ($core, $scheduled): void {
+                if ($scheduled) {
+                    $core->periodic_tasks->run();
+                } else {
+                    $core->periodic_tasks->onRequest();
+                }
+            };
+            if (!is_multisite()) {
+                $run();
+                return;
+            }
+            self::network_tasks($core, $run);
         } catch (\Throwable $failure) {
             self::failed('periodic_tasks', $failure);
         }
+    }
+    /**
+     * Enters the main site only after a task is due and has its marker (ANF-KERN-136, 730, 737).
+     *
+     * @param CoreServices $core The services that share the store.
+     * @param \Closure     $run  The scheduler or the request hook.
+     * @phpstan-param \Closure(): void $run
+     */
+    private static function network_tasks(\TuurioId\WordPress\CoreServices $core, \Closure $run): void
+    {
+        $depth = self::switch_depth();
+        $caller = \TuurioId\WordPress\MailLanguage::current();
+        $started = \false;
+        $target = null;
+        $prepare = static function () use (&$started, &$target): void {
+            if (!$started) {
+                $started = \true;
+                if (!is_main_site()) {
+                    switch_to_blog(get_main_site_id());
+                }
+                $language = get_option('WPLANG');
+                if (\false === $language) {
+                    $language = get_site_option('WPLANG');
+                }
+                $language = is_string($language) && '' !== $language ? $language : 'en_US';
+                switch_to_locale($language);
+                $target = $language;
+            }
+            // A refused or interrupted switch must not count as a start, even for later tasks.
+            if (!is_main_site() || null === $target || determine_locale() !== $target) {
+                throw new \RuntimeException('The main site or its language is unavailable');
+            }
+        };
+        try {
+            $store = $core->parts->durable;
+            if ($store instanceof \TuurioId\WordPress\DurableTable) {
+                $store->during_tasks($prepare, $run);
+            } else {
+                // A replacement store cannot tell the binding when the first task starts.
+                $prepare();
+                $run();
+            }
+        } finally {
+            if ($started) {
+                self::restore_request($depth, $caller);
+            }
+        }
+    }
+    /**
+     * Restores both switches even when a hook throws on the way back (ANF-KERN-737).
+     *
+     * A site hook can switch languages, so restore the language last. A hook on either return
+     * can push a site back onto the stack. Allow one further pass for that switch, without
+     * looping forever if a plugin keeps replacing every site that WordPress pops.
+     *
+     * @param int          $depth  Number of site switches before the tasks.
+     * @param MailLanguage $caller Language before the tasks.
+     */
+    private static function restore_request(int $depth, \TuurioId\WordPress\MailLanguage $caller): void
+    {
+        for ($pass = 0; $pass < 2; ++$pass) {
+            while (self::switch_depth() > $depth) {
+                $before = self::switch_depth();
+                try {
+                    restore_current_blog();
+                } catch (\Throwable $failure) {
+                    self::failed('periodic_tasks', $failure);
+                }
+                if (self::switch_depth() >= $before) {
+                    break;
+                }
+            }
+            try {
+                $caller->restore();
+            } catch (\Throwable $failure) {
+                self::failed('periodic_tasks', $failure);
+            }
+            if (self::switch_depth() <= $depth) {
+                return;
+            }
+        }
+        self::failed('periodic_tasks', new \RuntimeException('The calling site could not be restored'));
+    }
+    /**
+     * Counts the switches that belong to the caller, including a request already on a different site.
+     *
+     * @return int The current depth of the WordPress site stack.
+     */
+    private static function switch_depth(): int
+    {
+        $stack = $GLOBALS['_wp_switched_stack'] ?? null;
+        return is_array($stack) ? count($stack) : 0;
     }
     /**
      * Runs the core's due tasks and the clean-up; the handler of {@see self::HOOK}.
@@ -174,19 +340,11 @@ final class Cron
     public static function run(): void
     {
         update_option(self::LAST_RUN_OPTION, time(), \true);
+        self::core_tasks(!self::$late);
         try {
-            if (self::$late) {
-                // Caught up by a request: the core runs what is due without counting it as a call of the
-                // scheduler (ANF-KERN-730).
-                \TuurioId\WordPress\CoreServices::instance()->periodic_tasks->onRequest();
-            } else {
-                \TuurioId\WordPress\CoreServices::instance()->periodic_tasks->run();
+            if (self::cleans_shared_tables()) {
+                \TuurioId\WordPress\Plugin::clean_up();
             }
-        } catch (\Throwable $failure) {
-            self::failed('periodic_tasks', $failure);
-        }
-        try {
-            \TuurioId\WordPress\Plugin::clean_up();
         } catch (\Throwable $failure) {
             self::failed('clean_up', $failure);
         }
@@ -220,8 +378,9 @@ final class Cron
      * Two cases can be noticed here. A run a request had to catch up with means that the regular
      * checks do not run by themselves; a run on time means they do again. An active plugin with its
      * own way to sign in past the sign-in service is the other case, over once no such plugin is
-     * active. The core mails the administrators once per case and again only after the case was over
-     * in between, so reporting the same case at every run sends nothing new.
+     * active. The core mails the administrators once per case; a case is over only after seven days
+     * without a notice, so reporting the same case at every run sends nothing new, and neither does a
+     * quiet website whose checks run on time and late in turns.
      *
      * Nothing is reported before the website is connected, because there is no sign-in to protect
      * yet. In a network only the main site reports: the store of the cases belongs to the
@@ -249,7 +408,8 @@ final class Cron
         if (DiagnosisStatus::Ok === $past->status) {
             $core->residual_risks->ended(self::CASE_OTHER_SIGN_IN);
         } else {
-            $core->residual_risks->occurred(self::CASE_OTHER_SIGN_IN, $address);
+            // The e-mail lists the plugins with their own way to sign in (ANF-KERN-634 (3)).
+            $core->residual_risks->occurred(self::CASE_OTHER_SIGN_IN, $address, array_values(array_filter($past->values, 'is_string')));
         }
     }
     /**
@@ -270,7 +430,7 @@ final class Cron
     /**
      * Logs a part of the run that failed, without its message, which could hold data of a person.
      *
-     * @param string     $part    The part: `periodic_tasks`, `clean_up`, `residual_risks`, `other_plugins`, `second_step_lock` or `plugin_versions`.
+     * @param string     $part    The part: `unschedule`, `periodic_tasks`, `clean_up`, `residual_risks`, `other_plugins`, `second_step_lock` or `plugin_versions`.
      * @param \Throwable $failure The failure.
      */
     private static function failed(string $part, \Throwable $failure): void

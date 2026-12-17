@@ -91,7 +91,7 @@ final class FormMarkup
     public static function begun_note(CoreServices $core, RegistrationBegun $begun, string $classes): string
     {
         /* translators: 1: The name of the sign-in service, for example Tuurio. 2: The e-mail address. */
-        return '<p class="' . esc_attr($classes) . '">' . esc_html(sprintf(__('Signed in with %1$s as %2$s. Complete the form to create your account.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core), $begun->email)) . '</p>';
+        return '<p class="' . esc_attr($classes) . '">' . esc_html(sprintf(__('You\'re logged in with “%1$s” as %2$s. Complete the form to create your account.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core), $begun->email)) . '</p>';
     }
     /**
      * Returns the refusal of an address that is not the one of the kept sign-in.
@@ -104,7 +104,7 @@ final class FormMarkup
     public static function address_refusal(CoreServices $core, RegistrationBegun $begun): string
     {
         /* translators: 1: The name of the sign-in service, for example Tuurio. 2: The e-mail address. */
-        return esc_html(sprintf(__('Please register with the address you signed in with at %1$s: %2$s.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core), $begun->email));
+        return esc_html(sprintf(__('Enter the same email address you used to log in to “%1$s”: %2$s.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core), $begun->email));
     }
     /**
      * Returns the name of the sign-in service, or the neutral word for it.
@@ -130,7 +130,7 @@ final class FormMarkup
     public static function button(CoreServices $core, string $entry, string $classes): string
     {
         /* translators: %s: The name of the sign-in service, for example Tuurio. */
-        $label = sprintf(__('Continue with %s', 'tuurio-id-passkey-login-sso-2fa'), self::service($core));
+        $label = sprintf(__('Continue with “%s”', 'tuurio-id-passkey-login-sso-2fa'), self::service($core));
         return '<p class="form-row tuurio-id-register">' . Markup::nonce(LoginPage::NONCE_ACTION) . EntryPointList::field($entry) . '<button type="submit" class="' . esc_attr($classes) . '" name="' . esc_attr(LoginPage::STEP_FIELD) . '" value="' . esc_attr(LoginPage::STEP_REGISTER) . '" formnovalidate="formnovalidate">' . esc_html($label) . '</button></p>';
     }
     /**
@@ -143,6 +143,6 @@ final class FormMarkup
     public static function tuurio_note(CoreServices $core): string
     {
         /* translators: %s: The name of the sign-in service, for example Tuurio. */
-        return sprintf(__('You sign in with %s; you need no password for this website.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core));
+        return sprintf(__('You log in with “%s”. You don\'t need a password for this website.', 'tuurio-id-passkey-login-sso-2fa'), self::service($core));
     }
 }

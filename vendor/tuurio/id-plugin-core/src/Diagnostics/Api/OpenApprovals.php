@@ -26,4 +26,14 @@ interface OpenApprovals
      * @throws \RuntimeException If the store cannot be read.
      */
     public function openCount(): int;
+    /**
+     * Tells whether the four-eyes approval switched itself off and nobody has switched it on again
+     * (ANF-KERN-425), which is an urgent point of the start page (ANF-KERN-638 (a)).
+     *
+     * @return bool True from the moment it switched itself off until an administrator switches it on
+     *              again.
+     *
+     * @throws \RuntimeException If the settings or the store cannot be read.
+     */
+    public function switchedOffItself(): bool;
 }

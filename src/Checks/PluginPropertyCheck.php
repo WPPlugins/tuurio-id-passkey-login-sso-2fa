@@ -25,7 +25,9 @@ use TuurioId\WordPress\OtherPlugins\KnownPlugins;
  * identifier, so that each requirement has its own line in the diagnosis.
  *
  * The values hold the names of the plugins ({@see \TuurioId\WordPress\HostDiagnosisTexts::LISTS});
- * the details their slugs. Without such a plugin the check is in order.
+ * the details their slugs. Without such a plugin the check is in order, unless the switch of an
+ * active plugin that may have the property could not be read: then the check could not run and
+ * names those plugins, without counting as urgent (ANF-WP-210, ANF-KERN-621).
  */
 final class PluginPropertyCheck implements HostDiagnosisCheck
 {
@@ -68,13 +70,20 @@ final class PluginPropertyCheck implements HostDiagnosisCheck
     {
         $names = array();
         $slugs = array();
+        $unread = array();
         $locks = \false;
         foreach (KnownPlugins::active() as $slug => $found) {
             if (in_array($this->flag, KnownPlugins::flags($slug), \true)) {
                 $names[] = $this->owners->name_of_file($found, KnownPlugins::PLUGINS[$slug]['name']);
                 $slugs[] = $slug;
                 $locks = $locks || KnownPlugins::second_step_on($slug);
+            } elseif (KnownPlugins::unreadable_flag($slug) === $this->flag) {
+                $unread[$slug] = $this->owners->name_of_file($found, KnownPlugins::PLUGINS[$slug]['name']);
             }
+        }
+        if (array() === $slugs && array() !== $unread) {
+            // The switch was not read: the check could not run, which is never in order and never urgent.
+            return new HostCheckOutcome(DiagnosisStatus::NotChecked, 'switch_unreadable', array_values($unread), array('plugins' => array_keys($unread)));
         }
         if (array() === $slugs) {
             return new HostCheckOutcome(DiagnosisStatus::Ok, self::PROPERTIES[$this->flag][2]);

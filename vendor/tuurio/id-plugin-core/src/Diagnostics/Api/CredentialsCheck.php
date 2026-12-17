@@ -59,6 +59,13 @@ final class CredentialsCheck implements \TuurioId\Core\Diagnostics\Api\Diagnosis
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         $now = $this->clock->now();
@@ -102,6 +109,22 @@ final class CredentialsCheck implements \TuurioId\Core\Diagnostics\Api\Diagnosis
         }
         $this->durable->put(self::COLLECTION, self::KEY, StrictJson::encode($record), null);
         return self::result($outcome, $now);
+    }
+    /**
+     * Probes the access data at Tuurio once, while D12 has never stored a result.
+     *
+     * Use case UC-01 step 9 (ANF-KERN-637 (c)): the short check at the end of the setup shows whether
+     * the connection works; without a first probe a website set up a minute ago would show "could not
+     * be checked" until the first periodic run. A stored result is never replaced here.
+     *
+     * @return DiagnosisResult|null The result of the probe, or null if a result was already stored or
+     *                              nothing was checked ({@see self::probeNow()}).
+     *
+     * @throws \RuntimeException If the durable store fails.
+     */
+    public function probeIfNeverChecked(): ?\TuurioId\Core\Diagnostics\Api\DiagnosisResult
+    {
+        return $this->stored() === null ? $this->probeNow() : null;
     }
     /**
      * Tells which disruption a result of D12 shows.

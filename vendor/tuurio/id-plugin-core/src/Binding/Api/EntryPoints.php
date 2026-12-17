@@ -28,4 +28,15 @@ interface EntryPoints
      * @throws \RuntimeException If the host cannot be read.
      */
     public function entryPoints(): array;
+    /**
+     * Lists the entry points of the system itself: its own sign-in page and its own registration form.
+     *
+     * The one definition of "entry point of the system itself" (ANF-KERN-607, ANF-KERN-144): for these
+     * the plugin offers no setting of their own, the settings of the area apply, and the update takes a
+     * value an earlier version stored for one of them over into its area. The list holds them also while
+     * the website does not offer one of them, so that a value stored for it is still recognised.
+     *
+     * @return list<string> The identifiers; empty for a system without entry points of its own.
+     */
+    public function systemEntryPoints(): array;
 }

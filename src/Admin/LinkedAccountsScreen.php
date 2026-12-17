@@ -25,6 +25,7 @@ use TuurioId\Core\AccountLink\Api\LinkOverview;
 use TuurioId\Core\AccountLink\Api\LinkOverviewRow;
 use TuurioId\Core\AccountLink\Api\UnlinkQuestion;
 use TuurioId\Core\AccountLink\Api\Unlinking;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Protection\Api\FormToken;
 use TuurioId\Core\Protection\Api\FurtherAdministratorsState;
 use TuurioId\Core\Shared\Api\AccountRef;
@@ -148,14 +149,14 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
                 }
             }
         }
-        $rows = $only ? $core->accounts->overview->administrators() : $core->accounts->overview->rows(self::account_of($after), self::ROWS + 1);
+        $rows = $only ? $core->accounts->overview->administrators() : $core->accounts->overview->visibleRows(self::account_of($after), self::ROWS + 1);
         $next = null;
         if (!$only && count($rows) > self::ROWS) {
             $rows = array_slice($rows, 0, self::ROWS);
             $last = end($rows);
             $next = $last->account->pool . '|' . $last->account->id;
         }
-        return new self(\TuurioId\WordPress\Admin\Html::service($core), $rows, null === $removal ? array() : $core->accounts->overview->orphans(), $question, $address, $removal, $next, $message, $installation ? $core->further->state() : null, $installation ? $core->further->notLinked() : array(), $unseen, $only);
+        return new self(\TuurioId\WordPress\Admin\Html::service(), $rows, null === $removal ? array() : $core->accounts->overview->orphans(), $question, $address, $removal, $next, $message, $installation ? $core->further->state() : null, $installation ? $core->further->notLinked() : array(), $unseen, $only);
     }
     /**
      * {@inheritDoc}
@@ -186,27 +187,27 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
         if (null !== $question) {
             $this->question($question);
         }
-        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::links_intro($this->service)) . '</p>';
+        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::links_intro($this->service)) . '</p>';
         $this->administrators();
         if (array() === $this->rows) {
-            echo '<p><strong>' . esc_html($this->only ? \TuurioId\WordPress\Admin\AdminTexts::further_admin('none_listed') : \TuurioId\WordPress\Admin\AdminTexts::links_empty()) . '</strong></p>';
+            echo '<p><strong>' . esc_html($this->only ? \TuurioId\WordPress\Admin\StartTexts::further_admin('none_listed') : \TuurioId\WordPress\Admin\LinksTexts::links_empty()) . '</strong></p>';
         } else {
-            echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html(Texts::text(UserMessage::AccountOnThisWebsite)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::address_at_service($this->service)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('linked_since')) . '</th><th scope="col">' . esc_html(Texts::text(UserMessage::LabelLastSignIn)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::address_state()) . '</th><th scope="col"><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::actions()) . '</span></th></tr></thead><tbody>';
+            echo '<table class="widefat striped"><thead><tr><th scope="col">' . esc_html(Texts::text(UserMessage::AccountOnThisWebsite)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::address_at_service($this->service)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('linked_since')) . '</th><th scope="col">' . esc_html(Texts::text(UserMessage::LabelLastSignIn)) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::address_state()) . '</th><th scope="col"><span class="screen-reader-text">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::actions()) . '</span></th></tr></thead><tbody>';
             foreach ($this->rows as $row) {
                 $this->row($row);
             }
             echo '</tbody></table>';
         }
         if (null !== $this->next) {
-            echo '<p><a class="button" href="' . esc_url(AdminPages::url(self::PAGE, '', array(self::AFTER_PARAMETER => $this->next))) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::next_page()) . '</a></p>';
+            echo '<p><a class="button" href="' . esc_url(AdminPages::url(self::PAGE, '', array(self::AFTER_PARAMETER => $this->next))) . '">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::next_page()) . '</a></p>';
         }
         $removal = $this->removal;
         if (array() !== $this->orphans && null !== $removal) {
-            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::orphans_heading()) . '</h2><p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::orphans_intro()) . '</p><ul>';
+            echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::orphans_heading()) . '</h2><p>' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::orphans_intro()) . '</p><ul>';
             foreach ($this->orphans as $orphan) {
                 echo '<li>' . esc_html($orphan->lastEmail ?? \TuurioId\WordPress\Admin\AdminTexts::no_address()) . ' ';
                 \TuurioId\WordPress\Admin\Html::form('orphan_remove', $removal, array(LinkOverview::ACCOUNT_FIELD => $orphan->account->id, LinkOverview::POOL_FIELD => $orphan->account->pool));
-                \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\AdminTexts::remove_orphan());
+                \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\LinksTexts::remove_orphan());
                 echo '</form></li>';
             }
             echo '</ul>';
@@ -228,23 +229,27 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
             FurtherAdministratorsState::Decided => 'info',
             default => 'warning',
         };
-        echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('heading')) . '</h2>';
+        echo '<h2>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('heading')) . '</h2>';
         \TuurioId\WordPress\Admin\Html::notice($kind, \TuurioId\WordPress\Admin\Html::say($state->message(), $this->service));
         echo '<p class="description">' . esc_html(Texts::text(UserMessage::FurtherAdminSystemMeans)) . '</p>';
         if (array() !== $this->unlinked) {
-            echo '<h3>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('not_linked_heading')) . '</h3><ul class="tuurio-id-not-linked">';
+            // The next step stands once above the table, not in every row (ANF-KERN-426: named with the
+            // next step).
+            echo '<h3>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('not_linked_heading', $this->service)) . '</h3>';
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('not_linked_step', $this->service)) . '</p>';
+            echo '<table class="widefat striped tuurio-id-not-linked"><thead><tr><th scope="col">' . esc_html(Texts::text(UserMessage::LabelName)) . '</th><th scope="col">' . esc_html(Texts::text(UserMessage::LabelEmail)) . '</th></tr></thead><tbody>';
             foreach ($this->unlinked as $account) {
                 $user = Accounts::user($account);
-                echo '<li><strong>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\AdminTexts::account_gone() : Accounts::name($user)) . '</strong>: ' . esc_html(\TuurioId\WordPress\Admin\Html::say(UserMessage::FurtherAdminNotLinked, $this->service)) . '</li>';
+                echo '<tr><td><strong>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\LinksTexts::account_gone() : Accounts::name($user)) . '</strong></td><td>' . esc_html(null === $user ? '' : (string) $user->user_email) . '</td></tr>';
             }
-            echo '</ul>';
+            echo '</tbody></table>';
         }
-        echo '<p class="tuurio-id-filter">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('filter_label')) . ': ';
+        echo '<p class="tuurio-id-filter">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('filter_label')) . ': ';
         $all = AdminPages::url(self::PAGE);
         $own = AdminPages::url(self::PAGE, '', array(self::SHOW_PARAMETER => self::SHOW_ADMINISTRATORS));
-        echo $this->only ? '<a href="' . esc_url($all) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('filter_all')) . '</a>' : '<strong aria-current="true">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('filter_all')) . '</strong>';
+        echo $this->only ? '<a href="' . esc_url($all) . '">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('filter_all')) . '</a>' : '<strong aria-current="true">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('filter_all')) . '</strong>';
         echo ' | ';
-        echo $this->only ? '<strong aria-current="true">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('filter_administrators')) . '</strong>' : '<a href="' . esc_url($own) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::further_admin('filter_administrators')) . '</a>';
+        echo $this->only ? '<strong aria-current="true">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('filter_administrators')) . '</strong>' : '<a href="' . esc_url($own) . '">' . esc_html(\TuurioId\WordPress\Admin\StartTexts::further_admin('filter_administrators')) . '</a>';
         echo '</p>';
     }
     /**
@@ -266,7 +271,7 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
             $states[] = Texts::text(UserMessage::LabelAddressConflict);
         }
         if (null !== $row->pendingEmail) {
-            $states[] = \TuurioId\WordPress\Admin\AdminTexts::address_pending($row->pendingEmail);
+            $states[] = \TuurioId\WordPress\Admin\LinksTexts::address_pending($row->pendingEmail);
         }
         $marks = array();
         if ($row->administers) {
@@ -278,7 +283,8 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
         if (in_array($row->account->pool . '|' . $row->account->id, $this->unseen, \true)) {
             $marks[] = Texts::text(UserMessage::FurtherAdminLabelUnseen);
         }
-        echo '<tr><td>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\AdminTexts::account_gone() : Accounts::name($user));
+        // The mark lets the link of an e-mail about this account land on its row (EntryAnchor).
+        echo '<tr id="' . esc_attr(EntryAnchor::account($row->account)) . '"><td>' . esc_html(null === $user ? \TuurioId\WordPress\Admin\LinksTexts::account_gone() : Accounts::name($user));
         foreach ($marks as $mark) {
             echo ' <span class="tuurio-id-mark">' . esc_html($mark) . '</span>';
         }
@@ -286,14 +292,16 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
         echo '<td>' . esc_html($row->lastEmail ?? '–') . '</td>';
         echo '<td>' . esc_html(null === $row->linkedAt ? '–' : \TuurioId\WordPress\Admin\Html::utc($row->linkedAt)) . '</td>';
         echo '<td>' . esc_html(null === $row->lastSignIn ? '–' : \TuurioId\WordPress\Admin\Html::utc($row->lastSignIn)) . '</td>';
-        echo '<td>' . esc_html(array() === $states ? \TuurioId\WordPress\Admin\AdminTexts::address_ok() : implode(' · ', $states)) . '</td><td>';
-        if (!$row->orphaned) {
-            echo '<a class="button" href="' . esc_url(AdminPages::url(self::PAGE, '', array(self::ACCOUNT_PARAMETER => $row->account->pool . '|' . $row->account->id))) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::remove_link()) . '</a> ';
+        echo '<td>' . esc_html(array() === $states ? \TuurioId\WordPress\Admin\LinksTexts::address_ok() : implode(' · ', $states)) . '</td><td>';
+        // An administrator of one site decides neither the link nor the address of an account of several
+        // sites (ANF-KERN-140); both buttons are left out.
+        if (!$row->orphaned && $row->decides) {
+            echo '<a class="button" href="' . esc_url(AdminPages::url(self::PAGE, '', array(self::ACCOUNT_PARAMETER => $row->account->pool . '|' . $row->account->id))) . '">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::remove_link()) . '</a> ';
         }
         $address = $this->address;
-        if (($row->unverified || $row->conflict) && null !== $address) {
+        if (($row->unverified || $row->conflict) && $row->decides && null !== $address) {
             \TuurioId\WordPress\Admin\Html::form('address_confirm', $address, array(Unlinking::ACCOUNT_FIELD => $row->account->id, Unlinking::POOL_FIELD => $row->account->pool));
-            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\AdminTexts::confirm_address());
+            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\LinksTexts::confirm_address());
             echo '</form>';
         }
         echo '</td></tr>';
@@ -306,7 +314,7 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
     private function question(UnlinkQuestion $question): void
     {
         $user = Accounts::user($question->account);
-        echo '<div class="card"><h2>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::remove_link_of(null === $user ? \TuurioId\WordPress\Admin\AdminTexts::account_gone() : Accounts::name($user))) . '</h2>';
+        echo '<div class="card"><h2>' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::remove_link_of(null === $user ? \TuurioId\WordPress\Admin\LinksTexts::account_gone() : Accounts::name($user))) . '</h2>';
         foreach ($question->texts as $text) {
             $warning = UserMessage::UnlinkConsequence !== $text;
             if ($warning) {
@@ -321,13 +329,13 @@ final class LinkedAccountsScreen implements \TuurioId\WordPress\Admin\Screen
             // Both warnings are confirmed with a tick before the link goes: the general one, and the one of
             // its own when only one connected administrator would be left (ANF-KERN-123).
             if (array() !== array_intersect(array(UserMessage::UnlinkLastPathWarning->value, UserMessage::UnlinkSoleAdminWarning->value), array_map(static fn(UserMessage $text): string => $text->value, $question->texts))) {
-                echo '<p><label><input type="checkbox" name="' . esc_attr(Unlinking::WARNED_FIELD) . '" value="1" required> ' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::warning_read()) . '</label></p>';
+                echo '<p><label><input type="checkbox" name="' . esc_attr(Unlinking::WARNED_FIELD) . '" value="1" required> ' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::warning_read()) . '</label></p>';
             }
             if ($question->renewedSignInNeeded) {
-                echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::renewed_sign_in_first($this->service)) . '</p>';
+                echo '<p class="description">' . esc_html(\TuurioId\WordPress\Admin\LinksTexts::renewed_sign_in_first($this->service)) . '</p>';
             }
             echo '<p class="tuurio-id-actions"><a class="button" href="' . esc_url(AdminPages::url(self::PAGE)) . '">' . esc_html(Texts::text(UserMessage::OwnLinkCancelButton)) . '</a> ';
-            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\AdminTexts::remove_link(), \true);
+            \TuurioId\WordPress\Admin\Html::submit(\TuurioId\WordPress\Admin\LinksTexts::remove_link(), \true);
             echo '</p></form>';
         }
         echo '</div>';

@@ -22,13 +22,9 @@ use TuurioId\Core\AccountLink\Api\AddressStates;
 use TuurioId\Core\Binding\Api\AccountDirectory;
 use TuurioId\Core\Binding\Api\AccountPools;
 use TuurioId\Core\Binding\Api\LinkStore;
-use TuurioId\Core\Binding\Api\Mailer;
-use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\GuardedLogger;
-use TuurioId\Core\Shared\Api\MessageValues;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
-use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Checks, stores, reads back, notifies and records one link.
  *
@@ -65,8 +61,7 @@ final class LinkWriter
      * @param AccountLinks     $links    The lookup of links.
      * @param AccountDirectory $accounts The website's accounts.
      * @param AccountPools     $pools    The account pools.
-     * @param Mailer           $mailer   The binding's mailer.
-     * @param SiteContext      $site     The website.
+     * @param LinkMail         $mail     The notification and the name for the address warning.
      * @param AuditTrail       $audit    The log of events.
      * @param LoggerInterface  $logger   The binding's PSR-3 log.
      * @param AddressStates|null $states The state "link pending", which a link by the form registration
@@ -75,7 +70,7 @@ final class LinkWriter
      *                                   confirmation of the mailbox, which an account "link pending"
      *                                   does not take; null where no account can be pending.
      */
-    public function __construct(private readonly LinkStore $store, private readonly AccountLinks $links, private readonly AccountDirectory $accounts, private readonly AccountPools $pools, private readonly Mailer $mailer, private readonly SiteContext $site, private readonly \TuurioId\Core\AccountLink\Internal\AuditTrail $audit, LoggerInterface $logger, private readonly ?AddressStates $states = null)
+    public function __construct(private readonly LinkStore $store, private readonly AccountLinks $links, private readonly AccountDirectory $accounts, private readonly AccountPools $pools, public readonly \TuurioId\Core\AccountLink\Internal\LinkMail $mail, private readonly \TuurioId\Core\AccountLink\Internal\AuditTrail $audit, LoggerInterface $logger, private readonly ?AddressStates $states = null)
     {
         $this->logger = GuardedLogger::around($logger);
     }
@@ -127,6 +122,7 @@ final class LinkWriter
     public function link(AccountRef $account, TuurioAccountId $tuurioAccount, string $way, ?AccountRef $actor, bool $expectedBackend, ?\TuurioId\Core\AccountLink\Internal\AfterTransaction $after = null, ?\Closure $alsoAfter = null): ?string
     {
         $details = ['way' => $way];
+        $notice = $this->mail->prepareNotice($account, $tuurioAccount->issuer);
         $refusal = $this->stateFailure($account, $tuurioAccount, $expectedBackend);
         if ($refusal !== null) {
             $this->outside($after, fn() => $this->audit->record('tuurio-id.link.refused', $actor, $account, $tuurioAccount, $details + ['reason' => $refusal]));
@@ -158,9 +154,9 @@ final class LinkWriter
             // The account stays refused for every own sign-in, the safe side; the link stands.
             $this->logger->error('tuurio-id.link.pending-not-cleared', ['error' => $failure::class, 'pool' => $account->pool, 'account' => $account->id]);
         }
-        $this->outside($after, function () use ($actor, $account, $tuurioAccount, $details): void {
+        $this->outside($after, function () use ($actor, $account, $tuurioAccount, $details, $notice): void {
             $this->audit->record('tuurio-id.link.created', $actor, $account, $tuurioAccount, $details);
-            $this->notify($account, $tuurioAccount);
+            $this->notify($account, $notice);
         });
         return null;
     }
@@ -224,14 +220,13 @@ final class LinkWriter
     /**
      * Sends the one notification to the linked account's stored address.
      *
-     * @param AccountRef      $account       The account.
-     * @param TuurioAccountId $tuurioAccount The Tuurio account.
+     * @param AccountRef       $account The account.
+     * @param \Closure(): bool $notice  The notification prepared before writing.
      */
-    private function notify(AccountRef $account, TuurioAccountId $tuurioAccount): void
+    private function notify(AccountRef $account, \Closure $notice): void
     {
         try {
-            $home = $this->site->currentSite()->homeUrl;
-            $sent = $this->mailer->sendToAccount($account, UserMessage::OwnLinkNoticeSubject, UserMessage::OwnLinkNoticeBody, [MessageValues::host($home), $tuurioAccount->issuer->value, $home]);
+            $sent = $notice();
         } catch (\Throwable) {
             $sent = \false;
         }

@@ -29,7 +29,10 @@ namespace TuurioId\Core\Binding\Api;
 interface SiteAreas
 {
     /**
-     * Lists every area of the installation with its addresses.
+     * Lists every addressable area of the installation with its addresses.
+     *
+     * A divided binding lists active identifiers independently when an address is temporarily
+     * unusable ({@see DividedInstallation}). A missing main address cannot be replaced by another.
      *
      * The first area is the main area, for example the main site of a network: its first address is
      * the main address, whose logout notification address is the one registered at Tuurio

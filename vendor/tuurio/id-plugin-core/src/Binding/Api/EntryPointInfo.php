@@ -50,10 +50,15 @@ final class EntryPointInfo
      * @param list<string> $facts            Sentences the settings show unchanged and read-only: what the
      *                                       other extension decides about its registration, with the way to
      *                                       its setting (ANF-KERN-607); already in the language of the page.
+     * @param bool         $newAccounts      False if the other extension behind this entry point has its
+     *                                       own registration switched off: the core then creates no new
+     *                                       account from it, whatever the settings say, and answers with
+     *                                       {@see \TuurioId\Core\Shared\Api\UserMessage::NoNewAccountsHere};
+     *                                       existing accounts still sign in (ANF-WP-502 (i)).
      *
      * @throws \InvalidArgumentException If the identifier is not of the form {@see self::ID_PATTERN}.
      */
-    public function __construct(public readonly string $id, public readonly string $name, public readonly string $pool, public readonly ?bool $presetAutoCreate = null, public readonly ?string $presetRole = null, public readonly bool $roleByExtension = \false, public readonly array $facts = [])
+    public function __construct(public readonly string $id, public readonly string $name, public readonly string $pool, public readonly ?bool $presetAutoCreate = null, public readonly ?string $presetRole = null, public readonly bool $roleByExtension = \false, public readonly array $facts = [], public readonly bool $newAccounts = \true)
     {
         if (preg_match(self::ID_PATTERN, $id) !== 1) {
             throw new \InvalidArgumentException('An entry point needs an identifier of the declared form');

@@ -209,7 +209,7 @@ final class Router
             return $answer;
         }
         if (!\TuurioId\WordPress\SessionHooks::tuurio_session_possible()) {
-            $core->log->warning('tuurio-id.wp.sign-in-refused', array('reason' => 'request not by HTTPS or login cookies not set by WordPress'));
+            $core->log->warning('tuurio-id.wp.sign-in-refused', array('reason' => 'request not by HTTPS, login cookies not set by WordPress or sessions kept outside WordPress'));
             return $core->responses->toSignInPage($core->parts->site->currentSite(), UserMessage::SignInFailed);
         }
         return self::as_sign_in(static fn(): ResponseInterface => $core->sign_in->complete($request));
@@ -426,7 +426,7 @@ final class Router
         if (!Markup::nonce_valid(EmergencyPage::NONCE_ACTION)) {
             return $core->responses->withMessage($address, UserMessage::EmergencyAccessRefused);
         }
-        return self::as_sign_in(static fn(): ResponseInterface => $core->emergency_access->submit($request, $address, admin_url('admin.php?page=' . \TuurioId\WordPress\AdminPages::SETTINGS)));
+        return self::as_sign_in(static fn(): ResponseInterface => $core->emergency_access->submit($request, $address, \TuurioId\WordPress\AdminPages::url(\TuurioId\WordPress\AdminPages::SETTINGS)));
     }
     /**
      * The four-eyes approval page for a second administrator (ANF-KERN-423, ANF-KERN-424).

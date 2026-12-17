@@ -47,6 +47,11 @@ final class MessageValues
      */
     private const HOST_SETTING_PATTERN = '/^host_[a-z][a-z0-9_]{0,57}$/D';
     /**
+     * Second-level labels under a country's top-level domain that are not a domain of their own, as
+     * in `example.co.uk` or `example.gv.at`; the main domain then keeps three labels.
+     */
+    private const SHARED_SECOND_LEVEL = ['ac', 'co', 'com', 'edu', 'gov', 'gv', 'net', 'or', 'org'];
+    /**
      * Prevents instances; the class offers static helpers only.
      */
     private function __construct()
@@ -99,6 +104,33 @@ final class MessageValues
     public static function host(string $address): string
     {
         return rtrim((string) preg_replace('#^[a-z][a-z0-9+.-]*://#i', '', $address), '/');
+    }
+    /**
+     * Returns the main domain of a website for the example address under the sender details of the
+     * e-mails (ANF-KERN-742 (d)): the host of the address without its subdomains, so that
+     * `https://shop.example.org/` gives `example.org`.
+     *
+     * The main domain is the last two labels of the host, or three where the second-level label under
+     * a two-letter country domain is a shared one (`example.co.uk`). This is a short rule, not the
+     * public suffix list: the value only completes an example, and a rare ending that it shortens too
+     * far shows an odd example, nothing more. A host that is an IP address or has no dot, such as
+     * `localhost`, has no domain to show; the reserved `example.com` then stands in (RFC 2606).
+     *
+     * @param string $address The address of the website, for example `https://www.example.org/shop`.
+     *
+     * @return string The main domain in lower case, for example `example.org`, or `example.com`.
+     */
+    public static function domain(string $address): string
+    {
+        $host = parse_url(preg_match('#^[a-z][a-z0-9+.-]*://#i', $address) === 1 ? $address : 'https://' . $address, \PHP_URL_HOST);
+        $host = is_string($host) ? strtolower(rtrim(trim($host, '[]'), '.')) : '';
+        if ($host === '' || filter_var($host, \FILTER_VALIDATE_IP) !== \false || !str_contains($host, '.')) {
+            return 'example.com';
+        }
+        $labels = explode('.', $host);
+        $count = count($labels);
+        $keep = $count >= 3 && strlen($labels[$count - 1]) === 2 && in_array($labels[$count - 2], self::SHARED_SECOND_LEVEL, \true) ? 3 : 2;
+        return implode('.', array_slice($labels, -$keep));
     }
     /**
      * Writes the reference to the summary of a change for an e-mail: in its form without e-mail
@@ -212,11 +244,19 @@ final class MessageValues
     {
         $placeholders = $message->placeholders();
         foreach ($values as $index => $value) {
+            // Translate a missing name only once the recipient's language has been selected.
+            if ($value === '' && ($placeholders[$index] ?? null) === \TuurioId\Core\Shared\Api\MessagePlaceholder::ServiceName && ($message === \TuurioId\Core\Shared\Api\UserMessage::OwnLinkNoticeBody || $message === \TuurioId\Core\Shared\Api\UserMessage::EmailPendingOldBody)) {
+                $value = $format(\TuurioId\Core\Shared\Api\UserMessage::ServiceNeutral, []);
+            }
             $values[$index] = match ($placeholders[$index] ?? null) {
                 \TuurioId\Core\Shared\Api\MessagePlaceholder::ChangeSummary => self::summary($value, $format, $depth, $settingName),
                 \TuurioId\Core\Shared\Api\MessagePlaceholder::Sentence => $value === '' ? '' : self::summary($value, $format, $depth, $settingName, \false),
-                \TuurioId\Core\Shared\Api\MessagePlaceholder::SettingNames => self::settingList($value, $format, $settingName),
-                default => $value,
+                // The values of settings are text on one line as well (MailLayout::plain()): sender
+                // details with line breaks, or a name packed into the JSON, do not reach the layout.
+                \TuurioId\Core\Shared\Api\MessagePlaceholder::SettingNames => \TuurioId\Core\Shared\Api\MailLayout::plain(self::settingList($value, $format, $settingName)),
+                // Inside a sentence every value is text on one line as well (MailLayout::plain()): a
+                // line break packed into the JSON of a sentence does not reach the layout.
+                default => $depth > 0 ? \TuurioId\Core\Shared\Api\MailLayout::plain($value, in_array($placeholders[$index] ?? null, \TuurioId\Core\Shared\Api\MailLayout::LIST_KINDS, \true)) : $value,
             };
         }
         return $values;

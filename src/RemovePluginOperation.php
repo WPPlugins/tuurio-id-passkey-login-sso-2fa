@@ -13,7 +13,7 @@
  * (only administrators of the whole installation), ANF-KERN-628 (1), (2) (the lock query; the acting
  * administrator is never locked), ANF-KERN-629 (lock query, end of every session through Tuurio,
  * deletion; at the end the notice that the website stays registered at Tuurio, with the address of the
- * tenant's administration, ANF-KERN-505), ANF-KERN-433 and ANF-WP-407 (3).
+ * clients in the tenant's administration, ANF-KERN-505, ANF-KERN-748), ANF-KERN-433 and ANF-WP-407 (3).
  *
  * @package TuurioId\WordPress
  * @license GPL-2.0-or-later
@@ -26,12 +26,12 @@ use TuurioIdVendor\Psr\Http\Message\ResponseInterface;
 use TuurioIdVendor\Psr\Http\Message\ServerRequestInterface;
 use TuurioId\Core\Protection\Api\CriticalOperation;
 use TuurioId\Core\Protection\Api\CriticalOperationHandler;
-use TuurioId\Core\Protection\Api\CriticalOperationRegistry;
 use TuurioId\Core\Protection\Api\OperationActors;
 use TuurioId\Core\Protection\Api\OperationRequest;
-use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Settings\Api\PluginRemoval;
 use TuurioId\Core\Settings\Api\RemovalOutcome;
+use TuurioId\Core\Settings\Api\TuurioLinks;
+use TuurioId\Core\Settings\Api\TuurioTarget;
 use TuurioId\Core\Shared\Api\UserMessage;
 use TuurioId\WordPress\Admin\Html;
 /**
@@ -119,18 +119,18 @@ final class RemovePluginOperation implements CriticalOperationHandler
     {
     }
     /**
-     * Registers the handler of {@see CriticalOperation::RemovePlugin}; called once while the core's
-     * services are built, before any request is handled (ANF-KERN-422). The core's handler
-     * ({@see CoreServices::$plugin_removal}) is read when the operation runs.
+     * Returns the handler of {@see CriticalOperation::RemovePlugin} that stands in front of the core's; the
+     * core's assembly registers it once while the core's services are built, before any request is handled
+     * (ANF-KERN-422). The core's handler ({@see CoreServices::$plugin_removal}) is read when the operation
+     * runs.
      *
-     * @param CriticalOperationRegistry $registry The register of critical operations.
-     * @param CoreServices              $core     The services being built.
+     * @param CoreServices $core The services being built.
      *
-     * @throws \LogicException If the operation has a handler already.
+     * @return self The handler.
      */
-    public static function register_in(CriticalOperationRegistry $registry, \TuurioId\WordPress\CoreServices $core): void
+    public static function handler_for(\TuurioId\WordPress\CoreServices $core): self
     {
-        $registry->registerCore(CriticalOperation::RemovePlugin, new self($core));
+        return new self($core);
     }
     /**
      * Checks the form "Remove all data of the plugin" and asks the core for the critical operation.
@@ -148,12 +148,12 @@ final class RemovePluginOperation implements CriticalOperationHandler
     public static function ask(\TuurioId\WordPress\CoreServices $core, ServerRequestInterface $form, string $page): ResponseInterface
     {
         try {
-            $admin = CoreSettings::tenantAdminUrlIn($core->settings->snapshot());
+            $admin = TuurioLinks::in($core->settings->snapshot(), TuurioTarget::Clients);
         } catch (\RuntimeException $failure) {
             $core->log->error('tuurio-id.wp.removal-not-asked', array('error' => $failure::class));
             return $core->switch_off->refusal($page, UserMessage::CriticalOperationFailed);
         }
-        return $core->plugin_removal->ask($core->critical, $form, $page, self::outcome_address($page, $admin, Html::service($core)));
+        return $core->plugin_removal->ask($core->critical, $form, $page, self::outcome_address($page, $admin, Html::service()));
     }
     /**
      * {@inheritDoc}
@@ -193,7 +193,7 @@ final class RemovePluginOperation implements CriticalOperationHandler
     {
         global $wpdb;
         // Read before the data go: afterwards no setting names the sign-in service any more.
-        $service = Html::service($this->core);
+        $service = Html::service();
         $removal = $this->core->plugin_removal;
         $previous = $wpdb->suppress_errors(\true);
         try {
@@ -317,7 +317,8 @@ final class RemovePluginOperation implements CriticalOperationHandler
      * Returns the plugin's page with the outcome of a removal in its address, signed.
      *
      * @param string      $page    The plugin's page.
-     * @param string|null $admin   The address of the tenant's administration, if Tuurio named one.
+     * @param string|null $admin   The address of the clients in the tenant's administration, or null
+     *                             if the website is not connected.
      * @param string      $service The name of the sign-in service.
      *
      * @return string The address.

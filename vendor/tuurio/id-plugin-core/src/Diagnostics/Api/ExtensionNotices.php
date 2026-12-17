@@ -29,7 +29,9 @@ use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\FormFields;
 use TuurioId\Core\Shared\Api\GuardedLogger;
 use TuurioId\Core\Shared\Api\InvalidInput;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailLayout;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Mails every account with access to the administration once per extension that became active, and
@@ -126,23 +128,29 @@ final class ExtensionNotices
         $this->logger = GuardedLogger::around($logger);
     }
     /**
-     * Takes the extensions that are active now and mails those reported for the first time.
+     * Takes the extensions that are active now and mails those reported for the first time, except
+     * those the binding hands in without an e-mail.
      *
      * One new extension gets an e-mail of its own: its name and version in the subject, what it
      * means and what to do in paragraphs of their own, and its page as the button. Several new at
      * once come in one e-mail (ANF-WP-211), each with its name, what it means and what to do, and the
-     * list of the other extensions as the button.
+     * list of the other extensions as the button. New entries that lead to the same page of the
+     * binding and read the same (name, version, what it means, what to do, whether it needs a
+     * decision) stand in the e-mail once, so a binding can hand in one entry per kind of conflict and
+     * mail each kind once without naming an extension twice; entries of different pages, or without
+     * a page, are never merged.
      *
-     * @param array<int|string, array{name: string, version: string, meaning: string, next: string, decision: bool}> $active
+     * @param array<int|string, array{name: string, version: string, meaning: string, next: string, decision: bool, mail?: bool}> $active
      *        By the binding's identifier of an extension (PHP keeps one made of digits as a number):
      *        its name, its installed version (an empty text if it cannot be read), what it means for
-     *        the sign-in and what to do, as sentences of the binding in the words of a layperson, and
-     *        whether it needs a decision of the administrators. All active extensions that can affect
+     *        the sign-in and what to do, as sentences of the binding in the words of a layperson,
+     *        whether it needs a decision of the administrators, and whether it is mailed when it is new
+     *        (default true; false keeps it without an e-mail). All active extensions that can affect
      *        the sign-in, not only the new ones.
      * @param string $websiteAddress The website's address for the e-mail.
      * @param string $listAddress    The address of the binding's list of the other extensions.
      *
-     * @return int How many extensions were mailed now; 0 if none is new or no administrator got the
+     * @return int How many entries the e-mail named now; 0 if none is new or no administrator got the
      *             e-mail, in which case the next report tries again.
      *
      * @throws \RuntimeException If the binding's store fails.
@@ -152,21 +160,41 @@ final class ExtensionNotices
         $this->forgetAllBut($active);
         $new = [];
         foreach ($active as $id => $extension) {
-            if ($this->durable->add(self::COLLECTION, (string) $id, (string) $this->clock->now(), null)) {
+            // An extension the binding hands in without an e-mail is kept, so that its decision stays,
+            // and is never mailed (ANF-WP-211: an e-mail only for a measured conflict).
+            if ($this->durable->add(self::COLLECTION, (string) $id, (string) $this->clock->now(), null) && ($extension['mail'] ?? \true)) {
                 $new[(string) $id] = $extension;
             }
         }
         if ($new === []) {
             return 0;
         }
-        $host = MessageValues::host($websiteAddress);
-        if (count($new) === 1) {
-            $id = (string) array_key_first($new);
-            $extension = $new[$id];
-            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $extension['decision'] ? UserMessage::ExtensionMailSubject : UserMessage::ExtensionMailInfoSubject, UserMessage::ExtensionMailBody, [$host, self::named($extension), $websiteAddress, $extension['meaning'], $extension['next'], $this->mail->extensionAddress($id) ?: $listAddress, $listAddress, MessageValues::provider()]);
+        // New entries of one extension that read the same, such as one handed in once per kind of
+        // conflict, stand in the e-mail once: by the first identifier that carries them. One extension
+        // means one page of the binding; entries without a page are never merged, and two extensions
+        // with the same name and texts stay two.
+        $mailed = [];
+        foreach ($new as $id => $extension) {
+            $page = $this->mail->extensionAddress((string) $id);
+            $same = ($page === '' ? "\x00" . $id : $page) . "\n" . self::named($extension) . "\n" . $extension['meaning'] . "\n" . $extension['next'] . "\n" . ($extension['decision'] ? '1' : '0');
+            $mailed[$same] ??= [$id, $extension];
+        }
+        $mailed = array_column(array_values($mailed), 1, 0);
+        if (count($mailed) === 1) {
+            $id = (string) array_key_first($mailed);
+            $extension = $mailed[$id];
+            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, $extension['decision'] ? UserMessage::ExtensionMailSubject : UserMessage::ExtensionMailInfoSubject, UserMessage::ExtensionMailBody, MailValues::website($websiteAddress)->with(MessagePlaceholder::ExtensionName, self::named($extension))->with(MessagePlaceholder::ExtensionList, $extension['meaning'])->with(MessagePlaceholder::ExtensionList, $extension['next'])->with(MessagePlaceholder::Link, $this->mail->extensionAddress($id) ?: $listAddress)->with(MessagePlaceholder::Link, $listAddress));
         } else {
-            $blocks = array_map(static fn(array $extension): string => self::named($extension) . ': ' . $extension['meaning'] . ' ' . $extension['next'], $new);
-            $result = $this->mail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::ExtensionMailSeveralSubject, UserMessage::ExtensionMailSeveralBody, [$host, (string) count($new), $websiteAddress, implode(' ', $blocks), $listAddress, MessageValues::provider()]);
+            $blocks = array_map(static fn(array $extension): string => self::named($extension) . ': ' . $extension['meaning'] . ' ' . $extension['next'], $mailed);
+            $result = $this->mail->send(
+                AdministratorMail::ALL_BACKEND_ACCOUNTS,
+                null,
+                null,
+                UserMessage::ExtensionMailSeveralSubject,
+                UserMessage::ExtensionMailSeveralBody,
+                // One plugin per line of the list (draft of the mails, rule N-3).
+                MailValues::website($websiteAddress)->with(MessagePlaceholder::Number, (string) count($mailed))->with(MessagePlaceholder::ExtensionList, MailLayout::listOf($blocks))->with(MessagePlaceholder::Link, $listAddress)
+            );
         }
         $this->logger->notice('tuurio-id.extension-notices.reported', ['extensions' => implode(',', array_keys($new)), 'sent' => $result['sent'], 'failed' => $result['failed']]);
         if ($result['sent'] === 0) {
@@ -176,7 +204,7 @@ final class ExtensionNotices
             }
             return 0;
         }
-        return count($new);
+        return count($mailed);
     }
     /**
      * Names an extension with its version for an e-mail.

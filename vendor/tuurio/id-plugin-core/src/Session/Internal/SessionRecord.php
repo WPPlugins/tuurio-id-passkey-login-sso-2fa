@@ -14,6 +14,7 @@ declare (strict_types=1);
 namespace TuurioId\Core\Session\Internal;
 
 use TuurioId\Core\Oidc\Api\IdentityClaims;
+use TuurioId\Core\Settings\Api\CoreSettings;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\Issuer;
@@ -28,6 +29,12 @@ use TuurioId\Core\Shared\Api\TuurioAccountId;
  * the maximum duration (ANF-KERN-207). The issue time of the latest ID token tells a mark whether the
  * mark covers the session, and the lineage, a fixed key of the session that stays the same across
  * renewals, lets an end find the session whatever identifier it carries by then.
+ *
+ * The record also names the access data the session was last confirmed with at Tuurio, by their
+ * identifier ({@see CoreSettings::SETUP_ID}). Once the core takes over new access data, the stored
+ * identifier differs, and the check at Tuurio is due at once (ANF-KERN-207 (6)). The state counts,
+ * not a time: a check in the same second as the takeover still leaves the check due. A record of
+ * a version without the value is read with none; its check is due, and it carries the value after.
  */
 final class SessionRecord
 {
@@ -50,33 +57,45 @@ final class SessionRecord
      * @param int             $tokenIssuedAt  Unix time Tuurio issued that ID token (`iat`).
      * @param string          $lineage        Fixed key of the session: the SHA-256 digest of the ID
      *                                        token of the sign-in that began it; kept by every renewal.
+     * @param string|null     $setupId        The identifier of the access data the session was last
+     *                                        confirmed with at Tuurio, or null if none is known
+     *                                        (ANF-KERN-207 (6)).
      */
-    public function __construct(public readonly TuurioAccountId $tuurioAccount, public readonly ?string $sid, public readonly int $authTime, public readonly int $startedAt, public readonly int $lastActivity, public readonly int $lastCheck, public readonly ?int $checkStartedAt, public readonly string $idToken, public readonly int $tokenIssuedAt, public readonly string $lineage)
+    public function __construct(public readonly TuurioAccountId $tuurioAccount, public readonly ?string $sid, public readonly int $authTime, public readonly int $startedAt, public readonly int $lastActivity, public readonly int $lastCheck, public readonly ?int $checkStartedAt, public readonly string $idToken, public readonly int $tokenIssuedAt, public readonly string $lineage, public readonly ?string $setupId = null)
     {
     }
     /**
      * Creates the record of a new session.
      *
+     * The session begins with the access data stored when it begins, not with those stored when the
+     * sign-in began: the sign-in itself is Tuurio's confirmation of the person, and if the connection
+     * changed meanwhile, the sign-in ends the session it just began (ANF-KERN-207 (6), ANF-KERN-136).
+     *
      * @param IdentityClaims $identity The checked claims of the sign-in.
      * @param int            $now      The current time.
+     * @param string|null    $setupId  The identifier of the access data stored when the session begins,
+     *                                 or null if none is stored.
      *
      * @return self The record.
      */
-    public static function begin(IdentityClaims $identity, int $now): self
+    public static function begin(IdentityClaims $identity, int $now, ?string $setupId = null): self
     {
-        return new self($identity->tuurioAccount, $identity->sessionId, $identity->authTime, $now, $now, $now, null, $identity->idToken, $identity->issuedAt, hash('sha256', $identity->idToken));
+        return new self($identity->tuurioAccount, $identity->sessionId, $identity->authTime, $now, $now, $now, null, $identity->idToken, $identity->issuedAt, hash('sha256', $identity->idToken), $setupId);
     }
     /**
      * Returns the record after a successful check at Tuurio.
      *
      * @param IdentityClaims $identity The checked claims of the check.
      * @param int            $now      The current time.
+     * @param string|null    $setupId  The identifier of the access data stored when the check began, or
+     *                                 null if it is not known; a check counts only for the access data
+     *                                 it began with.
      *
      * @return self The record with the new Tuurio session and ID token; `auth_time` and start stay.
      */
-    public function checked(IdentityClaims $identity, int $now): self
+    public function checked(IdentityClaims $identity, int $now, ?string $setupId = null): self
     {
-        return new self($this->tuurioAccount, $identity->sessionId, $this->authTime, $this->startedAt, $now, $now, null, $identity->idToken, $identity->issuedAt, $this->lineage);
+        return new self($this->tuurioAccount, $identity->sessionId, $this->authTime, $this->startedAt, $now, $now, null, $identity->idToken, $identity->issuedAt, $this->lineage, $setupId);
     }
     /**
      * Returns the record with a new last activity.
@@ -87,7 +106,7 @@ final class SessionRecord
      */
     public function touched(int $now): self
     {
-        return new self($this->tuurioAccount, $this->sid, $this->authTime, $this->startedAt, $now, $this->lastCheck, $this->checkStartedAt, $this->idToken, $this->tokenIssuedAt, $this->lineage);
+        return new self($this->tuurioAccount, $this->sid, $this->authTime, $this->startedAt, $now, $this->lastCheck, $this->checkStartedAt, $this->idToken, $this->tokenIssuedAt, $this->lineage, $this->setupId);
     }
     /**
      * Returns the record noting that a check at Tuurio began.
@@ -98,7 +117,7 @@ final class SessionRecord
      */
     public function checkStarted(int $now): self
     {
-        return new self($this->tuurioAccount, $this->sid, $this->authTime, $this->startedAt, $now, $this->lastCheck, $now, $this->idToken, $this->tokenIssuedAt, $this->lineage);
+        return new self($this->tuurioAccount, $this->sid, $this->authTime, $this->startedAt, $now, $this->lastCheck, $now, $this->idToken, $this->tokenIssuedAt, $this->lineage, $this->setupId);
     }
     /**
      * Returns the keys under which the binding finds the session again.
@@ -171,7 +190,7 @@ final class SessionRecord
      */
     public function encode(): string
     {
-        return StrictJson::encode(['f' => self::FORMAT, 'iss' => $this->tuurioAccount->issuer->value, 'sub' => $this->tuurioAccount->subject, 'sid' => $this->sid, 'authTime' => $this->authTime, 'startedAt' => $this->startedAt, 'lastActivity' => $this->lastActivity, 'lastCheck' => $this->lastCheck, 'checkStartedAt' => $this->checkStartedAt, 'idToken' => $this->idToken, 'tokenIssuedAt' => $this->tokenIssuedAt, 'lineage' => $this->lineage]);
+        return StrictJson::encode(['f' => self::FORMAT, 'iss' => $this->tuurioAccount->issuer->value, 'sub' => $this->tuurioAccount->subject, 'sid' => $this->sid, 'authTime' => $this->authTime, 'startedAt' => $this->startedAt, 'lastActivity' => $this->lastActivity, 'lastCheck' => $this->lastCheck, 'checkStartedAt' => $this->checkStartedAt, 'idToken' => $this->idToken, 'tokenIssuedAt' => $this->tokenIssuedAt, 'lineage' => $this->lineage, 'setupId' => $this->setupId]);
     }
     /**
      * Decodes a stored record.
@@ -190,9 +209,11 @@ final class SessionRecord
         }
         $sid = $record['sid'] ?? null;
         $checkStartedAt = $record['checkStartedAt'] ?? null;
-        if ($sid !== null && !is_string($sid) || $checkStartedAt !== null && !is_int($checkStartedAt)) {
+        // Absent in records of a version before ANF-KERN-207 (6): such a record is read with none.
+        $setupId = $record['setupId'] ?? null;
+        if ($sid !== null && !is_string($sid) || $checkStartedAt !== null && !is_int($checkStartedAt) || $setupId !== null && (!is_string($setupId) || preg_match(CoreSettings::SETUP_ID_PATTERN, $setupId) !== 1)) {
             throw new InvalidInput('Session record has a value of the wrong type');
         }
-        return new self(new TuurioAccountId(Issuer::fromString(StrictJson::requiredString($record, 'iss')), StrictJson::requiredString($record, 'sub')), $sid, StrictJson::requiredInt($record, 'authTime'), StrictJson::requiredInt($record, 'startedAt'), StrictJson::requiredInt($record, 'lastActivity'), StrictJson::requiredInt($record, 'lastCheck'), $checkStartedAt, StrictJson::requiredString($record, 'idToken'), StrictJson::requiredInt($record, 'tokenIssuedAt'), StrictJson::requiredString($record, 'lineage'));
+        return new self(new TuurioAccountId(Issuer::fromString(StrictJson::requiredString($record, 'iss')), StrictJson::requiredString($record, 'sub')), $sid, StrictJson::requiredInt($record, 'authTime'), StrictJson::requiredInt($record, 'startedAt'), StrictJson::requiredInt($record, 'lastActivity'), StrictJson::requiredInt($record, 'lastCheck'), $checkStartedAt, StrictJson::requiredString($record, 'idToken'), StrictJson::requiredInt($record, 'tokenIssuedAt'), StrictJson::requiredString($record, 'lineage'), $setupId);
     }
 }

@@ -6,7 +6,8 @@
  * Use cases UC-03 (step 4) and UC-07 (step 5). Requirements ANF-KERN-624 (no secrets, no client secret,
  * no values of confirmation links, no tokens, no data of a provisioning session, and no details of
  * single persons such as e-mail addresses or Tuurio account IDs, only numbers; it names the way to the
- * audit log in the tenant's administration at Tuurio, as a link only after ANF-KERN-505) and
+ * audit log in the tenant's administration at Tuurio, as a link only after ANF-KERN-505 and
+ * ANF-KERN-748) and
  * ANF-KERN-431 (2) (the client secret is never in it).
  *
  * @license GPL-2.0-or-later
@@ -15,6 +16,7 @@ declare (strict_types=1);
 namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioId\Core\Binding\Api\SystemInfo;
+use TuurioId\Core\Settings\Api\TuurioTarget;
 use TuurioId\Core\Shared\Api\CoreVersion;
 use TuurioId\Core\Shared\Api\DownloadFile;
 use TuurioId\Core\Shared\Api\StrictJson;
@@ -31,11 +33,7 @@ final class SupportReport
     /**
      * Version of the file's form.
      */
-    public const FORMAT = 1;
-    /**
-     * Where the audit log is in the tenant's administration at Tuurio (TUU-084).
-     */
-    public const AUDIT_LOG_PATH = '/admin/audit';
+    public const FORMAT = 2;
     /**
      * What looks like an e-mail address or a token (a JSON Web Token); no report holds it, and the
      * diagnosis shows a result of the binding that holds it as not checked.
@@ -46,8 +44,8 @@ final class SupportReport
      *
      * @param Diagnosis          $diagnosis    The diagnosis, which also decides who may download.
      * @param SystemInfo         $system       Versions of host and plugin.
-     * @param RegistrationRecord $registration The address of the tenant's administration from the
-     *                                         guided setup, the only one that may be linked.
+     * @param RegistrationRecord $registration Names the address of the tenant's administration of a
+     *                                         connected website.
      */
     public function __construct(private readonly \TuurioId\Core\Diagnostics\Api\Diagnosis $diagnosis, private readonly SystemInfo $system, private readonly \TuurioId\Core\Diagnostics\Api\RegistrationRecord $registration)
     {
@@ -80,11 +78,11 @@ final class SupportReport
     public function content(\TuurioId\Core\Diagnostics\Api\DiagnosisReport $report): array
     {
         try {
-            $tenantAdministration = $this->registration->tenantAdministrationUrl();
+            $auditLog = $this->registration->tuurioLink(TuurioTarget::AuditLog);
         } catch (\RuntimeException) {
-            $tenantAdministration = null;
+            $auditLog = null;
         }
-        return ['format' => self::FORMAT, 'generated_at' => gmdate('Y-m-d\TH:i:s\Z', $report->ranAt), 'versions' => $this->versions(), 'overall' => $report->overall()->value, 'checks' => self::checks($report), 'tuurio_audit_log' => ['path' => self::AUDIT_LOG_PATH, 'tenant_administration' => $tenantAdministration !== null && str_starts_with($tenantAdministration, 'https://') ? $tenantAdministration : null]];
+        return ['format' => self::FORMAT, 'generated_at' => gmdate('Y-m-d\TH:i:s\Z', $report->ranAt), 'versions' => $this->versions(), 'overall' => $report->overall()->value, 'checks' => self::checks($report), 'tuurio_audit_log' => ['path' => TuurioTarget::AuditLog->path(), 'link' => $auditLog]];
     }
     /**
      * Returns the versions of plugin, core, host system and PHP.

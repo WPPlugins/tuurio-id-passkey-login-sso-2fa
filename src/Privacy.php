@@ -23,6 +23,8 @@ use TuurioId\Core\Binding\Api\PersonalDataReport;
 use TuurioId\Core\Binding\Api\PersonQuery;
 use TuurioId\Core\Binding\Api\ShortLivedStore;
 use TuurioId\Core\Diagnostics\Api\AuditPersonalData;
+use TuurioId\Core\Settings\Api\CoreSettings;
+use TuurioId\Core\Settings\Api\SetupState;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -121,6 +123,7 @@ final class Privacy
             if (null === $person) {
                 return self::lost();
             }
+            $setup = 1 === $page ? self::export_setup($services) : null;
             $report = $services->personal_data->export($person);
             $done = self::remember('export', $email, $page, $report, $person, $store);
         } catch (\RuntimeException $failure) {
@@ -132,13 +135,31 @@ final class Privacy
         $data = array();
         foreach ($report->items as $source => $items) {
             foreach ($items as $index => $item) {
-                $data[] = self::group_item(sprintf('%s-%s-%d-%d', self::GROUP, $source, $page, $index), self::rows($item));
+                if (null !== $setup && ($item->values['issuer'] ?? null) !== $setup['issuer']) {
+                    $setup = null;
+                }
+                $data[] = array('item_id' => sprintf('%s-%s-%d-%d', self::GROUP, $source, $page, $index), 'data' => self::rows($item));
             }
         }
         if (array() !== $failed) {
-            $data[] = self::group_item(sprintf('%s-incomplete-%d', self::GROUP, $page), array(array('name' => esc_html__('Notice', 'tuurio-id-passkey-login-sso-2fa'), 'value' => esc_html(self::incomplete($failed)))));
+            $data[] = array('item_id' => sprintf('%s-incomplete-%d', self::GROUP, $page), 'data' => array(array('name' => esc_html__('Notice', 'tuurio-id-passkey-login-sso-2fa'), 'value' => esc_html(self::incomplete($failed)))));
         }
-        return array('data' => $data, 'done' => $done);
+        $group = self::export_group(null, \TuurioId\WordPress\Texts::text(UserMessage::ServiceNeutral));
+        if (null !== $setup && $report->isComplete()) {
+            $quoted = \TuurioId\WordPress\Wording::quoted_service($setup['name']);
+            if (null !== $quoted) {
+                try {
+                    $named = self::export_group($setup['name'], $quoted);
+                    if (self::export_setup($services) === $setup) {
+                        $group = $named;
+                    }
+                } catch (\Throwable $failure) {
+                    // An optional heading must never prevent access to the data.
+                    unset($failure);
+                }
+            }
+        }
+        return array('data' => array_map(static fn(array $item): array => $group + $item, $data), 'done' => $done);
     }
     /**
      * Erases one page of what the plugin keeps about the person with the address.
@@ -229,17 +250,48 @@ final class Privacy
     public static function policy_text(): string
     {
         $provider = \TuurioId\WordPress\Wording::provider();
-        $paragraphs = array(sprintf(
-            /* translators: 1: The name of the product, Tuurio ID. 2: The name of the provider of the sign-in service, Tuurio. */
-            __('This website offers the sign-in with %1$s, a service of %2$s. When you sign in, your browser is sent to %2$s together with the address of this website, random protection values and the language of the page; if you first entered your e-mail address on this website, it is passed on so that you need not type it again. %2$s tells this website the identifier of your %2$s account, your e-mail address and whether that address has been confirmed. While you are signed in, this website regularly asks %2$s whether your sign-in is still valid, and %2$s tells this website when you sign out there. If you sign out of this website and choose to sign out of %2$s as well, your browser is sent to %2$s to end your session there. Your orders, your profile and the content of this website are not sent to %2$s.', 'tuurio-id-passkey-login-sso-2fa'),
-            \TuurioId\WordPress\Wording::product(),
+        $paragraphs = array(array(sprintf(
+            /* translators: 1: The provider of the login service, Tuurio. */
+            __('This website uses a login service provided by %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
             $provider
-        ), __('Cookies: the plugin sets one cookie of its own, __Host-tuurio-id-binding. It holds a random value that binds a sign-in to the browser in which it began, and it is deleted after two hours at the latest. After the sign-in, the website keeps you signed in with the login cookies of WordPress (their names begin with wordpress_ and wordpress_logged_in_), as with any sign-in to WordPress. A session that began through the sign-in service ends after 30 days at the latest, or after 24 hours for accounts with access to the administration.', 'tuurio-id-passkey-login-sso-2fa'), sprintf(
+        ), sprintf(
             /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
-            __('Stored on this website: which %1$s account belongs to which account of this website, with the last e-mail address %1$s reported and the time of the last sign-in, until the link is removed. If a sign-in cannot be assigned to an account automatically, the identifier and the e-mail address wait for a decision of the administrators for up to 30 days.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('When you log in, your browser is sent to “%1$s” with the address of this website, random security values and the language of the page.', 'tuurio-id-passkey-login-sso-2fa'),
             $provider
-        ), __('Log: the plugin keeps a log of sign-ins and of security-related events, for example a refused sign-in, with the time, the account concerned, the shortened IP address and, where it matters, the e-mail address. E-mail addresses are removed from the entries after 30 days; entries are deleted after 90 days.', 'tuurio-id-passkey-login-sso-2fa'));
-        return implode('', array_map(static fn(string $paragraph): string => '<p>' . esc_html($paragraph) . '</p>', $paragraphs));
+        ), sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('If you entered your email address on this website first, it is passed on to “%1$s” so you don\'t have to type it again.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        ), sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('“%1$s” tells this website the ID of your “%1$s” account, your email address and whether that address has been confirmed.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        ), sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('While you are logged in, this website regularly asks “%1$s” whether your login is still valid.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        ), sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('“%1$s” tells this website when you log out there.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        ), sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('If you log out of this website and choose to log out of the login service too, your browser is sent to “%1$s” to end your session there.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        ), sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('Your orders, your profile and the content of this website are not sent to “%1$s”.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        )), array(__('The plugin sets its own cookie, __Host-tuurio-id-binding. It uses a random value to tie a login to the browser where it started.', 'tuurio-id-passkey-login-sso-2fa'), __('The cookie is deleted after two hours at the latest.', 'tuurio-id-passkey-login-sso-2fa'), __('After you log in, WordPress keeps you logged in with its login cookies, as with any WordPress login.', 'tuurio-id-passkey-login-sso-2fa'), __('The names of these cookies begin with wordpress_ and wordpress_logged_in_.', 'tuurio-id-passkey-login-sso-2fa'), __('A session started through the login service ends after 30 days at the latest, or after 24 hours for accounts with access to the admin area.', 'tuurio-id-passkey-login-sso-2fa')), array(sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('This site stores the link between each local account and its “%1$s” account until the link is removed.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        ), sprintf(
+            /* translators: 1: The name of the provider of the sign-in service, Tuurio. */
+            __('Along with it, the website stores the last email address reported by “%1$s” and the time of the last login.', 'tuurio-id-passkey-login-sso-2fa'),
+            $provider
+        ), __('If a login can\'t be matched to an account automatically, its ID and email address are kept for up to 30 days for administrators to review.', 'tuurio-id-passkey-login-sso-2fa')), array(__('The plugin records logins and security-related events, such as a refused login.', 'tuurio-id-passkey-login-sso-2fa'), __('Each entry records the time and event. If available, it also shows the account, a shortened IP address and, if relevant, the email address.', 'tuurio-id-passkey-login-sso-2fa'), __('Email addresses are removed from the entries after 30 days. Entries are deleted after 90 days.', 'tuurio-id-passkey-login-sso-2fa')));
+        return implode('', array_map(static fn(array $sentences): string => '<p>' . esc_html(implode(' ', $sentences)) . '</p>', $paragraphs));
     }
     /**
      * Returns the translated name of a kind of data the core reports.
@@ -251,22 +303,22 @@ final class Privacy
     public static function kind_label(string $kind): string
     {
         return match ($kind) {
-            'account_link' => __('Account connection', 'tuurio-id-passkey-login-sso-2fa'),
+            'account_link' => __('Account link', 'tuurio-id-passkey-login-sso-2fa'),
             'address_unverified' => __('Address not yet checked', 'tuurio-id-passkey-login-sso-2fa'),
             'address_conflict' => __('Address conflict not yet checked', 'tuurio-id-passkey-login-sso-2fa'),
             'address_pending' => __('New address awaiting confirmation', 'tuurio-id-passkey-login-sso-2fa'),
             'address_rejected' => __('Rejected new address (digest only)', 'tuurio-id-passkey-login-sso-2fa'),
-            'waiting_room_entry' => __('Waiting-room entry', 'tuurio-id-passkey-login-sso-2fa'),
-            'waiting_room_refusal' => __('Rejected waiting-room entry', 'tuurio-id-passkey-login-sso-2fa'),
+            'waiting_room_entry' => __('Login awaiting approval', 'tuurio-id-passkey-login-sso-2fa'),
+            'waiting_room_refusal' => __('Rejected login', 'tuurio-id-passkey-login-sso-2fa'),
             'confirmation_link' => __('Confirmation link', 'tuurio-id-passkey-login-sso-2fa'),
             'confirmation_link_count' => __('Number of confirmation links sent', 'tuurio-id-passkey-login-sso-2fa'),
-            'locked_at_switch_off' => __('Account locked when the plugin was switched off', 'tuurio-id-passkey-login-sso-2fa'),
-            'critical_operation' => __('Change waiting for you to sign in again', 'tuurio-id-passkey-login-sso-2fa'),
-            'four_eyes_request' => __('Request for approval by a second administrator', 'tuurio-id-passkey-login-sso-2fa'),
+            'locked_at_switch_off' => __('Account locked on plugin deactivation', 'tuurio-id-passkey-login-sso-2fa'),
+            'critical_operation' => __('Change waiting for you to log in again', 'tuurio-id-passkey-login-sso-2fa'),
+            'four_eyes_request' => __('Two-person approval request', 'tuurio-id-passkey-login-sso-2fa'),
             'four_eyes_link' => __('Approval link', 'tuurio-id-passkey-login-sso-2fa'),
-            'four_eyes_lapsed' => __('Hint about a request for approval that lapsed', 'tuurio-id-passkey-login-sso-2fa'),
-            'further_administrator' => __('Connected administrator in the stored list of administrators', 'tuurio-id-passkey-login-sso-2fa'),
-            'further_administrator_unseen' => __('Note that the administrator did not sign in for long', 'tuurio-id-passkey-login-sso-2fa'),
+            'four_eyes_lapsed' => __('Approval request no longer valid', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_administrator' => __('Linked administrator record', 'tuurio-id-passkey-login-sso-2fa'),
+            'further_administrator_unseen' => __('An administrator hasn’t logged in lately', 'tuurio-id-passkey-login-sso-2fa'),
             'log_entry' => __('Log entry', 'tuurio-id-passkey-login-sso-2fa'),
             'log_entries' => __('Log entries', 'tuurio-id-passkey-login-sso-2fa'),
             default => $kind,
@@ -409,21 +461,52 @@ final class Privacy
         return (string) wp_json_encode(array($item->kind, $values));
     }
     /**
-     * Builds one item of the export in the form of WordPress.
+     * Reads the checked setup and local name before and after preparing the export (UC-26).
      *
-     * @param string                                   $item_id The item's identifier, unique in the export.
-     * @param list<array{name: string, value: string}> $rows    The escaped rows.
+     * @param CoreServices $services The services of this installation.
      *
-     * @return array{group_id: string, group_label: string, group_description: string, item_id: string, data: list<array{name: string, value: string}>}
-     *         The item.
+     * @return array{issuer: string, setup: string, client: string, name: string}|null No name on failure.
+     *
+     * @phpstan-impure
      */
-    private static function group_item(string $item_id, array $rows): array
+    private static function export_setup(\TuurioId\WordPress\CoreServices $services): ?array
     {
-        return array('group_id' => self::GROUP, 'group_label' => esc_html(\TuurioId\WordPress\Wording::product()), 'group_description' => esc_html(sprintf(
-            /* translators: 1: The name of the product, Tuurio ID. */
-            __('What the sign-in with %1$s keeps about you on this website.', 'tuurio-id-passkey-login-sso-2fa'),
-            \TuurioId\WordPress\Wording::product()
-        )), 'item_id' => $item_id, 'data' => $rows);
+        try {
+            $settings = new \TuurioId\WordPress\Settings();
+            $stored = $settings->read_as_stored();
+            $connection = CoreSettings::connectionIn($stored);
+            $setup = CoreSettings::setupIdIn($stored);
+            $client = $stored[CoreSettings::CLIENT_ID] ?? null;
+            if (!is_string($client) || null === $connection || null === $setup || SetupState::Connected !== CoreSettings::setupStateIn($stored)) {
+                return null;
+            }
+            $name = $services->provider->cachedServiceName($connection->issuer);
+            // A hook during the cache read may have changed the connection. Read past role filters.
+            $current = $settings->read_as_stored();
+            if (null === $name || SetupState::Connected !== CoreSettings::setupStateIn($current) || CoreSettings::setupIdIn($current) !== $setup || !CoreSettings::connectionIn($current)?->equals($connection)) {
+                return null;
+            }
+            return array('issuer' => $connection->issuer->value, 'setup' => $setup, 'client' => $client, 'name' => $name);
+        } catch (\Throwable $failure) {
+            unset($failure);
+            return null;
+        }
+    }
+    /**
+     * Builds one heading for the whole report, including items without an issuer (ANF-KERN-610).
+     *
+     * @param string|null $name  The unambiguous local login service name, if any.
+     * @param string      $label The quoted name or neutral wording in the description.
+     *
+     * @return array{group_id: string, group_label: string, group_description: string} The escaped heading.
+     */
+    private static function export_group(?string $name, string $label): array
+    {
+        return array('group_id' => self::GROUP, 'group_label' => esc_html($name ?? __('Login service', 'tuurio-id-passkey-login-sso-2fa')), 'group_description' => esc_html(sprintf(
+            /* translators: 1: The visitor's login service name or the neutral wording. */
+            __('Information this website stores about you when you log in with %1$s.', 'tuurio-id-passkey-login-sso-2fa'),
+            $label
+        )));
     }
     /**
      * Turns one item of the core into rows of the export, every value escaped for the page of the
@@ -435,7 +518,7 @@ final class Privacy
      */
     private static function rows(PersonalDataItem $item): array
     {
-        $rows = array(array('name' => esc_html__('Kind of data', 'tuurio-id-passkey-login-sso-2fa'), 'value' => esc_html(self::kind_label($item->kind))));
+        $rows = array(array('name' => esc_html__('Type of data', 'tuurio-id-passkey-login-sso-2fa'), 'value' => esc_html(self::kind_label($item->kind))));
         foreach ($item->values as $name => $value) {
             $rows[] = array('name' => esc_html($name), 'value' => esc_html($value));
         }
@@ -458,7 +541,7 @@ final class Privacy
                 unset($failure);
             }
         }
-        return __('It has to be kept; the plugin is not allowed to delete it.', 'tuurio-id-passkey-login-sso-2fa');
+        return __('This data must be kept. The plugin is not allowed to delete it.', 'tuurio-id-passkey-login-sso-2fa');
     }
     /**
      * Returns the sentence that names the parts that could not be read or deleted.
@@ -473,7 +556,7 @@ final class Privacy
     {
         return sprintf(
             /* translators: 1: A list of parts of the plugin's data, separated by commas. */
-            __('The answer is incomplete. These parts could not be processed: %1$s. Please run the request again.', 'tuurio-id-passkey-login-sso-2fa'),
+            __('The response is incomplete because these parts could not be processed: %1$s. Please run the request again.', 'tuurio-id-passkey-login-sso-2fa'),
             implode(', ', $sources)
         );
     }
@@ -493,7 +576,7 @@ final class Privacy
      */
     private static function lost(): \WP_Error
     {
-        return new \WP_Error('tuurio_id_privacy_restart', __('The request took too long and must be started again.', 'tuurio-id-passkey-login-sso-2fa'));
+        return new \WP_Error('tuurio_id_privacy_restart', __('The request took too long. Please start it again.', 'tuurio-id-passkey-login-sso-2fa'));
     }
     /**
      * Returns the error for a request the plugin could not process at all.

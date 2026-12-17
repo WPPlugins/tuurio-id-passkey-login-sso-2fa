@@ -30,6 +30,12 @@ use TuurioId\Core\Shared\Api\StrictJson;
 final class TokenExchange
 {
     /**
+     * The error codes of RFC 6749 sections 4.1.2.1 and 5.2 the log keeps as they are.
+     *
+     * @var list<string>
+     */
+    private const ERROR_CODES = ['invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope', 'access_denied', 'server_error', 'temporarily_unavailable'];
+    /**
      * Creates the exchange.
      *
      * @param HttpFetcher        $fetcher The HTTP access.
@@ -126,8 +132,10 @@ final class TokenExchange
                 $error = null;
             }
         }
-        if ($error !== null && preg_match('/^[\x20\x21\x23-\x5B\x5D-\x7E]{1,64}$/D', $error) !== 1) {
-            $error = null;
+        // Only an error code of RFC 6749 sections 4.1.2.1 and 5.2 is kept; any other text could carry
+        // what the request sent, and is noted as `other` (ANF-KERN-501, ANF-KERN-631).
+        if ($error !== null && !in_array($error, self::ERROR_CODES, \true)) {
+            $error = 'other';
         }
         $this->logger->notice('tuurio-id.token-endpoint.error', ['error' => $error] + $result->logDetails());
         throw match ($error) {

@@ -221,22 +221,22 @@ final class LogScreen implements \TuurioId\WordPress\Admin\Screen
         $narrowed = '' !== $this->search || '' !== $this->period || self::ENTRIES !== $this->size;
         echo '<form method="get" class="tuurio-id-log-filter" action="' . esc_url(is_multisite() ? network_admin_url('admin.php') : admin_url('admin.php')) . '">';
         echo '<input type="hidden" name="page" value="' . esc_attr(self::PAGE) . '">';
-        echo '<p><label for="tuurio-id-log-search">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('search')) . '</label> <input type="search" id="tuurio-id-log-search" name="' . esc_attr(self::SEARCH_PARAMETER) . '" value="' . esc_attr($this->search) . '" maxlength="' . esc_attr((string) self::SEARCH_LENGTH) . '" aria-describedby="tuurio-id-log-search-hint"></p>';
-        echo '<p><label for="tuurio-id-log-period">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('period')) . '</label> <select id="tuurio-id-log-period" name="' . esc_attr(self::PERIOD_PARAMETER) . '">';
+        echo '<p><label for="tuurio-id-log-search">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('search')) . '</label> <input type="search" id="tuurio-id-log-search" name="' . esc_attr(self::SEARCH_PARAMETER) . '" value="' . esc_attr($this->search) . '" maxlength="' . esc_attr((string) self::SEARCH_LENGTH) . '" aria-describedby="tuurio-id-log-search-hint"></p>';
+        echo '<p><label for="tuurio-id-log-period">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('period')) . '</label> <select id="tuurio-id-log-period" name="' . esc_attr(self::PERIOD_PARAMETER) . '">';
         foreach (array_merge(array(''), array_keys(self::PERIODS)) as $period) {
-            echo '<option value="' . esc_attr($period) . '"' . ($period === $this->period ? ' selected' : '') . '>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('' === $period ? 'all' : $period)) . '</option>';
+            echo '<option value="' . esc_attr($period) . '"' . ($period === $this->period ? ' selected' : '') . '>' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('' === $period ? 'all' : $period)) . '</option>';
         }
         echo '</select></p>';
-        echo '<p><label for="tuurio-id-log-size">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('size')) . '</label> <select id="tuurio-id-log-size" name="' . esc_attr(self::SIZE_PARAMETER) . '">';
+        echo '<p><label for="tuurio-id-log-size">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('size')) . '</label> <select id="tuurio-id-log-size" name="' . esc_attr(self::SIZE_PARAMETER) . '">';
         foreach (self::SIZES as $size) {
             echo '<option value="' . esc_attr((string) $size) . '"' . ($size === $this->size ? ' selected' : '') . '>' . esc_html((string) $size) . '</option>';
         }
         echo '</select></p>';
-        echo '<p><button type="submit" class="button">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('apply')) . '</button>';
+        echo '<p><button type="submit" class="button">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('apply')) . '</button>';
         if ($narrowed) {
-            echo ' <a class="button-link" href="' . esc_url(AdminPages::url(self::PAGE)) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('reset')) . '</a>';
+            echo ' <a class="button-link" href="' . esc_url(AdminPages::url(self::PAGE)) . '">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('reset')) . '</a>';
         }
-        echo '</p><p class="description" id="tuurio-id-log-search-hint">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('hint')) . '</p></form>';
+        echo '</p><p class="description" id="tuurio-id-log-search-hint">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('hint')) . '</p></form>';
     }
     /**
      * Writes the ways on: back to the newest entries, on to older ones, or on with a search that
@@ -248,16 +248,16 @@ final class LogScreen implements \TuurioId\WordPress\Admin\Screen
             return;
         }
         if (null === $this->next && null !== $this->resume) {
-            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_search_read($this->read)) . '</p>';
+            echo '<p>' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_search_read($this->read)) . '</p>';
         }
         echo '<p class="tuurio-id-buttons">';
         if ($this->later) {
-            echo '<a class="button" href="' . esc_url($this->address()) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_newest()) . '</a> ';
+            echo '<a class="button" href="' . esc_url($this->address()) . '">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_newest()) . '</a> ';
         }
         if (null !== $this->next) {
-            echo '<a class="button" href="' . esc_url($this->address($this->next)) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_older()) . '</a>';
+            echo '<a class="button" href="' . esc_url($this->address($this->next)) . '">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_older()) . '</a>';
         } elseif (null !== $this->resume) {
-            echo '<a class="button" href="' . esc_url($this->address($this->resume)) . '">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_filter('search_on')) . '</a>';
+            echo '<a class="button" href="' . esc_url($this->address($this->resume)) . '">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_filter('search_on')) . '</a>';
         }
         echo '</p>';
     }
@@ -267,23 +267,23 @@ final class LogScreen implements \TuurioId\WordPress\Admin\Screen
     public function render(): void
     {
         echo '<div class="wrap tuurio-id-log">';
-        \TuurioId\WordPress\Admin\Html::head(\TuurioId\WordPress\Admin\AdminTexts::log_title());
+        \TuurioId\WordPress\Admin\Html::head(\TuurioId\WordPress\Admin\LogTexts::log_title());
         if (null === $this->entries) {
-            \TuurioId\WordPress\Admin\Html::notice('error', \TuurioId\WordPress\Admin\AdminTexts::log_refused());
+            \TuurioId\WordPress\Admin\Html::notice('error', \TuurioId\WordPress\Admin\LogTexts::log_refused());
             echo '</div>';
             return;
         }
-        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_intro()) . '</p>';
+        echo '<p>' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_intro()) . '</p>';
         $this->filter();
         if (array() === $this->entries) {
             $narrowed = '' !== $this->search || '' !== $this->period;
-            echo '<p><strong>' . esc_html($narrowed ? \TuurioId\WordPress\Admin\AdminTexts::log_filter('none') : \TuurioId\WordPress\Admin\AdminTexts::log_empty()) . '</strong></p>';
+            echo '<p><strong>' . esc_html($narrowed ? \TuurioId\WordPress\Admin\LogTexts::log_filter('none') : \TuurioId\WordPress\Admin\LogTexts::log_empty()) . '</strong></p>';
             // Older entries may have been deleted after their period meanwhile; the newest stay reachable.
             $this->ways();
             echo '</div>';
             return;
         }
-        echo '<table class="widefat striped tuurio-id-log-table"><thead><tr><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_time()) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_event()) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\AdminTexts::log_details()) . '</th></tr></thead><tbody>';
+        echo '<table class="widefat striped tuurio-id-log-table"><thead><tr><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_time()) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_event()) . '</th><th scope="col">' . esc_html(\TuurioId\WordPress\Admin\LogTexts::log_details()) . '</th></tr></thead><tbody>';
         foreach ($this->entries as $entry) {
             $line = AuditReader::asText(array($entry))[0] ?? '';
             echo '<tr><td><time datetime="' . esc_attr(gmdate('Y-m-d\TH:i:s\Z', $entry->at)) . '">' . esc_html(\TuurioId\WordPress\Admin\Html::utc($entry->at)) . '</time></td><td><code>' . esc_html($entry->action) . '</code></td><td>' . esc_html($line) . '</td></tr>';

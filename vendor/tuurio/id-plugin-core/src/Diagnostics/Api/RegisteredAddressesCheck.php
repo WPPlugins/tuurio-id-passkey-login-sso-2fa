@@ -15,6 +15,7 @@ namespace TuurioId\Core\Diagnostics\Api;
 
 use TuurioId\Core\Binding\Api\SiteAreas;
 use TuurioId\Core\Shared\Api\Clock;
+use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Compares the recorded addresses with those of the website now; Tuurio offers no way to ask which
@@ -42,6 +43,13 @@ final class RegisteredAddressesCheck implements \TuurioId\Core\Diagnostics\Api\D
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         $now = $this->clock->now();
@@ -49,7 +57,13 @@ final class RegisteredAddressesCheck implements \TuurioId\Core\Diagnostics\Api\D
         if ($recorded === null) {
             return [new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::NotChecked, UserMessage::DiagnosisAddressesUnknown, [], $now, 'record of the setup')];
         }
-        $areas = $this->areas->areas();
+        try {
+            $areas = $this->areas->areas();
+        } catch (InvalidInput) {
+            // There is no main address to compare. Never use another area's notification URL.
+            $details = ['source' => $recorded->fromTuurio ? 'guided setup' : 'setup by hand', 'logout_notification_fits' => 'no'];
+            return [new \TuurioId\Core\Diagnostics\Api\DiagnosisResult(self::CHECK, \TuurioId\Core\Diagnostics\Api\DiagnosisStatus::Error, UserMessage::DiagnosisAddressesChanged, $details, $now, 'record of the setup')];
+        }
         $notFitting = $recorded->areasNotFitting($areas);
         $details = ['source' => $recorded->fromTuurio ? 'guided setup' : 'setup by hand', 'areas' => count($areas), 'return_addresses_fit' => $notFitting === [] ? 'yes' : 'no', 'areas_not_fitting' => $notFitting, 'logout_notification_fits' => $recorded->notificationFits($areas) ? 'yes' : 'no'];
         if ($recorded->fit($areas)) {

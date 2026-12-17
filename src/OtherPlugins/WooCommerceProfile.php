@@ -133,7 +133,7 @@ final class WooCommerceProfile
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Missing -- WooCommerce checked the nonce before it fired the action; only whether a field was sent is read.
         if (isset($user->user_pass) || !empty($_POST['password_1']) || !empty($_POST['password_current'])) {
-            $errors->add('tuurio_id_password_refused', esc_html__('This account signs in through the sign-in service and has no password on this website.', 'tuurio-id-passkey-login-sso-2fa'));
+            $errors->add('tuurio_id_password_refused', esc_html__('This account uses the login service. You can\'t use or change a WordPress password for this account.', 'tuurio-id-passkey-login-sso-2fa'));
         }
     }
     /**

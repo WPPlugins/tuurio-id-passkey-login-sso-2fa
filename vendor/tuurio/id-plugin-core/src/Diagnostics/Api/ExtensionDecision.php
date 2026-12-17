@@ -41,9 +41,15 @@ final class ExtensionDecision
      */
     public const WAY_SUSPEND = 'suspend';
     /**
+     * The way "the sign-in service is offered in the forms of this extension again": it takes a
+     * suspension back (ANF-WP-217 (3)). A binding offers it only while {@see self::WAY_SUSPEND} holds
+     * and reads it as no decision, so the core takes it back with the next reading of the decisions.
+     */
+    public const WAY_RESUME = 'resume';
+    /**
      * Every way there is; which of them an extension offers, the binding says.
      */
-    public const WAYS = [self::WAY_EXTENSION_OFF, self::WAY_SERVICE_OFF, self::WAY_CONTINUE, self::WAY_SUSPEND];
+    public const WAYS = [self::WAY_EXTENSION_OFF, self::WAY_SERVICE_OFF, self::WAY_CONTINUE, self::WAY_SUSPEND, self::WAY_RESUME];
     /**
      * Creates the decision.
      *

@@ -29,7 +29,10 @@ use TuurioId\Core\Binding\Api\AccountNames;
 use TuurioId\Core\Binding\Api\AreaMembership;
 use TuurioId\Core\Binding\Api\EntryPointInfo;
 use TuurioId\Core\Binding\Api\PoolAreaSharing;
+use TuurioId\Core\Binding\Api\SiteArea;
 use TuurioId\Core\Binding\Api\SiteAreas;
+use TuurioId\Core\Binding\Api\DividedInstallation;
+use TuurioId\Core\Shared\Api\InvalidInput;
 use TuurioId\Core\Oidc\Api\VerifiedSignIn;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\SiteAddress;
@@ -71,7 +74,7 @@ final class SignInAccounts
      *                                                  extensions (ANF-KERN-144); null keeps every new
      *                                                  account with the core.
      */
-    public function __construct(private readonly \TuurioId\Core\AccountLink\Api\AccountLinks $links, private readonly AccountDirectory $accounts, private readonly SiteAreas $areas, private readonly AreaMembership $membership, private readonly \TuurioId\Core\AccountLink\Api\AccountSettings $settings, private readonly \TuurioId\Core\AccountLink\Api\AddressStates $states, private readonly \TuurioId\Core\AccountLink\Api\WaitingRoom $waitingRoom, private readonly \TuurioId\Core\AccountLink\Api\ConfirmationLinks $confirm, private readonly AccountCreator $creator, private readonly LinkWriter $writer, private readonly \TuurioId\Core\AccountLink\Api\EmailReconciliation $email, private readonly \TuurioId\Core\AccountLink\Api\AdministratorMail $administrators, private readonly AuditTrail $audit, private readonly ?AccountNames $names = null, private readonly ?\TuurioId\Core\AccountLink\Api\FormRegistrations $formRegistrations = null)
+    public function __construct(private readonly \TuurioId\Core\AccountLink\Api\AccountLinks $links, private readonly AccountDirectory $accounts, private readonly SiteAreas $areas, private readonly AreaMembership $membership, private readonly \TuurioId\Core\AccountLink\Api\AccountSettings $settings, private readonly \TuurioId\Core\AccountLink\Api\AddressStates $states, private readonly \TuurioId\Core\AccountLink\Api\WaitingRoom $waitingRoom, private readonly \TuurioId\Core\AccountLink\Api\ConfirmationLinks $confirm, private readonly AccountCreator $creator, private readonly LinkWriter $writer, private readonly \TuurioId\Core\AccountLink\Api\EmailReconciliation $email, private readonly \TuurioId\Core\AccountLink\Api\AdministratorMail $administrators, private readonly AuditTrail $audit, private readonly ?AccountNames $names = null, private readonly ?\TuurioId\Core\AccountLink\Api\FormRegistrations $formRegistrations = null, private readonly ?\TuurioId\Core\AccountLink\Api\TenantIdentity $tenants = null)
     {
     }
     /**
@@ -109,6 +112,12 @@ final class SignInAccounts
         $matches = $this->accounts->findByEmail($email, $pool);
         if ($matches === []) {
             $entry = self::entryOf($verified);
+            if ($entry !== null && !$this->settings->newAccountsAllowed($entry)) {
+                // The other extension behind the entry point opens no new accounts; the shop decides
+                // about new customers (ANF-WP-502 (i)).
+                $this->audit->record('tuurio-id.link.refused', null, null, $tuurioAccount, ['reason' => 'the entry point opens no new accounts', 'pool' => $pool, 'entry' => $entry]);
+                return \TuurioId\Core\AccountLink\Api\SignInDecision::message(UserMessage::NoNewAccountsHere);
+            }
             if ($entry !== null && $this->formRegistrations !== null && $this->settings->createdByExtension($entry)) {
                 // The other extension creates the account from its form; the sign-in waits for it
                 // (UC-10 step 5c, ANF-KERN-144).
@@ -151,7 +160,7 @@ final class SignInAccounts
         $area = $this->areaOf($verified->context->site);
         // Where the answer differs by pool, the pool of the account decides (ANF-KERN-738).
         $shared = $this->areas instanceof PoolAreaSharing ? $this->areas->accountsSharedIn($account->pool) : $this->areas->accountsShared();
-        if (count($this->areas->areas()) < 2 || !$shared || $this->accounts->status($account)->installationAdmin || $this->membership->isMember($account, $area)) {
+        if (!\TuurioId\Core\AccountLink\Api\AdministratorMail::severalAreas($this->areas) || !$shared || $this->accounts->status($account)->installationAdmin || $this->membership->isMember($account, $area)) {
             return null;
         }
         $entry = self::entryOf($verified);
@@ -186,7 +195,9 @@ final class SignInAccounts
      */
     public function afterSession(AccountRef $account, VerifiedSignIn $verified): void
     {
-        $this->email->reconcile($account, $verified->identity);
+        // Preserve the evidence of a tenant conflict before the link is updated (ANF-KERN-747 (4)).
+        $claims = $this->tenants?->beforeReconciliation($account, $verified->identity) ?? $verified->identity;
+        $this->email->reconcile($account, $claims);
         $name = $verified->identity->name;
         if ($name === null || $this->names === null) {
             return;
@@ -215,7 +226,7 @@ final class SignInAccounts
         if (!$this->settings->autoCreate($area, $entry)) {
             return $this->wait($verified, $email, $area, \TuurioId\Core\AccountLink\Api\WaitingReason::AutoCreateOff);
         }
-        $result = $this->creator->create($verified->identity->tuurioAccount, $email, $verified->context->pool, $area, null, LinkWriter::WAY_NEW_ACCOUNT, $verified->identity->name, $entry);
+        $result = $this->creator->create($verified->identity->tuurioAccount, $email, $verified->context->pool, $area, null, LinkWriter::WAY_NEW_ACCOUNT, $verified->identity->name, $entry, $verified->identity);
         if ($result instanceof AccountRef) {
             return \TuurioId\Core\AccountLink\Api\SignInDecision::session($result);
         }
@@ -225,6 +236,9 @@ final class SignInAccounts
         if ($result === AccountCreator::ADDRESS_TAKEN && $this->accounts->findByEmail($email, $verified->context->pool) !== []) {
             // An account with the address arose meanwhile (UC-10 F6): UC-11 applies.
             return $this->forUnlinked($verified, $request);
+        }
+        if ($result === AccountCreator::SIGNED_OUT || $result === AccountCreator::EXPIRED) {
+            return \TuurioId\Core\AccountLink\Api\SignInDecision::message($result === AccountCreator::SIGNED_OUT ? UserMessage::SignInJustSignedOut : UserMessage::SignInExpired);
         }
         return \TuurioId\Core\AccountLink\Api\SignInDecision::message(UserMessage::SignInFailed);
     }
@@ -270,7 +284,31 @@ final class SignInAccounts
      */
     private function areaOf(SiteAddress $site): string
     {
-        foreach ($this->areas->areas() as $area) {
+        try {
+            $areas = $this->areas->areas();
+        } catch (InvalidInput $unavailable) {
+            // A missing main address prevents registration. An already verified return on a
+            // working area still belongs to that exact area, never to a replacement main area.
+            if ($this->areas instanceof DividedInstallation && $this->areas instanceof \IteratorAggregate && $this->areas->dividedIntoAreas()) {
+                $current = $this->areas->currentArea();
+                $active = iterator_to_array(SiteArea::active($this->areas));
+                if (isset($active[$current])) {
+                    foreach ($active[$current]() as $base) {
+                        try {
+                            // Apply the same host normalisation as on the verified return.
+                            $configured = new SiteAddress($base, $site->homeUrl, $site->signInPageUrl, $site->callbackUrl, $site->postLogoutUrl, $site->backChannelLogoutUrl);
+                        } catch (InvalidInput) {
+                            continue;
+                        }
+                        if ($configured->baseUrl === $site->baseUrl && $current === $this->areas->currentArea()) {
+                            return $current;
+                        }
+                    }
+                }
+            }
+            throw $unavailable;
+        }
+        foreach ($areas as $area) {
             foreach ($area->addresses as $address) {
                 if ($address->baseUrl === $site->baseUrl) {
                     return $area->area;

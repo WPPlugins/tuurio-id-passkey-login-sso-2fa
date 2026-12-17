@@ -44,7 +44,7 @@ final class Plugin
     /**
      * Version of the plugin, the same as in the header of the main file.
      */
-    public const VERSION = '1.1.0';
+    public const VERSION = '1.3.0';
     /**
      * The support address of this plugin, named wherever the plugin shows a contact (ANF-KERN-711).
      */
@@ -67,7 +67,7 @@ final class Plugin
      *
      * @var list<class-string>
      */
-    private const MODULES = array(\TuurioId\WordPress\Router::class, \TuurioId\WordPress\LoginPage::class, \TuurioId\WordPress\SessionHooks::class, \TuurioId\WordPress\SessionsPast::class, \TuurioId\WordPress\SignOutButton::class, \TuurioId\WordPress\PasswordGuard::class, \TuurioId\WordPress\AccountHooks::class, \TuurioId\WordPress\ProfileFields::class, \TuurioId\WordPress\AdminScreens::class, \TuurioId\WordPress\Notices::class, \TuurioId\WordPress\PluginLifecycle::class, \TuurioId\WordPress\SetupRedirect::class, \TuurioId\WordPress\Cron::class, \TuurioId\WordPress\OtherPluginNotices::class, \TuurioId\WordPress\OtherPlugins\VersionWatch::class, \TuurioId\WordPress\Privacy::class, ...\TuurioId\WordPress\OtherPlugins\Additions::MODULES_BEFORE_KEPT_SIGN_IN, \TuurioId\WordPress\Registrations\KeptSignIn::class, \TuurioId\WordPress\OtherPlugins\ForeignNotes::class, ...\TuurioId\WordPress\OtherPlugins\Additions::MODULES_BEFORE_WORDPRESS_REGISTRATION, \TuurioId\WordPress\Registrations\WordPressRegistration::class, ...\TuurioId\WordPress\OtherPlugins\Additions::MODULES_AFTER_WORDPRESS_REGISTRATION, \TuurioId\WordPress\Registrations\RegistrationsSeen::class);
+    private const MODULES = array(\TuurioId\WordPress\SessionStoreSwitch::class, \TuurioId\WordPress\Router::class, \TuurioId\WordPress\LoginPage::class, \TuurioId\WordPress\SessionHooks::class, \TuurioId\WordPress\SessionsPast::class, \TuurioId\WordPress\SignOutButton::class, \TuurioId\WordPress\PasswordGuard::class, \TuurioId\WordPress\AccountHooks::class, \TuurioId\WordPress\ProfileFields::class, \TuurioId\WordPress\AdminScreens::class, \TuurioId\WordPress\Notices::class, \TuurioId\WordPress\PluginLifecycle::class, \TuurioId\WordPress\SetupRedirect::class, \TuurioId\WordPress\Cron::class, \TuurioId\WordPress\OtherPluginNotices::class, \TuurioId\WordPress\OtherPlugins\VersionWatch::class, \TuurioId\WordPress\Privacy::class, ...\TuurioId\WordPress\OtherPlugins\Additions::MODULES_BEFORE_KEPT_SIGN_IN, \TuurioId\WordPress\Registrations\KeptSignIn::class, \TuurioId\WordPress\OtherPlugins\ForeignNotes::class, ...\TuurioId\WordPress\OtherPlugins\Additions::MODULES_BEFORE_WORDPRESS_REGISTRATION, \TuurioId\WordPress\Registrations\WordPressRegistration::class, ...\TuurioId\WordPress\OtherPlugins\Additions::MODULES_AFTER_WORDPRESS_REGISTRATION, \TuurioId\WordPress\Registrations\RegistrationsSeen::class);
     /**
      * Prevents instances; the class offers static entry points only.
      */

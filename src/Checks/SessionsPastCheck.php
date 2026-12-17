@@ -69,7 +69,15 @@ final class SessionsPastCheck implements HostDiagnosisCheck
         $when = (string) wp_date((is_string($date) && '' !== $date ? $date : 'Y-m-d') . ' ' . (is_string($time) && '' !== $time ? $time : 'H:i'), $last['at']);
         $named = '' !== $last['plugin'];
         $key = self::key($last['way'], $named, $last['password_off'], !self::has_own_notice($last));
-        return new HostCheckOutcome(DiagnosisStatus::Hint, $key, $named ? array($when, $this->owners->name($last['plugin'])) : array($when), array('at' => $last['at'], 'way' => $last['way'], 'plugin' => $last['plugin'], 'password_off' => $last['password_off'] ? 1 : 0));
+        return new HostCheckOutcome(
+            DiagnosisStatus::Hint,
+            $key,
+            $named ? array($when, $this->owners->name($last['plugin'])) : array($when),
+            array('at' => $last['at'], 'way' => $last['way'], 'plugin' => $last['plugin'], 'password_off' => $last['password_off'] ? 1 : 0),
+            // Urgent: a session or request past the sign-in service was turned away (ANF-WP-417,
+            // ANF-KERN-638 (a)).
+            \true
+        );
     }
     /**
      * Tells whether an incident has a notice of its own for the administrators: not while the lock of

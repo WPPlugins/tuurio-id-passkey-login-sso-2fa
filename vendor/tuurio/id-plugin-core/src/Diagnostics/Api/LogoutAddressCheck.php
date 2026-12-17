@@ -41,6 +41,13 @@ final class LogoutAddressCheck implements \TuurioId\Core\Diagnostics\Api\Diagnos
     /**
      * {@inheritDoc}
      */
+    public function identifiers(): array
+    {
+        return [self::CHECK];
+    }
+    /**
+     * {@inheritDoc}
+     */
     public function results(): array
     {
         $address = $this->site->currentSite()->backChannelLogoutUrl;

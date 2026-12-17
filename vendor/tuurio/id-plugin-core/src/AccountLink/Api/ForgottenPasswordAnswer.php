@@ -13,6 +13,7 @@
 declare (strict_types=1);
 namespace TuurioId\Core\AccountLink\Api;
 
+use TuurioId\Core\Shared\Api\MailValues;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
  * Holds the decision and, for a linked account, the texts of the hint.
@@ -34,17 +35,27 @@ use TuurioId\Core\Shared\Api\UserMessage;
 final class ForgottenPasswordAnswer
 {
     /**
+     * Values for `%1$s`, `%2$s` and so on in both texts, in the order of their numbers.
+     *
+     * @var list<string>
+     */
+    public readonly array $parameters;
+    /**
      * Creates the answer; use the named constructors.
      *
-     * @param string           $result     One of {@see ForgottenPassword::HOST_MAY_SEND},
-     *                                     {@see ForgottenPassword::HOST_SENDS_HINT} and
-     *                                     {@see ForgottenPassword::REFUSED}.
-     * @param UserMessage|null $subject    The subject of the hint, only for a linked account.
-     * @param UserMessage|null $body       The text of the hint, only for a linked account.
-     * @param list<string>     $parameters Values for `%1$s`, `%2$s` and so on in both texts.
+     * @param string           $result  One of {@see ForgottenPassword::HOST_MAY_SEND},
+     *                                  {@see ForgottenPassword::HOST_SENDS_HINT} and
+     *                                  {@see ForgottenPassword::REFUSED}.
+     * @param UserMessage|null $subject The subject of the hint, only for a linked account.
+     * @param UserMessage|null $body    The text of the hint, only for a linked account.
+     * @param MailValues       $values  The values of both texts, named by what they hold; empty
+     *                                  without texts.
+     *
+     * @throws \LogicException If the values do not fit the texts.
      */
-    private function __construct(public readonly string $result, public readonly ?UserMessage $subject = null, public readonly ?UserMessage $body = null, public readonly array $parameters = [])
+    private function __construct(public readonly string $result, public readonly ?UserMessage $subject, public readonly ?UserMessage $body, public readonly MailValues $values)
     {
+        $this->parameters = $subject === null || $body === null ? [] : $values->parametersFor($subject, $body);
     }
     /**
      * Returns the answer that lets the host send its own e-mail unchanged.
@@ -53,7 +64,7 @@ final class ForgottenPasswordAnswer
      */
     public static function hostMaySend(): self
     {
-        return new self(\TuurioId\Core\AccountLink\Api\ForgottenPassword::HOST_MAY_SEND);
+        return new self(\TuurioId\Core\AccountLink\Api\ForgottenPassword::HOST_MAY_SEND, null, null, MailValues::none());
     }
     /**
      * Returns the answer that lets the host send nothing.
@@ -62,19 +73,21 @@ final class ForgottenPasswordAnswer
      */
     public static function refused(): self
     {
-        return new self(\TuurioId\Core\AccountLink\Api\ForgottenPassword::REFUSED);
+        return new self(\TuurioId\Core\AccountLink\Api\ForgottenPassword::REFUSED, null, null, MailValues::none());
     }
     /**
      * Returns the answer for a linked account: the host sends the hint instead of its own text.
      *
-     * @param UserMessage  $subject    The subject of the hint.
-     * @param UserMessage  $body       The text of the hint; it contains no link to set a password.
-     * @param list<string> $parameters Values for `%1$s`, `%2$s` and so on in both texts.
+     * @param UserMessage $subject The subject of the hint.
+     * @param UserMessage $body    The text of the hint; it contains no link to set a password.
+     * @param MailValues  $values  The values of both texts, named by what they hold.
      *
      * @return self The answer {@see ForgottenPassword::HOST_SENDS_HINT} with the texts.
+     *
+     * @throws \LogicException If the values do not fit the texts.
      */
-    public static function hostSendsHint(UserMessage $subject, UserMessage $body, array $parameters): self
+    public static function hostSendsHint(UserMessage $subject, UserMessage $body, MailValues $values): self
     {
-        return new self(\TuurioId\Core\AccountLink\Api\ForgottenPassword::HOST_SENDS_HINT, $subject, $body, $parameters);
+        return new self(\TuurioId\Core\AccountLink\Api\ForgottenPassword::HOST_SENDS_HINT, $subject, $body, $values);
     }
 }

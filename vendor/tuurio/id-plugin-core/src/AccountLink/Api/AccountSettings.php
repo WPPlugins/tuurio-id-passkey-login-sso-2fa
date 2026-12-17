@@ -64,6 +64,11 @@ final class AccountSettings
      */
     public const ENTRY_DEFAULT_ROLE = 'entry_default_role';
     /**
+     * Mark that the values an earlier version stored for the entry points of the system itself were taken
+     * over into their area (ANF-KERN-607 "Update"); the same name as in the settings module.
+     */
+    public const SYSTEM_ENTRIES_TAKEN_OVER = 'system_entries_taken_over';
+    /**
      * Creates the reader.
      *
      * @param SettingsSource   $source      The stored settings.
@@ -91,7 +96,8 @@ final class AccountSettings
      *
      * Use case UC-10 step 5 (ANF-KERN-144, ANF-KERN-116): for a sign-in that began at an entry point the
      * binding still reports, the value stored for the entry point counts first, then its preset, then the
-     * setting of the area. An entry point that is no longer reported follows the area.
+     * setting of the area. An entry point that is no longer reported follows the area, and so does an
+     * entry point of the system itself once the update took its values over (ANF-KERN-144 (7)).
      *
      * @param string      $area  The area.
      * @param string|null $entry The entry point of the sign-in, or null.
@@ -102,7 +108,7 @@ final class AccountSettings
      */
     public function autoCreate(string $area, ?string $entry = null): bool
     {
-        $point = $this->entryPoint($entry);
+        $point = $this->withOwnSetting($this->entryPoint($entry));
         if ($point !== null) {
             $stored = $this->entryValue(self::ENTRY_AUTO_CREATE, $area, $point->id);
             if (is_bool($stored)) {
@@ -164,7 +170,7 @@ final class AccountSettings
     {
         // The role of the entry point first, then its preset, then that of the area (ANF-KERN-144); the
         // creation checks every role for backend access before it uses it (ANF-KERN-116).
-        $point = $this->entryPoint($entry);
+        $point = $this->withOwnSetting($this->entryPoint($entry));
         if ($point !== null && $point->pool === $pool) {
             $stored = $this->entryValue(self::ENTRY_DEFAULT_ROLE, $area, $point->id);
             if (is_string($stored) && $stored !== '') {
@@ -208,6 +214,21 @@ final class AccountSettings
         return $this->entryPoint($entry)->roleByExtension ?? \false;
     }
     /**
+     * Tells whether an entry point may open new accounts (ANF-WP-502 (i)).
+     *
+     * @param string|null $entry The entry point of the sign-in, or null.
+     *
+     * @return bool False only for an entry point the binding reports now with
+     *              {@see EntryPointInfo::$newAccounts} false; true without an entry point or for one
+     *              the binding no longer reports.
+     *
+     * @throws \RuntimeException If the binding fails.
+     */
+    public function newAccountsAllowed(?string $entry): bool
+    {
+        return $this->entryPoint($entry)->newAccounts ?? \true;
+    }
+    /**
      * Finds an entry point the binding reports now.
      *
      * @param string|null $entry The identifier, or null.
@@ -228,6 +249,33 @@ final class AccountSettings
             }
         }
         return null;
+    }
+    /**
+     * Keeps an entry point only if its own setting and preset count.
+     *
+     * Until the update took the values over, every reported entry point counts as before (PG-01); after
+     * it, one of the system itself follows the area alone, and a value stored for it afterwards has no
+     * effect (ANF-KERN-144 (7), ANF-KERN-607). Whether it belongs to the system the binding says in one
+     * place ({@see EntryPoints::systemEntryPoints()}).
+     *
+     * @param EntryPointInfo|null $point The entry point of the sign-in, or null.
+     *
+     * @return EntryPointInfo|null The entry point, or null if the area alone decides.
+     *
+     * @throws \RuntimeException If the binding fails.
+     *
+     * @phpstan-impure
+     */
+    private function withOwnSetting(?EntryPointInfo $point): ?EntryPointInfo
+    {
+        if ($point === null || $this->entryPoints === null) {
+            return $point;
+        }
+        $mark = $this->source->read()[self::SYSTEM_ENTRIES_TAKEN_OVER] ?? null;
+        if (is_int($mark) && $mark > 0 && in_array($point->id, $this->entryPoints->systemEntryPoints(), \true)) {
+            return null;
+        }
+        return $point;
     }
     /**
      * Reads the value of a setting of an entry point stored for one area.

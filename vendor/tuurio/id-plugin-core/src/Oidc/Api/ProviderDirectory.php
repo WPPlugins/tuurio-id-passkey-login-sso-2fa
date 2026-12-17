@@ -115,6 +115,17 @@ final class ProviderDirectory
         return $this->discovery->load($issuer);
     }
     /**
+     * Reads the visitor name locally for a personal data export (UC-26, ANF-KERN-610, ANF-KERN-633).
+     *
+     * @param Issuer $issuer The configured tenant domain.
+     *
+     * @return string|null The service name, or null when no valid local branding is available.
+     */
+    public function cachedServiceName(Issuer $issuer): ?string
+    {
+        return \TuurioId\Core\Oidc\Api\SignInButton::forBranding($this->discovery->cached($issuer)?->branding)->serviceName();
+    }
+    /**
      * Returns the label of the sign-in button for a tenant.
      *
      * @param Issuer|null $issuer The configured tenant domain, or null if none is configured.

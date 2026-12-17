@@ -33,8 +33,8 @@ use TuurioId\Core\Oidc\Api\AuthorizationFlows;
 use TuurioId\Core\Oidc\Api\FailureKind;
 use TuurioId\Core\Oidc\Api\FlowPurpose;
 use TuurioId\Core\Oidc\Api\FlowRequest;
+use TuurioId\Core\Oidc\Api\IdentityClaims;
 use TuurioId\Core\Oidc\Api\OidcFailure;
-use TuurioId\Core\Oidc\Api\TokenRules;
 use TuurioId\Core\Oidc\Api\VerifiedSignIn;
 use TuurioId\Core\Protection\Api\CoreResponses;
 use TuurioId\Core\Protection\Api\EmergencySession;
@@ -87,6 +87,17 @@ final class WebsiteSessions
      * Seconds after an unfinished check before the next one may begin.
      */
     public const CHECK_RETRY_SECONDS = 300;
+    /**
+     * Seconds the mark of a refused check lies ahead of the core's clock.
+     *
+     * The mark compares with the `iat` of Tuurio's ID tokens, so it lies ahead to cover an ID token
+     * that Tuurio issued just before the refusal by a clock running slightly ahead. Every new sign-in
+     * of the person is refused for this time ({@see \TuurioId\Core\Shared\Api\UserMessage::SignInJustSignedOut}), so it is kept
+     * short: thirty seconds instead of the whole clock tolerance of the ID token check, decided by the
+     * owner of the baseline until a mark that does not compare clocks replaces it (ANF-KERN-207,
+     * ANF-KERN-141 (4)).
+     */
+    public const REFUSAL_MARK_SECONDS = 30;
     /**
      * Longest time in seconds between two writes of the last activity; shorter where the inactivity
      * limit is short.
@@ -158,7 +169,7 @@ final class WebsiteSessions
         } catch (InvalidInput) {
             return $this->end($current, 'record unreadable or of another format');
         }
-        if ($this->markers->covers($record->tuurioAccount, $record->sid, $record->tokenIssuedAt, $record->lineage)) {
+        if ($this->markers->coversRecord($record)) {
             return $this->end($current, 'logout mark covers the session');
         }
         $now = $this->clock->now();
@@ -166,7 +177,8 @@ final class WebsiteSessions
         if (is_string($limits)) {
             return $this->end($current, $limits);
         }
-        $checkDue = $now - $record->lastCheck >= $limits->checkIntervalSeconds;
+        // New access data make the check due at once, whatever the interval (ANF-KERN-207 (6)).
+        $checkDue = $now - $record->lastCheck >= $limits->checkIntervalSeconds || $record->setupId !== $this->settings->setupId();
         $mayStart = $record->checkStartedAt === null || $now - $record->checkStartedAt >= self::CHECK_RETRY_SECONDS;
         if ($checkDue && $simplePageView && $mayStart) {
             $redirect = $this->startCheck($request, $current, $record, $now);
@@ -181,28 +193,48 @@ final class WebsiteSessions
         return \TuurioId\Core\Session\Api\SessionCheck::valid($current->account);
     }
     /**
-     * Reads when the person of a session last signed in at Tuurio.
+     * Replaces the current session of an account by the session of a sign-in that just passed.
      *
-     * Use case UC-15, step 2; ANF-KERN-421 (a critical operation needs a renewed sign-in when the last
-     * Tuurio sign-in, `auth_time`, is older than the deadline). A check with `prompt=none` keeps the
-     * `auth_time` of the sign-in it renews, so this is the time the person last entered anything at
-     * Tuurio.
+     * Use case UC-01 error F8 (ANF-KERN-749 (f)): after the takeover of a new client, the session of the
+     * acting administrator goes on as the session of the probe sign-in through that client, with a new
+     * identifier and the identifier of the access data the takeover wrote, also where it began with the
+     * website's own password. The account stays the same, so its limits apply as before; `auth_time` is
+     * the one of the probe sign-in.
      *
-     * @param string|null $record The record of a host session.
+     * The identifier is the takeover's own, never read again: if other access data were stored
+     * meanwhile, the session does not claim them, and the check after new access data covers it at its
+     * next request (ANF-KERN-207 (6)).
      *
-     * @return int|null The Unix time of the sign-in (`auth_time`), or null for a session that did not
-     *                  begin through Tuurio, a session of the emergency access or an unreadable record.
+     * @param AccountRef     $account  The account whose current session is replaced.
+     * @param IdentityClaims $identity The checked claims of the probe sign-in.
+     * @param string         $setupId  The identifier of the access data the takeover wrote.
+     *
+     * @return bool True if the session belonged to the account and the replacement stands. A mark
+     *              covering either session or an expired probe ends the replacement (ANF-KERN-207).
+     *
+     * @throws \RuntimeException If the host fails.
      */
-    public static function tuurioSignInTime(?string $record): ?int
+    public function replaceWith(AccountRef $account, IdentityClaims $identity, string $setupId): bool
     {
-        if ($record === null || EmergencySession::tryDecode($record) !== null) {
-            return null;
+        $current = $this->sessions->current();
+        if ($current === null || $current->account->pool !== $account->pool || $current->account->id !== $account->id) {
+            return \false;
         }
+        $previous = $current->record === null || EmergencySession::tryDecode($current->record) !== null ? null : SessionRecord::decode($current->record);
+        $record = SessionRecord::begin($identity, $this->clock->now(), $setupId);
+        $id = $this->sessions->renew($current->id, $record->encode(), $this->markers->lookupKeys($record, $account));
         try {
-            return SessionRecord::decode($record)->authTime;
-        } catch (InvalidInput) {
-            return null;
+            $ended = $this->markers->coversRecord($record) || $previous !== null && $this->markers->coversRecord($previous) || LogoutMarkers::tooOldToBegin($record->tokenIssuedAt, $this->clock->now());
+        } catch (\Throwable $failure) {
+            $this->sessions->end($id);
+            throw $failure;
         }
+        if ($ended) {
+            $this->sessions->end($id);
+            $this->logger->info('tuurio-id.session.ended', ['reason' => 'logout or expired probe during client change']);
+            return \false;
+        }
+        return \true;
     }
     /**
      * Completes a check at Tuurio that returned with a valid ID token.
@@ -227,7 +259,7 @@ final class WebsiteSessions
             return $this->responses->redirect($target);
         }
         if (SessionRecord::accountKey($verified->identity->tuurioAccount) !== $person) {
-            $this->endPerson($person, 'check returned another Tuurio account');
+            $this->endPerson($person, 'check returned another Tuurio account', $verified->context->values['session'] ?? null);
             return $this->responses->redirect($target);
         }
         $current = $this->sessions->current();
@@ -251,12 +283,15 @@ final class WebsiteSessions
             $this->end($current, is_string($before) ? $before : 'connection changed during the check');
             return $this->responses->redirect($target);
         }
-        $renewed = $record->checked($verified->identity, $now);
-        $renewedId = $this->sessions->renew($current->id, $renewed->encode(), $renewed->lookupKeys($current->account));
+        // The check counts for the access data it began with; if others were taken over meanwhile,
+        // the next simple page view checks again (ANF-KERN-207 (6)).
+        $began = $verified->context->values['setup'] ?? '';
+        $renewed = $record->checked($verified->identity, $now, preg_match(CoreSettings::SETUP_ID_PATTERN, $began) === 1 ? $began : null);
+        $renewedId = $this->sessions->renew($current->id, $renewed->encode(), $this->markers->lookupKeys($renewed, $current->account));
         try {
             $after = $this->continuation($current->account, $renewed, $this->clock->now(), $backendAccess);
             $connectionAfter = $this->connectionUnchanged($verified);
-            $loggedOut = $this->markers->covers($renewed->tuurioAccount, $renewed->sid, $renewed->tokenIssuedAt, $renewed->lineage);
+            $loggedOut = $this->markers->coversRecord($renewed) || $this->markers->coversRecord($record);
             $tooLate = LogoutMarkers::tooOldToBegin($renewed->tokenIssuedAt, $this->clock->now());
         } catch (\Throwable $failure) {
             $this->sessions->end($renewedId);
@@ -311,7 +346,7 @@ final class WebsiteSessions
         // unreachable Tuurio.
         $refused = $failure->kind === FailureKind::AccessDenied || $failure->kind === FailureKind::Cancelled && in_array($failure->providerError, self::REFUSALS, \true) || $failure->kind === FailureKind::Expired && $failure->providerError === 'invalid_grant';
         if ($refused) {
-            $this->endPerson($person, 'Tuurio refused the check');
+            $this->endPerson($person, 'Tuurio refused the check', $context->values['session'] ?? null);
         }
         return $this->responses->redirect($target);
     }
@@ -388,37 +423,91 @@ final class WebsiteSessions
     /**
      * Ends every session of a Tuurio account, in all pools.
      *
-     * It first raises a mark on the account's key, at the clock tolerance ahead of now, and only then
-     * looks the sessions up and ends them. A check that renews one of the sessions at the same moment
-     * either renews before the look-up, and its new identifier is found, or looks for the mark after
-     * its write and ends the renewed session itself (ANF-KERN-207, ANF-KERN-141 (4)).
+     * It first raises a mark on the account's key, {@see self::REFUSAL_MARK_SECONDS} ahead of now,
+     * and only then looks the sessions up and ends them. A check that renews one of the sessions at
+     * the same moment either renews before the look-up, and its new identifier is found, or looks for
+     * the mark after its write and ends the renewed session itself (ANF-KERN-207, ANF-KERN-141 (4)).
      * The mark covers every ID token Tuurio issued up to then, so the person can sign in again only
-     * about two minutes later, once Tuurio issues ID tokens after the mark; this wait is intended
-     * behaviour.
+     * about thirty seconds later, once Tuurio issues ID tokens after the mark; this wait is intended
+     * behaviour, and the sign-in in between tells the person to wait.
      *
-     * Accepted residual case: the mark lies the clock tolerance ahead of the core's clock. If Tuurio's
-     * clock runs ahead by nearly the whole tolerance, and Tuurio issues the ID token of a check that
-     * renews at the same moment after the mark, and that renewal writes its session after the look-up,
-     * the token lies beyond the mark and the renewed session continues. It lasts at most until its next
-     * check at Tuurio, due one check interval later ({@see CoreSettings::CHECK_INTERVAL_WITH_BACKEND},
-     * {@see CoreSettings::CHECK_INTERVAL_WITHOUT_BACKEND}) at its next simple page view, where a refusal
-     * ends it; a logout from Tuurio, the idle limit or the maximum duration end it earlier, and if
-     * Tuurio is not reachable at that check, it runs until the maximum duration (ANF-KERN-207).
+     * A continuation checks the previous record even when the new token lies beyond the mark.
+     * This also applies to the probe replacing a session and to a rotation that keeps its record.
+     * An independent sign-in after the wait has a separate lookup key during delayed cleanup.
      *
      * @param string $accountKey The lookup key of the Tuurio account ({@see SessionRecord::accountKey()}),
      *                           carried by the check since it began.
      * @param string $reason     Why they end.
+     * @param string|null $original The session the host checked, for cleanup during a store outage.
      *
      * @throws \RuntimeException If the store or the host fails; the sessions found so far stay ended.
      */
-    private function endPerson(string $accountKey, string $reason): void
+    private function endPerson(string $accountKey, string $reason, ?string $original): void
     {
-        $this->markers->raiseFor($accountKey, $this->clock->now() + TokenRules::CLOCK_SKEW_SECONDS);
+        $until = $this->clock->now() + self::REFUSAL_MARK_SECONDS;
+        $known = $original === null ? [] : [$original];
+        try {
+            $this->markers->refuse($accountKey, $until);
+        } catch (\RuntimeException $first) {
+            $this->logger->warning('tuurio-id.session.refusal-retry', ['error' => $first::class]);
+            // Only a list obtained before the wait ends is unambiguous without the mark.
+            try {
+                $known = array_unique(array_merge($known, $this->duringWait($accountKey, $until)));
+            } catch (\RuntimeException $lookup) {
+                $this->logger->error('tuurio-id.session.refusal-lookup-failed', ['error' => $lookup::class]);
+            }
+            try {
+                // Raising the same mark is idempotent and cannot shorten a later refusal.
+                $this->markers->refuse($accountKey, $until);
+            } catch (\RuntimeException $failure) {
+                $this->logger->error('tuurio-id.session.refusal-store-failed');
+                foreach ($known as $id) {
+                    $this->sessions->end($id);
+                }
+                foreach ($this->duringWait($accountKey, $until) as $id) {
+                    $this->sessions->end($id);
+                }
+                throw $failure;
+            }
+        }
+        if ($this->clock->now() > $until) {
+            // A new sign-in after the wait but before the write could not see the mark. Do not
+            // sweep it up. Leave the long-lived mark for continuations of older sessions.
+            foreach ($known as $id) {
+                $this->sessions->end($id);
+            }
+            $this->logger->info('tuurio-id.session.ended', ['reason' => $reason, 'sessions' => count($known)]);
+            return;
+        }
         $sessionIds = $this->sessions->findByLookupKey($accountKey);
+        if ($this->clock->now() > $until) {
+            if (!$this->markers->stillRefusing($accountKey, $until)) {
+                return;
+            }
+            $later = $this->sessions->findByLookupKey(LogoutMarkers::laterSessionsKey($accountKey, $until));
+            $sessionIds = array_diff($sessionIds, $later);
+        }
         foreach ($sessionIds as $sessionId) {
             $this->sessions->end($sessionId);
         }
+        $this->markers->finishRefusal($accountKey, $until);
         $this->logger->info('tuurio-id.session.ended', ['reason' => $reason, 'sessions' => count($sessionIds)]);
+    }
+    /**
+     * Finds sessions that cannot be independent sign-ins after the wait (ANF-KERN-207).
+     *
+     * @param string      $accountKey The refused person's lookup key.
+     * @param int         $until      End of the original wait on the website clock.
+     *
+     * @return list<string> The host's identifiers, or none if the lookup took too long.
+     */
+    private function duringWait(string $accountKey, int $until): array
+    {
+        if ($this->clock->now() > $until) {
+            return [];
+        }
+        $ids = $this->sessions->findByLookupKey($accountKey);
+        return $this->clock->now() <= $until ? $ids : [];
     }
     /**
      * Begins a check at Tuurio.
@@ -439,11 +528,13 @@ final class WebsiteSessions
     {
         try {
             $this->sessions->updateRecord($current->id, $record->checkStarted($now)->encode());
+            // Read before the connection: a takeover in between leaves the check due once more.
+            $setupId = $this->settings->setupId() ?? '';
             $connection = $this->settings->connection();
             if ($connection === null) {
                 return null;
             }
-            $start = $this->flows->start($connection, new FlowRequest(FlowPurpose::SessionCheck, $this->site->currentSite(), (string) $request->getUri(), $current->account->pool, null, $this->site->pageLanguage(), \true, ['session' => $current->id, 'person' => SessionRecord::accountKey($record->tuurioAccount)]), $request);
+            $start = $this->flows->start($connection, new FlowRequest(FlowPurpose::SessionCheck, $this->site->currentSite(), (string) $request->getUri(), $current->account->pool, null, $this->site->pageLanguage(), \true, ['session' => $current->id, 'person' => SessionRecord::accountKey($record->tuurioAccount), 'setup' => $setupId]), $request);
         } catch (OidcFailure $failure) {
             $this->logger->notice('tuurio-id.session.check-not-started', ['kind' => $failure->kind->value, 'reason' => $failure->getMessage()]);
             return null;

@@ -19,18 +19,19 @@ namespace TuurioId\Core\Protection\Api;
 use TuurioIdVendor\Psr\Log\LoggerInterface;
 use TuurioId\Core\AccountLink\Api\AccountLinks;
 use TuurioId\Core\AccountLink\Api\AdministratorMail;
-use TuurioId\Core\AccountLink\Api\OwnAdminLink;
 use TuurioId\Core\Binding\Api\AccountProfile;
 use TuurioId\Core\Binding\Api\AdminPage;
 use TuurioId\Core\Binding\Api\AuditEntry;
 use TuurioId\Core\Binding\Api\AuditLog;
+use TuurioId\Core\Binding\Api\EntryAnchor;
 use TuurioId\Core\Binding\Api\HostSessions;
 use TuurioId\Core\Binding\Api\LinkStore;
 use TuurioId\Core\Binding\Api\SiteContext;
 use TuurioId\Core\Shared\Api\AccountRef;
 use TuurioId\Core\Shared\Api\Clock;
 use TuurioId\Core\Shared\Api\GuardedLogger;
-use TuurioId\Core\Shared\Api\MessageValues;
+use TuurioId\Core\Shared\Api\MailValues;
+use TuurioId\Core\Shared\Api\MessagePlaceholder;
 use TuurioId\Core\Shared\Api\TuurioAccountId;
 use TuurioId\Core\Shared\Api\UserMessage;
 /**
@@ -136,14 +137,14 @@ final class EmergencyRelink
         // followed the emergency access (ANF-KERN-119, ANF-KERN-408). One entry, in the log store
         // only: the PSR-3 log of the bindings writes to the same store.
         try {
-            $this->audit->append(new AuditEntry($this->clock->now(), 'link.created', $account, $account, $new, null, null, ['way' => OwnAdminLink::WAY, 'after' => 'emergency_access', 'previous' => $old === null ? '' : $old->issuer->value . '|' . $old->subject]));
+            $this->audit->append(new AuditEntry($this->clock->now(), 'link.created', $account, $account, $new, null, null, ['way' => AccountLinks::WAY_OWN_ADMIN_ACCOUNT, 'after' => 'emergency_access', 'previous' => $old === null ? '' : $old->issuer->value . '|' . $old->subject]));
         } catch (\Throwable $failure) {
             $this->logger->error('tuurio-id.emergency-relink.audit-failed', ['error' => $failure::class]);
         }
         try {
             $name = $this->profiles->profile($account)?->label($account->id) ?? $account->id;
             $home = $this->site->currentSite()->homeUrl;
-            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::EmergencyRelinkedSubject, UserMessage::EmergencyRelinkedBody, [MessageValues::host($home), $name, $home, $this->administratorMail->pageAddress(AdminPage::LinkedAccounts) ?: $home, MessageValues::provider()]);
+            $this->administratorMail->send(AdministratorMail::ALL_BACKEND_ACCOUNTS, null, null, UserMessage::EmergencyRelinkedSubject, UserMessage::EmergencyRelinkedBody, MailValues::website($home)->with(MessagePlaceholder::AccountName, $name)->with(MessagePlaceholder::Link, $this->administratorMail->entryAddress(AdminPage::LinkedAccounts, EntryAnchor::account($account)) ?: $home));
         } catch (\Throwable $failure) {
             $this->logger->error('tuurio-id.emergency-relink.mail-failed', ['error' => $failure::class]);
         }

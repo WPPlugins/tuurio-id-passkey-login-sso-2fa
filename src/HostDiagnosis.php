@@ -5,7 +5,7 @@
  *
  * Use case UC-03, steps 2 to 4. Requirements:
  *
- * - ANF-WP-211, ANF-WP-207, ANF-WP-204, ANF-WP-210 (3), ANF-WP-202, ANF-WP-213, ANF-WP-304, ANF-WP-401,
+ * - ANF-WP-211, ANF-WP-207, ANF-WP-204, ANF-WP-210 (3), ANF-WP-202, ANF-WP-213, ANF-WP-301, ANF-WP-304, ANF-WP-401,
  *   ANF-WP-402 (2), ANF-WP-403, ANF-WP-405, ANF-WP-415 and ANF-WP-501 (their diagnosis parts)
  * - ANF-KERN-314 (a host without cURL, on which no call to Tuurio is sent, is reported)
  * - ANF-KERN-621 (per check a state and one sentence)
@@ -26,6 +26,7 @@ use TuurioId\WordPress\Checks\CurlTransportCheck;
 use TuurioId\WordPress\Checks\HstsCheck;
 use TuurioId\WordPress\Checks\HttpsCheck;
 use TuurioId\WordPress\Checks\LoopbackProbe;
+use TuurioId\WordPress\Checks\PageTemplateCheck;
 use TuurioId\WordPress\Checks\PasswordLockCheck;
 use TuurioId\WordPress\Checks\PasswordLockOverriddenCheck;
 use TuurioId\WordPress\Checks\PeriodicChecksCheck;
@@ -34,6 +35,8 @@ use TuurioId\WordPress\Checks\PluginsCheck;
 use TuurioId\WordPress\Checks\ProxyCheck;
 use TuurioId\WordPress\Checks\RegistrationMarksCheck;
 use TuurioId\WordPress\Checks\RegistrationsCheck;
+use TuurioId\WordPress\Checks\NetworksCheck;
+use TuurioId\WordPress\Checks\SessionStoreCheck;
 use TuurioId\WordPress\Checks\SessionsPastCheck;
 use TuurioId\WordPress\Checks\TlsVerificationCheck;
 use TuurioId\WordPress\Checks\UnknownPluginsCheck;
@@ -74,6 +77,6 @@ final class HostDiagnosis
     public static function checks(?CallbackOwners $owners = null, ?SettingsSource $settings = null): array
     {
         $owners ??= new CallbackOwners(WP_PLUGIN_DIR, WPMU_PLUGIN_DIR);
-        return array(new PasswordLockCheck(), new PasswordLockOverriddenCheck(), new SessionsPastCheck($owners), new HttpsCheck(), new HstsCheck(new LoopbackProbe()), new ProxyCheck($settings ?? new \TuurioId\WordPress\Settings()), new TlsVerificationCheck($owners), new CurlTransportCheck(), new \TuurioId\WordPress\OtherPlugins\CacheCheck(), new PeriodicChecksCheck(), new VersionsCheck(VersionsCheck::WORDPRESS), ...\TuurioId\WordPress\OtherPlugins\Additions::checks_after_versions(), new PluginsCheck($owners), new UnknownPluginsCheck($owners), new RegistrationsCheck($owners), new RegistrationMarksCheck(), new ShopRegistrationCheck(), new PluginPropertyCheck(KnownPlugins::SIGN_IN_WAY_PAST, $owners), new PluginPropertyCheck(KnownPlugins::OWN_LOGIN_FORM, $owners), new PluginPropertyCheck(KnownPlugins::FOREIGN_SIGN_IN_CONFLICT, $owners), new PluginPropertyCheck(KnownPlugins::SECOND_STEP, $owners), new PluginPropertyCheck(KnownPlugins::SECOND_STEP_NOT_ASKED, $owners), new PluginPropertyCheck(KnownPlugins::OVERWRITES_HEADERS, $owners));
+        return array(new PasswordLockCheck(), new PasswordLockOverriddenCheck(), new SessionsPastCheck($owners), new SessionStoreCheck($owners), new NetworksCheck(), new HttpsCheck(), new HstsCheck(new LoopbackProbe()), new ProxyCheck($settings ?? new \TuurioId\WordPress\Settings()), new TlsVerificationCheck($owners), new CurlTransportCheck(), new \TuurioId\WordPress\OtherPlugins\CacheCheck(), new PeriodicChecksCheck(), new PageTemplateCheck(), new VersionsCheck(VersionsCheck::WORDPRESS), ...\TuurioId\WordPress\OtherPlugins\Additions::checks_after_versions(), new PluginsCheck($owners), new UnknownPluginsCheck($owners), new RegistrationsCheck($owners), new RegistrationMarksCheck(), new ShopRegistrationCheck(), new PluginPropertyCheck(KnownPlugins::SIGN_IN_WAY_PAST, $owners), new PluginPropertyCheck(KnownPlugins::OWN_LOGIN_FORM, $owners), new PluginPropertyCheck(KnownPlugins::FOREIGN_SIGN_IN_CONFLICT, $owners), new PluginPropertyCheck(KnownPlugins::SECOND_STEP, $owners), new PluginPropertyCheck(KnownPlugins::SECOND_STEP_NOT_ASKED, $owners), new PluginPropertyCheck(KnownPlugins::OVERWRITES_HEADERS, $owners));
     }
 }

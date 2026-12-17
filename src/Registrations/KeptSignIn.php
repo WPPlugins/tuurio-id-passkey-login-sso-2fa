@@ -195,13 +195,10 @@ final class KeptSignIn
             if (SessionHooks::tuurio_session_possible()) {
                 return SessionHooks::as_sign_in(static fn(): string => $core->sign_in->completeFormRegistration($request, $account));
             }
-            $before = SessionTable::request_token();
-            $outcome = $core->sign_in->completeFormRegistration($request, $account);
-            if (FormRegistrationLink::LINKED === $outcome) {
-                SessionHooks::discard_new_session($before);
-                return SignIn::FORM_LINKED_ONLY;
-            }
-            return $outcome;
+            // No session through Tuurio can begin on this request (no HTTPS, a replaced cookie or a
+            // replaced session store): the core links the account and starts no session at all, so
+            // nothing has to be ended again in a store the plugin may not reach (ANF-WP-301, ANF-WP-304).
+            return $core->sign_in->completeFormRegistration($request, $account, \false);
         });
         if (isset(self::$reported[$user_id])) {
             self::$last = $outcome;

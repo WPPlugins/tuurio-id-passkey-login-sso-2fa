@@ -44,7 +44,7 @@ final class Html
     /**
      * The messages that report success; every other message is shown as an error.
      */
-    public const SUCCESS_MESSAGES = array(UserMessage::CriticalOperationDone, UserMessage::GuidedConnected, UserMessage::GuidedConnectedReplaced, UserMessage::FourEyesWaiting, UserMessage::SettingsSaved, UserMessage::WaitingRejected, UserMessage::WaitingRefusalRevoked, UserMessage::WaitingLinked, UserMessage::WaitingCreated, UserMessage::Unlinked, UserMessage::AddressConfirmed, UserMessage::OwnLinkCompleted, UserMessage::FourEyesWithdrawn, UserMessage::FourEyesRejected, UserMessage::AccountUnlocked, UserMessage::DiagnosisTestMailSent, UserMessage::CriticalOperationSignInAgain);
+    public const SUCCESS_MESSAGES = array(UserMessage::CriticalOperationDone, UserMessage::SetupCompleted, UserMessage::GuidedConnected, UserMessage::GuidedConnectedReplaced, UserMessage::FourEyesWaiting, UserMessage::SettingsSaved, UserMessage::WaitingRejected, UserMessage::WaitingRefusalRevoked, UserMessage::WaitingLinked, UserMessage::WaitingCreated, UserMessage::Unlinked, UserMessage::AddressConfirmed, UserMessage::OwnLinkCompleted, UserMessage::FourEyesWithdrawn, UserMessage::FourEyesRejected, UserMessage::AccountUnlocked, UserMessage::DiagnosisTestMailSent, UserMessage::CriticalOperationSignInAgain);
     /**
      * Messages that report a state to wait for, not a fault: shown as information.
      */
@@ -52,7 +52,7 @@ final class Html
     /**
      * Messages after which nothing is broken and the next step is clear: shown as a warning.
      */
-    public const WARNING_MESSAGES = array(UserMessage::GuidedTryAgain, UserMessage::GuidedCancelled, UserMessage::GuidedExpired, UserMessage::OwnLinkCancelled, UserMessage::OwnLinkExpired, UserMessage::OwnLinkReplaced, UserMessage::OwnLinkNotAssigned, UserMessage::OwnLinkConfirmationExpired, UserMessage::SetupExpired);
+    public const WARNING_MESSAGES = array(UserMessage::SetupPrerequisitesMissing, UserMessage::GuidedTryAgain, UserMessage::GuidedCancelled, UserMessage::GuidedExpired, UserMessage::OwnLinkCancelled, UserMessage::OwnLinkExpired, UserMessage::OwnLinkReplaced, UserMessage::OwnLinkNotAssigned, UserMessage::OwnLinkConfirmationExpired, UserMessage::SetupExpired);
     /**
      * Prevents instances; the class offers static helpers only.
      */
@@ -60,24 +60,17 @@ final class Html
     {
     }
     /**
-     * Returns the name of the sign-in service, as the tenant's discovery names it.
+     * Returns the name of the sign-in service in the texts of the administration.
      *
-     * Only the plugin's own pages call it: the discovery may be read once the website is connected,
-     * and the core keeps it in its short-lived store.
+     * Only accounts with access to the administration read these texts; they name the service
+     * `Tuurio ID` whatever the tenant's branding, so the one name stands here once (ANF-KERN-610).
+     * Texts that visitors see take the tenant's name instead ({@see \TuurioId\WordPress\Router::service_name()}).
      *
-     * @param CoreServices $core The core's services.
-     *
-     * @return string The name, or the neutral name if none is known (ANF-KERN-610).
+     * @return string `Tuurio ID`.
      */
-    public static function service(CoreServices $core): string
+    public static function service(): string
     {
-        try {
-            $connection = $core->settings->connection();
-            $name = null === $connection ? null : $core->provider->signInButton($connection->issuer)->serviceName();
-        } catch (\RuntimeException) {
-            $name = null;
-        }
-        return $name ?? Texts::text(UserMessage::ServiceNeutral);
+        return Wording::product();
     }
     /**
      * Returns a text of the core, translated, with every placeholder filled.
@@ -140,7 +133,7 @@ final class Html
      * and, where the page knows it, the tenant the website is connected with.
      *
      * The band is one of the three components the administration does not offer (ANF-KERN-612,
-     * Tuurio-ID-Gestaltung): the title stays the page's only heading of the first level, the sign is
+     * the Tuurio ID design system): the title stays the page's only heading of the first level, the sign is
      * decoration hidden from assistive technology, and the connection is a sentence, not a colour.
      * The line `wp-header-end` after the band is the place where WordPress moves its notices; without
      * it WordPress would put them after the first heading, inside the band. The product's name stands
@@ -176,7 +169,7 @@ final class Html
      * An error, or a notice the caller marks as urgent, is announced at once (`role="alert"`); a
      * success is announced politely as a status (`role="status"`), so that a person using assistive
      * technology learns the result of a form without searching for it (ANF-KERN-612,
-     * Tuurio-ID-Gestaltung, component "notice"). The plugin's stylesheet adds the sign of the kind;
+     * the Tuurio ID design system, component "notice"). The plugin's stylesheet adds the sign of the kind;
      * the text says it.
      *
      * @param string $type  `error`, `warning`, `success` or `info`.
@@ -380,4 +373,21 @@ final class Html
         return array_values(array_unique(array_merge(...$lists)));
     }
     // phpcs:enable
+    /**
+     * Writes the references to the code behind the properties of a registration, folded under their
+     * own heading, apart from its sentences (ANF-WP-511 (5)); nothing for an empty list.
+     *
+     * @param array<int, string> $sources The references, not escaped.
+     */
+    public static function sources(array $sources): void
+    {
+        if (array() === $sources) {
+            return;
+        }
+        echo '<details class="tuurio-id-registration-sources"><summary>' . esc_html(\TuurioId\WordPress\Admin\SettingsTexts::registration_sources()) . '</summary><ul>';
+        foreach ($sources as $source) {
+            echo '<li><code>' . esc_html($source) . '</code></li>';
+        }
+        echo '</ul></details>';
+    }
 }

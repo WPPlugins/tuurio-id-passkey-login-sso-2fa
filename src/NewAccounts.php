@@ -53,6 +53,7 @@ final class NewAccounts implements AccountProvisioning
      *
      * @throws \RuntimeException If the pool, the area or the role is unknown, the lock of the address is
      *                           not given, or WordPress fails; then no account exists.
+     * @throws \Throwable What a hook threw, after the new account is removed or disabled.
      */
     public function createAccount(NewAccount $account): AccountCreation
     {
@@ -63,16 +64,24 @@ final class NewAccounts implements AccountProvisioning
         if (null === $site_id) {
             throw new \RuntimeException('WordPress has no such area');
         }
-        $switched = get_current_blog_id() !== $site_id;
-        if ($switched) {
-            switch_to_blog($site_id);
-        }
+        $created = null;
         try {
-            return \TuurioId\WordPress\Accounts::with_address_lock($account->email, fn(): AccountCreation => $this->create_locked($account), $this->lock_seconds);
-        } finally {
-            if ($switched) {
-                restore_current_blog();
+            return \TuurioId\WordPress\NetworkSites::on_site($site_id, function () use ($account, $site_id, &$created): AccountCreation {
+                return \TuurioId\WordPress\Accounts::with_address_lock($account->email, function () use ($account, $site_id, &$created): AccountCreation {
+                    if (get_current_blog_id() !== $site_id) {
+                        throw new \RuntimeException('The selected site changed while acquiring the lock');
+                    }
+                    $result = $this->create_locked($account);
+                    $created = $result->account;
+                    return $result;
+                }, $this->lock_seconds);
+            });
+        } catch (\Throwable $failure) {
+            // A failure releasing the lock or switching back must not leave the new account unlinked.
+            if (null !== $created) {
+                self::remove_or_disable((int) $created->id);
             }
+            throw $failure;
         }
     }
     /**
@@ -147,7 +156,7 @@ final class NewAccounts implements AccountProvisioning
      *
      * @param \WP_User $user The account.
      *
-     * @throws \RuntimeException If WordPress does not take the super administrator rights away.
+     * @throws \RuntimeException If the memberships are unclear or super administrator rights remain.
      */
     private static function take_rights(\WP_User $user): void
     {
@@ -158,13 +167,18 @@ final class NewAccounts implements AccountProvisioning
         if (is_super_admin($user->ID) && !revoke_super_admin($user->ID)) {
             throw new \RuntimeException('The super administrator rights could not be taken away');
         }
-        foreach (array_keys(get_blogs_of_user($user->ID, \true)) as $site_id) {
-            switch_to_blog((int) $site_id);
-            try {
-                (new \WP_User($user->ID))->remove_all_caps();
-            } finally {
-                restore_current_blog();
+        $done = \TuurioId\WordPress\NetworkSites::memberships($user->ID)->clean(static function () use ($user): bool {
+            // Bind the capabilities key to this site. Account hooks can check the other sites.
+            $site = get_current_blog_id();
+            $on_site = new \WP_User($user->ID, '', $site);
+            if (get_current_blog_id() !== $site || $on_site->get_site_id() !== $site) {
+                return \false;
             }
+            $on_site->remove_all_caps();
+            return \true;
+        });
+        if (!$done) {
+            throw new \RuntimeException('Incomplete network membership list');
         }
     }
     /**
